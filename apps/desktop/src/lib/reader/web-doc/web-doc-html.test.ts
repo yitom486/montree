@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildWebDocPageContentFromMarkdown,
   buildWebDocPlaygroundRuntimeScript,
@@ -473,6 +473,34 @@ describe('web-doc-html', () => {
     expect(result.bodyHtml).toContain('这是深度报道正文')
     expect(result.bodyHtml).not.toContain('custom-nav')
     expect(result.bodyHtml).not.toContain('custom-footer')
+  })
+
+  it('Readability 回落路径不注入 base 标签（避免触发 CSP base-uri），同时正确改写相对链接并保留锚点', () => {
+    const longArticle = '这是 Readability 抽取的长正文段落内容，包含相对资源与站内链接。'.repeat(25)
+    const html = `<!DOCTYPE html><html><head><title>CMU Learn</title></head><body>
+      <div class="unusual-layout">
+        <div class="nested-story">
+          <p>${longArticle}</p>
+          <p><a href="notes/lecture-1.html">课程讲义</a> <a href="#toc">回到顶部</a></p>
+          <img src="/assets/diagram.png" srcset="/assets/diagram.png 1x, /assets/diagram@2x.png 2x" alt="图" />
+        </div>
+      </div>
+    </body></html>`
+
+    const createElementSpy = vi.spyOn(Document.prototype, 'createElement')
+    try {
+      const result = extractWebDocArticle(html, 'https://www.cs.cmu.edu/learn/', 'generic-ssr')
+      const createdTags = createElementSpy.mock.calls.map(([tag]) => String(tag).toLowerCase())
+      expect(createdTags).not.toContain('base')
+      expect(result.bodyHtml).toContain('href="https://www.cs.cmu.edu/learn/notes/lecture-1.html"')
+      expect(result.bodyHtml).toContain('href="#toc"')
+      expect(result.bodyHtml).toContain('src="https://www.cs.cmu.edu/assets/diagram.png"')
+      expect(result.bodyHtml).toContain(
+        'srcset="https://www.cs.cmu.edu/assets/diagram.png 1x, https://www.cs.cmu.edu/assets/diagram@2x.png 2x"',
+      )
+    } finally {
+      createElementSpy.mockRestore()
+    }
   })
 
   it('Mintlify 页面剥离底部页脚超大 Logo、打分反馈与翻页噪音', () => {

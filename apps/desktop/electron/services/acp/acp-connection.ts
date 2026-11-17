@@ -41,7 +41,7 @@ import { flattenGroupedConfigOptions } from './config-options'
 import { bindSessionMcp, cancelMcpRecovery, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
 import { connectSdkClient, sdkRequest } from './sdk-client'
 import { getLiveAcpProcess, getAcpEarlyExitStderrDetail, isSpawnedAcpProcessAlive, spawnAcpProcess, withAcpEarlyExitDetail, type SpawnedAcpProcess } from './process-manager'
-import { ensureBunForCommand } from '../bun-runtime'
+import { augmentEnvWithUserBinDirs, ensureBunForCommand } from '../bun-runtime'
 import {
   describeBindingForLog,
   agentResourceTemplateDir,
@@ -453,7 +453,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     runtimeId: runtime.id,
     command:runtime.command,
     resourceDir,
-    env: { ...process.env, ...customProviderEnv },
+    env: augmentEnvWithUserBinDirs({ ...process.env, ...customProviderEnv }),
     cwd: payload.cwd,
     executionVerified: !(payload.cwd && isWslPath(payload.cwd)) && Object.keys(customProviderEnv).length === 0,
   })

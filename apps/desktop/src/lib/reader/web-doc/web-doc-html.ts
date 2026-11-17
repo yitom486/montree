@@ -895,10 +895,18 @@ export function pickArticleRoot(
     // 优先调用工业级 Mozilla Readability 算法自适应抽取正文
     try {
       const cloneDoc = doc.cloneNode(true) as Document
-      if (pageUrl && cloneDoc.head) {
-        const baseEl = cloneDoc.createElement('base')
-        baseEl.href = pageUrl
-        cloneDoc.head.appendChild(baseEl)
+      // 不要向 cloneDoc 插入 <base href=pageUrl>：会触发渲染器 CSP 的 `base-uri 'self'` 报错，
+      // 还会让 Readability 的 `baseURI == documentURI` 判断失效而改写 `#hash` 锚点。
+      // 改为读取并移除潜在 `<base>` 后，先用目标页面基准把正文相对 URL 改写为绝对路径再交 Readability。
+      const rawBaseHref = cloneDoc.querySelector('base[href]')?.getAttribute('href')?.trim()
+      cloneDoc.querySelectorAll('base').forEach((baseNode) => baseNode.remove())
+      if (pageUrl && cloneDoc.body) {
+        try {
+          const effectiveBase = rawBaseHref ? new URL(rawBaseHref, pageUrl).toString() : pageUrl
+          rewriteRelativeUrls(cloneDoc.body, effectiveBase)
+        } catch {
+          // pageUrl 或 <base> 非法时跳过预改写，不阻断 Readability
+        }
       }
       // Readability 会按 class 权重删掉 h1/h2（`scroll-my-20` 之类的工具类命中其 /scroll/ 负权重），
       // 导致正文大纲只剩 h3。标题本身就是正文结构，这里先去掉标题的 class 再交给它。
@@ -967,6 +975,16 @@ function rewriteSrcset(srcset: string, base: URL): string {
     .join(', ')
 }
 
+function rewriteUrlAttribute(el: Element, attr: string, base: URL): void {
+  const value = el.getAttribute(attr)?.trim()
+  if (!value) return
+  try {
+    el.setAttribute(attr, new URL(value, base).toString())
+  } catch {
+    el.removeAttribute(attr)
+  }
+}
+
 export function rewriteRelativeUrls(root: HTMLElement, baseUrl: string): void {
   const base = new URL(baseUrl)
 
@@ -975,42 +993,17 @@ export function rewriteRelativeUrls(root: HTMLElement, baseUrl: string): void {
     if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) {
       return
     }
-    try {
-      anchor.setAttribute('href', new URL(href, base).toString())
-    } catch {
-      anchor.removeAttribute('href')
-    }
+    rewriteUrlAttribute(anchor, 'href', base)
   })
 
-  root.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
-    const src = img.getAttribute('src')?.trim()
-    if (src) {
-      try {
-        img.setAttribute('src', new URL(src, base).toString())
-      } catch {
-        img.removeAttribute('src')
-      }
+  root.querySelectorAll('img, source, video, audio').forEach((media) => {
+    rewriteUrlAttribute(media, 'src', base)
+    if (media.tagName === 'VIDEO') {
+      rewriteUrlAttribute(media, 'poster', base)
     }
-
-    const srcset = img.getAttribute('srcset')
+    const srcset = media.getAttribute('srcset')
     if (srcset?.trim()) {
-      img.setAttribute('srcset', rewriteSrcset(srcset, base))
-    }
-  })
-
-  root.querySelectorAll<HTMLSourceElement>('source').forEach((source) => {
-    const src = source.getAttribute('src')?.trim()
-    if (src) {
-      try {
-        source.setAttribute('src', new URL(src, base).toString())
-      } catch {
-        source.removeAttribute('src')
-      }
-    }
-
-    const srcset = source.getAttribute('srcset')
-    if (srcset?.trim()) {
-      source.setAttribute('srcset', rewriteSrcset(srcset, base))
+      media.setAttribute('srcset', rewriteSrcset(srcset, base))
     }
   })
 }

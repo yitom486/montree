@@ -1,8 +1,214 @@
 import { execFile } from 'node:child_process'
+import { statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import { err, ok, type Result } from '@yitom/contracts'
 import type { AppError } from '@yitom/contracts'
 import type { BunRuntimeStatus } from '@yitom/contracts'
+
+export interface BunPathOverrides {
+  platform?: NodeJS.Platform
+  env?: NodeJS.ProcessEnv
+  home?: string
+  existsSync?: (path: string) => boolean
+  extraDirs?: readonly string[]
+}
+
+function isExistingFile(targetPath: string, overrides?: BunPathOverrides): boolean {
+  if (overrides?.existsSync) {
+    try {
+      return overrides.existsSync(targetPath)
+    } catch {
+      return false
+    }
+  }
+  try {
+    return statSync(targetPath).isFile()
+  } catch {
+    return false
+  }
+}
+
+function isExistingDir(targetPath: string, overrides?: BunPathOverrides): boolean {
+  if (overrides?.existsSync) {
+    try {
+      return overrides.existsSync(targetPath)
+    } catch {
+      return false
+    }
+  }
+  try {
+    return statSync(targetPath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function resolvePlatformHome(
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  explicitHome?: string,
+): string {
+  if (explicitHome?.trim()) return explicitHome.trim()
+  if (platform === 'win32') {
+    return env.USERPROFILE?.trim() || env.HOME?.trim() || homedir()
+  }
+  return env.HOME?.trim() || env.USERPROFILE?.trim() || homedir()
+}
+
+function resolvePathKey(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  if (platform === 'win32') {
+    const matched = Object.keys(env).find((key) => key.toLowerCase() === 'path')
+    if (matched) return matched
+  }
+  return 'PATH'
+}
+
+function normalizePathSegment(segment: string, platform: NodeJS.Platform): string {
+  const trimmed = segment.trim().replace(/^"|"$/g, '')
+  if (!trimmed) return ''
+  const normalized =
+    trimmed.length > 1 && !/^[A-Za-z]:[\\/]?$/.test(trimmed)
+      ? trimmed.replace(/[\\/]+$/, '')
+      : trimmed
+  return platform === 'win32' ? normalized.toLowerCase() : normalized
+}
+
+/**
+ * 常见用户级运行时工具链目录（GUI 桌面启动器通常不加载 ~/.zshrc / ~/.bashrc）。
+ * 仅返回目录候选列表，调用方需再校验目录是否存在。
+ */
+export function getUserToolchainBinDirs(overrides?: BunPathOverrides): string[] {
+  const platform = overrides?.platform ?? process.platform
+  const env = overrides?.env ?? process.env
+  const home = resolvePlatformHome(platform, env, overrides?.home)
+  const pathLib = platform === 'win32' ? win32 : posix
+  const candidates: string[] = []
+
+  const bunInstall = env.BUN_INSTALL?.trim()
+  if (bunInstall) {
+    candidates.push(pathLib.join(bunInstall, 'bin'))
+  }
+
+  if (platform === 'win32') {
+    if (home) {
+      candidates.push(pathLib.join(home, '.bun', 'bin'))
+    }
+    const localAppData = env.LOCALAPPDATA?.trim() || (home ? pathLib.join(home, 'AppData', 'Local') : '')
+    if (localAppData) {
+      candidates.push(pathLib.join(localAppData, 'bun', 'bin'))
+    }
+    if (home) {
+      candidates.push(pathLib.join(home, '.local', 'bin'))
+      candidates.push(pathLib.join(home, 'scoop', 'shims'))
+    }
+  } else {
+    if (home) {
+      candidates.push(pathLib.join(home, '.bun', 'bin'))
+      candidates.push(pathLib.join(home, '.opencode', 'bin'))
+      candidates.push(pathLib.join(home, '.local', 'bin'))
+      candidates.push(pathLib.join(home, 'bin'))
+    }
+    if (platform === 'darwin') {
+      candidates.push('/opt/homebrew/bin')
+    }
+    candidates.push('/usr/local/bin')
+    if (platform === 'linux') {
+      candidates.push('/home/linuxbrew/.linuxbrew/bin')
+    }
+  }
+
+  for (const extra of overrides?.extraDirs ?? []) {
+    if (extra?.trim()) candidates.push(extra.trim())
+  }
+
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const dir of candidates) {
+    const key = normalizePathSegment(dir, platform)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    unique.push(dir)
+  }
+  return unique
+}
+
+/**
+ * 为环境变量补齐存在但缺失的用户级工具目录（保留原有 PATH 顺序与优先级，仅在末尾追加缺失目录）。
+ */
+export function augmentEnvWithUserBinDirs(
+  env: NodeJS.ProcessEnv,
+  overrides?: BunPathOverrides,
+): NodeJS.ProcessEnv {
+  const platform = overrides?.platform ?? process.platform
+  const sep = platform === 'win32' ? ';' : ':'
+  const pathKey = resolvePathKey(env, platform)
+  const rawPath = env[pathKey] ?? ''
+  const existingSegments = rawPath.split(sep).map((segment) => segment.trim()).filter(Boolean)
+  const existingKeys = new Set(
+    existingSegments.map((segment) => normalizePathSegment(segment, platform)).filter(Boolean),
+  )
+
+  const additions: string[] = []
+  for (const dir of getUserToolchainBinDirs({ ...overrides, platform, env })) {
+    const key = normalizePathSegment(dir, platform)
+    if (!key || existingKeys.has(key)) continue
+    if (!isExistingDir(dir, overrides)) continue
+    existingKeys.add(key)
+    additions.push(dir)
+  }
+
+  if (additions.length === 0) return env
+  return {
+    ...env,
+    [pathKey]: [...existingSegments, ...additions].join(sep),
+  }
+}
+
+/** 同步将存在但缺失的用户级工具目录补齐到当前主进程 PATH（供桌面端启动/安装后调用）。 */
+export function syncUserToolchainProcessPath(): void {
+  const updated = augmentEnvWithUserBinDirs(process.env)
+  const pathKey = resolvePathKey(updated, process.platform)
+  if (updated[pathKey] !== undefined && updated[pathKey] !== process.env[pathKey]) {
+    process.env[pathKey] = updated[pathKey]
+  }
+}
+
+/**
+ * 解析本机 Bun / bunx 可执行文件完整路径：
+ * 1. 先按现有 PATH 查找；
+ * 2. 再按常见安装目录（$BUN_INSTALL/bin、~/.bun/bin、~/.local/bin、Homebrew 等）兜底查找。
+ */
+export function resolveBunBin(
+  target: 'bun' | 'bunx' = 'bun',
+  overrides?: BunPathOverrides,
+): string | null {
+  const platform = overrides?.platform ?? process.platform
+  const env = overrides?.env ?? process.env
+  const pathLib = platform === 'win32' ? win32 : posix
+  const sep = platform === 'win32' ? ';' : ':'
+  const binaryNames = platform === 'win32' ? [`${target}.exe`, `${target}.cmd`, target] : [target]
+
+  const rawPath = env[resolvePathKey(env, platform)] ?? ''
+  for (const dir of rawPath.split(sep)) {
+    const trimmed = dir.trim().replace(/^"|"$/g, '')
+    if (!trimmed) continue
+    for (const binName of binaryNames) {
+      const candidate = pathLib.join(trimmed, binName)
+      if (isExistingFile(candidate, overrides)) return candidate
+    }
+  }
+
+  for (const dir of getUserToolchainBinDirs({ ...overrides, platform, env })) {
+    for (const binName of binaryNames) {
+      const candidate = pathLib.join(dir, binName)
+      if (isExistingFile(candidate, overrides)) return candidate
+    }
+  }
+
+  return null
+}
 
 /** Agent 通过 bunx 启动时，是否像「未安装 Bun」导致的错误 */
 export function isLikelyBunMissingMessage(message: string): boolean {
@@ -28,10 +234,36 @@ const execFileAsync = promisify(execFile)
 export type { BunRuntimeStatus }
 
 export function runtimeCommandNeedsBun(command: string): boolean {
-  return command === 'bunx' || command === 'bun'
+  const base = command.trim().split(/[/\\]/).pop()?.toLowerCase() ?? ''
+  return (
+    base === 'bunx' ||
+    base === 'bun' ||
+    base === 'bunx.exe' ||
+    base === 'bun.exe' ||
+    base === 'bunx.cmd' ||
+    base === 'bun.cmd'
+  )
 }
 
 async function runBunVersionCheck(): Promise<string | null> {
+  const bunBin = resolveBunBin('bun')
+  if (bunBin) {
+    try {
+      const pathLib = process.platform === 'win32' ? win32 : posix
+      const isBatch = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(bunBin)
+      const { stdout } = await execFileAsync(bunBin, ['--version'], {
+        timeout: 12_000,
+        windowsHide: true,
+        shell: isBatch,
+        env: augmentEnvWithUserBinDirs(process.env, { extraDirs: [pathLib.dirname(bunBin)] }),
+      })
+      const version = stdout.trim()
+      if (version) return version
+    } catch {
+      // 候选路径执行失败时继续走登录 shell 兜底探测
+    }
+  }
+
   try {
     const { stdout } = await execFileAsync(
       process.platform === 'win32' ? 'cmd.exe' : 'sh',
@@ -59,6 +291,7 @@ export async function ensureBunForCommand(command: string): Promise<Result<void,
   }
   const status = await probeBunRuntime()
   if (status.installed) {
+    syncUserToolchainProcessPath()
     return ok(undefined)
   }
   return err({
@@ -103,6 +336,7 @@ export async function installBunRuntime(): Promise<Result<void, AppError>> {
     })
   }
 
+  syncUserToolchainProcessPath()
   return ok(undefined)
 }
 

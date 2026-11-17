@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from 'node:child_process'
 import { isWslPath, parseWslPath, type AcpRuntimeInfo } from '@yitom/contracts'
+import { augmentEnvWithUserBinDirs } from '../bun-runtime'
 import { bindAcpContext, currentAcpContext } from './acp-context'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 
@@ -138,11 +139,13 @@ export function spawnAcpProcess(options: SpawnAcpOptions): SpawnedAcpProcess {
   }
 
   const execution = resolveAcpExecution(options.runtime, options.cwd)
+  const isNativeContext = acpExecutionContext(options.cwd) === 'native'
   logAcpDiagnostic('agent.spawn', { runtime: options.runtime.id, environment: acpExecutionContext(options.cwd), executable: execution.file })
-  const env: NodeJS.ProcessEnv = {
+  const baseEnv: NodeJS.ProcessEnv = {
     ...process.env,
     ...options.env,
   }
+  const env: NodeJS.ProcessEnv = isNativeContext ? augmentEnvWithUserBinDirs(baseEnv) : baseEnv
   for (const key of options.envRemove ?? []) {
     delete env[key]
   }

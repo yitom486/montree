@@ -17,6 +17,7 @@ import { configureAcpDiagnostics } from './services/acp/mcp/diagnostics'
 import { closeAllBookDbs } from './services/book-db/open-book-db'
 import { disposeAllWorkspaceWatches } from './services/workspace-watcher'
 import { syncManager } from './services/sync/sync-manager'
+import { syncUserToolchainProcessPath } from './services/bun-runtime'
 
 // HTML 预览独立源协议须在 ready 之前声明特权
 registerHtmlPreviewScheme()
@@ -95,6 +96,8 @@ app.on('open-url', (event, url) => {
 })
 
 app.whenReady().then(async () => {
+  // 桌面图标启动时可能未加载 ~/.zshrc 等交互 shell 配置，预先补齐存在的用户级工具目录（~/.bun/bin 等）
+  syncUserToolchainProcessPath()
   try {
     await initializeAgentResources(agentResourceTemplateDir(app.getAppPath(), app.isPackaged), app.getPath('home'))
   } catch (error) {

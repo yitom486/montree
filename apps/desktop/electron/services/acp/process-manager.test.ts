@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   ACP_EARLY_EXIT_STDERR_TAIL_LINES,
@@ -181,6 +184,47 @@ describe('resolveAcpExecution', () => {
     } finally {
       process.off('uncaughtException', onUncaught)
       handle.kill()
+    }
+  })
+
+  it('桌面受限 PATH 缺失 ~/.bun/bin 时仍能拉起用户目录工具命令', async () => {
+    if (process.platform === 'win32') return
+
+    const tempHome = mkdtempSync(join(tmpdir(), 'montree-pm-path-'))
+    const bunInstall = join(tempHome, '.bun')
+    const bunBinDir = join(bunInstall, 'bin')
+    mkdirSync(bunBinDir, { recursive: true })
+    const cmdName = `montree-test-bin-${Date.now()}`
+    const cmdPath = join(bunBinDir, cmdName)
+    writeFileSync(cmdPath, '#!/bin/sh\nexit 0\n', 'utf8')
+    chmodSync(cmdPath, 0o755)
+
+    vi.stubEnv('HOME', tempHome)
+    vi.stubEnv('BUN_INSTALL', bunInstall)
+    vi.stubEnv('PATH', '/bin:/usr/bin')
+
+    let exitCode: number | null = -1
+    const handle = spawnAcpProcess({
+      runtime: {
+        id: `path-probe-${Date.now()}`,
+        name: 'Path Probe',
+        description: 'test user bin dir spawn',
+        command: cmdName,
+        args: [],
+        requiredEnvKeys: [],
+      },
+      cwd: process.cwd(),
+      onExit: (code) => {
+        exitCode = code
+      },
+    })
+
+    try {
+      await vi.waitFor(() => expect(exitCode).toBe(0), { timeout: 5_000 })
+    } finally {
+      vi.unstubAllEnvs()
+      handle.kill()
+      rmSync(tempHome, { recursive: true, force: true })
     }
   })
 })
