@@ -98,10 +98,19 @@ export function getUserToolchainBinDirs(overrides?: BunPathOverrides): string[] 
     const localAppData = env.LOCALAPPDATA?.trim() || (home ? pathLib.join(home, 'AppData', 'Local') : '')
     if (localAppData) {
       candidates.push(pathLib.join(localAppData, 'bun', 'bin'))
+      candidates.push(pathLib.join(localAppData, 'Volta', 'bin'))
     }
     if (home) {
       candidates.push(pathLib.join(home, '.local', 'bin'))
       candidates.push(pathLib.join(home, 'scoop', 'shims'))
+    }
+    const nvmSymlink = env.NVM_SYMLINK?.trim()
+    if (nvmSymlink) {
+      candidates.push(nvmSymlink)
+    }
+    const appData = env.APPDATA?.trim()
+    if (appData) {
+      candidates.push(pathLib.join(appData, 'npm'))
     }
   } else {
     if (home) {
@@ -109,6 +118,13 @@ export function getUserToolchainBinDirs(overrides?: BunPathOverrides): string[] 
       candidates.push(pathLib.join(home, '.opencode', 'bin'))
       candidates.push(pathLib.join(home, '.local', 'bin'))
       candidates.push(pathLib.join(home, 'bin'))
+      candidates.push(pathLib.join(home, '.volta', 'bin'))
+      candidates.push(pathLib.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'))
+      if (platform === 'darwin') {
+        candidates.push(pathLib.join(home, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin'))
+      }
+      candidates.push(pathLib.join(home, '.nvm', 'current', 'bin'))
+      candidates.push(pathLib.join(home, '.npm-global', 'bin'))
     }
     if (platform === 'darwin') {
       candidates.push('/opt/homebrew/bin')
@@ -226,7 +242,7 @@ export function isLikelyBunMissingMessage(message: string): boolean {
 }
 
 export function bunNotInstalledMessage(): string {
-  return '未检测到 Bun。Agent 需通过 bunx 启动 Codex，请先安装 Bun（安装后请完全退出并重新打开 Montree）。'
+  return '未检测到 Bun。部分 Agent 运行时需通过 bunx 启动，请先安装 Bun（安装后若仍未生效请完全退出并重新打开 Montree）。'
 }
 
 const execFileAsync = promisify(execFile)
@@ -320,10 +336,14 @@ export async function installBunRuntime(): Promise<Result<void, AppError>> {
       })
     }
   } catch (cause) {
-    const message =
+    const rawMessage =
       cause instanceof Error
         ? cause.message
         : 'Bun 安装脚本执行失败，请访问 https://bun.sh 手动安装'
+    const message =
+      process.platform === 'linux' && /unzip/i.test(rawMessage) && !rawMessage.includes('apt')
+        ? `${rawMessage}\n（提示：Ubuntu 需先安装 unzip：sudo apt install -y unzip）`
+        : rawMessage
     return err({ code: 'BUN_NOT_INSTALLED', message })
   }
 

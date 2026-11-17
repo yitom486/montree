@@ -22,14 +22,12 @@ import { syncUserToolchainProcessPath } from './services/bun-runtime'
 // HTML 预览独立源协议须在 ready 之前声明特权
 registerHtmlPreviewScheme()
 
-// 注册应用自定义深度协议 montree:// 与历史 montree://
+// 注册应用自定义深度协议 montree://
 if (process.defaultApp) {
   if (process.argv.length >= 2) {
     app.setAsDefaultProtocolClient('montree', process.execPath, [path.resolve(process.argv[1] ?? '')])
-    app.setAsDefaultProtocolClient('montree', process.execPath, [path.resolve(process.argv[1] ?? '')])
   }
 } else {
-  app.setAsDefaultProtocolClient('montree')
   app.setAsDefaultProtocolClient('montree')
 }
 
@@ -55,7 +53,7 @@ if (!gotSingleInstanceLock) {
     if (win) {
       if (win.isMinimized()) win.restore()
       win.focus()
-      const deepLink = commandLine.find((arg) => arg.startsWith('montree://') || arg.startsWith('montree://'))
+      const deepLink = commandLine.find((arg) => arg.startsWith('montree://'))
       if (deepLink) {
         win.webContents.send(IPC.APP_GLOBAL_ACTION, `deep-link:${deepLink}`)
       }

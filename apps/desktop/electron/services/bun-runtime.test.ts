@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   augmentEnvWithUserBinDirs,
+  bunNotInstalledMessage,
   ensureBunForCommand,
   probeBunRuntime,
   resolveBunBin,
@@ -143,5 +144,24 @@ describe('bun-runtime 路径探测与环境变量补全', () => {
     const ensured = await ensureBunForCommand('bunx')
     expect(ensured.ok).toBe(true)
     expect((process.env.PATH ?? '').split(':')).toContain(bunBinDir)
+  })
+
+  it('存在 fnm / volta / npm-global 目录时一并补入 PATH，且缺失提示不写死单一运行时', () => {
+    const home = makeTempDir('montree-node-managers-')
+    const fnmDir = join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin')
+    const voltaDir = join(home, '.volta', 'bin')
+    mkdirSync(fnmDir, { recursive: true })
+    mkdirSync(voltaDir, { recursive: true })
+
+    const updated = augmentEnvWithUserBinDirs(
+      { HOME: home, PATH: '/usr/bin' },
+      { platform: 'linux', home },
+    )
+    const segments = (updated.PATH ?? '').split(':')
+    expect(segments).toContain(fnmDir)
+    expect(segments).toContain(voltaDir)
+    expect(segments).not.toContain(join(home, '.npm-global', 'bin'))
+    expect(bunNotInstalledMessage()).not.toContain('Codex')
+    expect(bunNotInstalledMessage()).toContain('bunx')
   })
 })
