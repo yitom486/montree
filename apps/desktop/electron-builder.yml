@@ -68,6 +68,8 @@ files:
   - node_modules/@yitom/reader-core/**/*
   # RSS / arXiv Atom 解析（主进程运行时 require）
   - node_modules/@xmldom/xmldom/**/*
+  # OCR 运行时 wheel/zip 跨平台解压（主进程运行时 require，无传递依赖）
+  - node_modules/fflate/**/*
   - node_modules/@google/genai/**/*
   - node_modules/gemini-tts-studio/**/*
   - node_modules/microsoft-cognitiveservices-speech-sdk/**/*

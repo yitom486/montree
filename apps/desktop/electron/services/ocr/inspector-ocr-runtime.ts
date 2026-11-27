@@ -12,6 +12,7 @@ import {
 } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app } from 'electron'
+import { unzipSync } from 'fflate'
 import { err, ok, type Result } from '@yitom/contracts'
 import type { AppError } from '@yitom/contracts'
 import {
@@ -196,34 +197,85 @@ export async function downloadResourceToFile(input: DownloadResourceInput): Prom
   )
 }
 
+function isZipArchiveUrl(url: string): boolean {
+  return /\.(zip|whl)(?:$|[?#])/i.test(url)
+}
+
+/**
+ * 从压缩包（.tgz/.tar.gz 或 .zip/.whl）提取目标原生库文件并落盘至 destPath。
+ * zip/whl 走 fflate 跨平台按名过滤解压（避免 Linux GNU tar 不支持 zip，也免去整包展开）。
+ * 导出供单测验证。
+ */
+export async function extractNativeLibFromArchive(
+  archivePath: string,
+  archiveUrl: string,
+  sourceFileName: string,
+  destPath: string,
+  stagingDir: string,
+): Promise<void> {
+  if (isZipArchiveUrl(archiveUrl)) {
+    const archiveBytes = await readFile(archivePath)
+    const targetLower = sourceFileName.toLowerCase()
+    const entries = unzipSync(new Uint8Array(archiveBytes), {
+      filter: (file) => {
+        const base = file.name.split('/').pop() ?? ''
+        return base.toLowerCase() === targetLower
+      },
+    })
+    const matched = Object.values(entries)[0]
+    if (!matched) {
+      throw new Error(`压缩包内找不到 ${sourceFileName}`)
+    }
+    await rm(destPath, { force: true })
+    await writeFile(destPath, matched)
+    return
+  }
+
+  await rm(stagingDir, { recursive: true, force: true })
+  await mkdir(stagingDir, { recursive: true })
+  try {
+    // Windows System32\tar.exe（bsdtar）同时处理 tgz 与 zip；不能用 PATH 里可能先命中的 GNU tar
+    await execFileAsync(systemTarCommand(), ['-xf', archivePath, '-C', stagingDir])
+    const found = await findFileRecursive(stagingDir, sourceFileName)
+    if (!found) {
+      throw new Error(`压缩包内找不到 ${sourceFileName}`)
+    }
+    await rm(destPath, { force: true })
+    const content = await readFile(found)
+    await writeFile(destPath, content)
+  } finally {
+    await rm(stagingDir, { recursive: true, force: true })
+  }
+}
+
 async function installNativeLib(
   lib: InspectorNativeLib,
   destDir: string,
+  progressMessage: string,
+  progressValue: number,
   onProgress?: (message: string, progress: number) => void,
   signal?: AbortSignal,
 ): Promise<string> {
   const tempDir = join(app.getPath('temp'), 'montree-inspector-ocr')
   await mkdir(tempDir, { recursive: true })
-  const archiveExt = lib.url.endsWith('.zip') ? '.zip' : '.tgz'
-  const archivePath = join(tempDir, `lib${archiveExt}`)
-  onProgress?.(`正在下载识别引擎组件…`, 5)
+  const archiveExt = isZipArchiveUrl(lib.url) ? '.zip' : '.tgz'
+  const archivePath = join(tempDir, `${lib.libFile}${archiveExt}`)
+  onProgress?.(progressMessage, progressValue)
   await downloadToFile(lib.url, archivePath, lib.sha256, undefined, 180000, signal, lib.libFile)
-  const staging = join(tempDir, 'staging')
-  await rm(staging, { recursive: true, force: true })
-  await mkdir(staging, { recursive: true })
-  // Windows System32\tar.exe（bsdtar）同时处理 tgz 与 zip；不能用 PATH 里可能先命中的 GNU tar
-  await execFileAsync(systemTarCommand(), ['-xf', archivePath, '-C', staging])
-  const found = await findFileRecursive(staging, lib.libFile)
-  if (!found) {
-    throw new Error(`压缩包内找不到 ${lib.libFile}`)
-  }
   await mkdir(destDir, { recursive: true })
   const dest = join(destDir, lib.libFile)
-  await rm(dest, { force: true })
-  const content = await readFile(found)
-  await writeFile(dest, content)
-  await rm(staging, { recursive: true, force: true })
-  await rm(archivePath, { force: true })
+  const staging = join(tempDir, `${lib.libFile}-staging`)
+  try {
+    await extractNativeLibFromArchive(
+      archivePath,
+      lib.url,
+      lib.archiveLibFile ?? lib.libFile,
+      dest,
+      staging,
+    )
+  } finally {
+    await rm(archivePath, { force: true })
+  }
   return dest
 }
 
@@ -313,39 +365,19 @@ export async function ensureInspectorOcrRuntime(
       const pdfiumLib = await installNativeLib(
         INSPECTOR_PDFIUM[platform],
         join(root, 'pdfium'),
+        '正在下载识别引擎组件…',
+        5,
         onProgress,
         signal,
       )
-      // ORT 目录整体保留（同目录 providers*.dll 按需加载）
-      const ortStaging = join(root, 'ort')
-      await mkdir(ortStaging, { recursive: true })
-      const tempDir = join(app.getPath('temp'), 'montree-inspector-ocr')
-      const ortEntry = INSPECTOR_ORT[platform]
-      const ortArchive = join(tempDir, `ort${ortEntry.url.endsWith('.zip') ? '.zip' : '.tgz'}`)
-      onProgress?.('正在下载推理库…', 30)
-      await downloadToFile(
-        ortEntry.url,
-        ortArchive,
-        ortEntry.sha256,
-        undefined,
-        180000,
+      const ortDest = await installNativeLib(
+        INSPECTOR_ORT[platform],
+        join(root, 'ort'),
+        '正在下载推理库…',
+        30,
+        onProgress,
         signal,
-        ortEntry.libFile,
       )
-      const ortExtract = join(tempDir, 'ort-staging')
-      await rm(ortExtract, { recursive: true, force: true })
-      await mkdir(ortExtract, { recursive: true })
-      await execFileAsync(systemTarCommand(), ['-xf', ortArchive, '-C', ortExtract])
-      const ortLib = await findFileRecursive(ortExtract, ortEntry.libFile)
-      if (!ortLib) {
-        throw new Error(`压缩包内找不到 ${ortEntry.libFile}`)
-      }
-      await rm(join(ortStaging, ortEntry.libFile), { force: true })
-      const ortContent = await readFile(ortLib)
-      const ortDest = join(ortStaging, ortEntry.libFile)
-      await writeFile(ortDest, ortContent)
-      await rm(ortExtract, { recursive: true, force: true })
-      await rm(ortArchive, { force: true })
 
       const modelDir = join(root, 'models')
       await mkdir(modelDir, { recursive: true })

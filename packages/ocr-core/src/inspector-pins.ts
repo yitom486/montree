@@ -22,8 +22,10 @@ export function resolveInspectorPlatform(
 export interface InspectorNativeLib {
   url: string
   sha256: string
-  /** 压缩包内库文件名（解压后按名查找） */
+  /** 落盘后的库文件名（用于本地检测与环境变量路径） */
   libFile: string
+  /** 压缩包内实际库文件名（与 libFile 不同时指定，如 PyPI wheel 中的版本化文件名） */
+  archiveLibFile?: string
 }
 
 /** Firecrawl PDFium native-v7988（SHA256 取官方 SHA256SUMS） */
@@ -45,22 +47,28 @@ export const INSPECTOR_PDFIUM: Record<InspectorOcrPlatform, InspectorNativeLib> 
   },
 }
 
-/** ONNX Runtime 1.27.0（SHA256 为发布时实测） */
+/**
+ * ONNX Runtime 1.27.0（官方 PyPI cp312 分平台 wheel，SHA256 取官方索引并实测核对）。
+ * 注：microsoft/onnxruntime GitHub 仓库于 2026-11 离线返回 404，故改走官方 PyPI 分发包；
+ * 三个 wheel 内的 C API 动态库均无 Python 运行时依赖。
+ */
 export const INSPECTOR_ORT: Record<InspectorOcrPlatform, InspectorNativeLib> = {
   'win32-x64': {
-    url: 'https://github.com/microsoft/onnxruntime/releases/download/v1.27.0/onnxruntime-win-x64-1.27.0.zip',
-    sha256: 'c5c81710938e68079ff1a192b04897faabe4b43830d48f39f27ecd4e16138bfc',
+    url: 'https://files.pythonhosted.org/packages/4f/88/8ec9db1a4d126bb8b758992beb40d1249df171917d75f44a327eb5f20dda/onnxruntime-1.27.0-cp312-cp312-win_amd64.whl',
+    sha256: '20c321cf187ba496e648acf6b4cf90b4d398b0d17c2a77fdaeba365b908cc1c1',
     libFile: 'onnxruntime.dll',
   },
   'darwin-arm64': {
-    url: 'https://github.com/microsoft/onnxruntime/releases/download/v1.27.0/onnxruntime-osx-arm64-1.27.0.tgz',
-    sha256: '545e81c58152353acb0d1e8bd6ce4b62f830c0961f5b3acfedc790ffd76e477a',
+    url: 'https://files.pythonhosted.org/packages/c3/b7/dd3a524ed93a820dff1af902d0412957ab12499953333e9daa01af5bc480/onnxruntime-1.27.0-cp312-cp312-macosx_14_0_arm64.whl',
+    sha256: 'a14c2ce45312def86b77aea651f46565e45960cf5f0721bfdff449165086ab76',
     libFile: 'libonnxruntime.dylib',
+    archiveLibFile: 'libonnxruntime.1.27.0.dylib',
   },
   'linux-x64': {
-    url: 'https://github.com/microsoft/onnxruntime/releases/download/v1.27.0/onnxruntime-linux-x64-1.27.0.tgz',
-    sha256: '547e40a48f1fe73e3f812d7c88a948612c23f896b91e4e2ee1e232d7b468246f',
+    url: 'https://files.pythonhosted.org/packages/26/81/24dd9b31b0fb912ee19ca53ac1c9764bfd79d58a2ccef564eb693be831a5/onnxruntime-1.27.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl',
+    sha256: '7c65a7438632d55dfbc8a02ee60bd6cf7dd9d1ba05a43d4b851452f32338e194',
     libFile: 'libonnxruntime.so',
+    archiveLibFile: 'libonnxruntime.so.1.27.0',
   },
 }
 

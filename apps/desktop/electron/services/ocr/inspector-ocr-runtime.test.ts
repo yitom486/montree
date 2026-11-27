@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 let tempRoot = ''
@@ -12,7 +13,11 @@ vi.mock('electron', () => ({
   },
 }))
 
-import { downloadResourceToFile, HashMismatchError } from './inspector-ocr-runtime'
+import {
+  downloadResourceToFile,
+  extractNativeLibFromArchive,
+  HashMismatchError,
+} from './inspector-ocr-runtime'
 
 function stubFetch(
   impl: (url: string) => { ok: boolean; status: number; bytes: Buffer } | Promise<{ ok: boolean; status: number; bytes: Buffer }>,
@@ -109,5 +114,50 @@ describe('downloadResourceToFile', () => {
     })
     expect(fetchFn).toHaveBeenCalledTimes(1)
     expect((await readFile(dest)).equals(bytes)).toBe(true)
+  })
+})
+
+describe('extractNativeLibFromArchive', () => {
+  beforeEach(async () => {
+    tempRoot = await mkdtemp(join(tmpdir(), 'ocr-extract-'))
+  })
+  afterEach(async () => {
+    await rm(tempRoot, { recursive: true, force: true })
+  })
+
+  it('从 .whl 压缩包按 archiveLibFile 提取版本化动态库并重命名落盘', async () => {
+    const payload = Buffer.from('fake-ort-shared-library-bytes')
+    const archivePath = join(tempRoot, 'ort.zip')
+    const destPath = join(tempRoot, 'libonnxruntime.so')
+    const zipped = zipSync({
+      'onnxruntime/__init__.py': Buffer.from('# ignored'),
+      'onnxruntime/capi/libonnxruntime.so.1.27.0': payload,
+    })
+    await writeFile(archivePath, zipped)
+
+    await extractNativeLibFromArchive(
+      archivePath,
+      'https://files.pythonhosted.org/packages/xx/onnxruntime-1.27.0-cp312-cp312-manylinux_2_27_x86_64.whl',
+      'libonnxruntime.so.1.27.0',
+      destPath,
+      join(tempRoot, 'staging'),
+    )
+
+    expect((await readFile(destPath)).equals(payload)).toBe(true)
+  })
+
+  it('.whl 中缺少目标文件时明确报错', async () => {
+    const archivePath = join(tempRoot, 'empty.zip')
+    await writeFile(archivePath, zipSync({ 'onnxruntime/__init__.py': Buffer.from('# empty') }))
+
+    await expect(
+      extractNativeLibFromArchive(
+        archivePath,
+        'https://files.pythonhosted.org/packages/xx/onnxruntime-1.27.0-cp312-cp312-win_amd64.whl',
+        'onnxruntime.dll',
+        join(tempRoot, 'onnxruntime.dll'),
+        join(tempRoot, 'staging'),
+      ),
+    ).rejects.toThrow('压缩包内找不到 onnxruntime.dll')
   })
 })
