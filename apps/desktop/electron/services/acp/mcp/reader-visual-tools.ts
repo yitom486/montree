@@ -1,4 +1,4 @@
-import type { InkdownMcpToolDefinition } from '@yitom/acp-client'
+import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
 import type { MontreeSnapshotArgs, MontreeSnapshotResource, ReaderViewportImage } from '@yitom/contracts'
 
 export interface ReaderVisualToolContext {

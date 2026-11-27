@@ -4,22 +4,22 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
 import { bindAcpContext, currentAcpContext, type AcpContext } from '../acp-context'
-import { handleInkdownMcpRpc as handleMontreeMcpRpc, type McpRpcMessage } from "@yitom/acp-client"
+import { handleInkdownMcpRpc as handleMontreeMcpRpc, type McpRpcMessage } from './inkdown-mcp-rpc'
 import type {
   InkdownMcpToolContext,
   InkdownMcpToolDefinition,
-} from "@yitom/acp-client"
+} from './inkdown-mcp-tools'
 import { callReaderVisualTool, READER_VISUAL_TOOLS, type ReaderVisualToolContext } from './reader-visual-tools'
 import { callDocumentTool, DOCUMENT_TOOLS } from './document-tools'
 import type { McpConnectionHealth } from './connection-health'
 
 export type MontreeMcpToolContext = ReaderVisualToolContext
 export type MontreeMcpToolDefinition = InkdownMcpToolDefinition
-import { callInkdownMcpTool as callMontreeMcpTool, INKDOWN_MCP_TOOLS as MONTREE_MCP_TOOLS } from "@yitom/acp-client"
+import { callInkdownMcpTool as callMontreeMcpTool, INKDOWN_MCP_TOOLS as MONTREE_MCP_TOOLS } from './inkdown-mcp-tools'
 import {
   callInkdownTocTool as callMontreeTocTool,
   INKDOWN_TOC_MCP_TOOLS as MONTREE_TOC_MCP_TOOLS,
-} from "@yitom/acp-client"
+} from './inkdown-mcp-toc-tools'
 
 const MCP_ENDPOINT_PATH = '/mcp'
 const MAX_BODY_BYTES = 256 * 1024

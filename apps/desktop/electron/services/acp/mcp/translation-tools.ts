@@ -1,4 +1,4 @@
-import type { InkdownMcpToolDefinition } from '@yitom/acp-client'
+import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
 import { parseTranslationToolCall, TRANSLATION_TOOL_NAME, type TranslationOutputEnvelope, type TranslationToolCall } from '../../../../contracts/translation'
 import { currentAcpContext, type AcpContext } from '../acp-context'
 
