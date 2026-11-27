@@ -241,7 +241,7 @@ import {
   emptyAcpAuthPreflight,
   isCodexPreflightRuntime,
   probeCodexAuth,
-} from '@yitom/acp-client'
+} from '../services/acp/runtimes/codex'
 import { installAgyCli, probeAgyCli } from '../services/acp/runtimes/agy'
 import {
   clearAcpProvider,

@@ -4,17 +4,37 @@ import type { CodexAuthPreflight } from '@yitom/contracts'
 import {
   buildCustomProviderConfigToml,
   buildCustomProviderSpawnEnv,
-} from "@yitom/acp-client"
+  emptyAcpAuthPreflight as sdkEmptyAcpAuthPreflight,
+  probeCodexAuth as sdkProbeCodexAuth,
+  type AcpAuthPreflight,
+} from '@yitom/acp-client'
 import { mergeCodexConfigToml } from '../../native-binding'
-import { probeCodexAuth } from '@yitom/acp-client'
 import {
   getAcpProviderCodexHome,
   readStoredAcpProvider,
   type StoredAcpProvider,
 } from './codex-provider'
 
-export { emptyAcpAuthPreflight, isCodexPreflightRuntime, probeCodexAuth, resolveCodexHome } from '@yitom/acp-client'
+export { isCodexPreflightRuntime, resolveCodexHome } from '@yitom/acp-client'
 export * from './codex-provider'
+
+function toLegacyPreflight(p: AcpAuthPreflight): CodexAuthPreflight {
+  return {
+    codexHome: p.homeDir,
+    hasCodexHome: p.hasHomeDir,
+    hasAuthFile: p.hasAuthFile,
+    hasApiKeyEnv: p.hasApiKeyEnv,
+    looksLoggedIn: p.looksLoggedIn,
+  }
+}
+
+export function emptyAcpAuthPreflight(): CodexAuthPreflight {
+  return toLegacyPreflight(sdkEmptyAcpAuthPreflight())
+}
+
+export function probeCodexAuth(): CodexAuthPreflight {
+  return toLegacyPreflight(sdkProbeCodexAuth())
+}
 
 export async function provisionCustomProviderCodexHome(
   provider: StoredAcpProvider,

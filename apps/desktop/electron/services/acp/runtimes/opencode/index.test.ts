@@ -50,7 +50,7 @@ describe('probeOpencodeAuth（Windows 路径修正）', () => {
       expect(result.hasAuthFile).toBe(true)
       expect(result.looksLoggedIn).toBe(true)
       expect(result.hasApiKeyEnv).toBe(false)
-      expect(result.codexHome).toBe(join(local, 'opencode'))
+      expect(result.homeDir).toBe(join(local, 'opencode'))
       // 候选顺序：XDG > LOCALAPPDATA > USERPROFILE
       const candidates = resolveOpencodeAuthCandidates({
         platform: 'win32',
@@ -79,7 +79,7 @@ describe('probeOpencodeAuth（Windows 路径修正）', () => {
       })
       expect(result.hasAuthFile).toBe(true)
       expect(result.looksLoggedIn).toBe(true)
-      expect(result.codexHome).toBe(join(profile, '.local', 'share', 'opencode'))
+      expect(result.homeDir).toBe(join(profile, '.local', 'share', 'opencode'))
     } finally {
       rmSync(local, { recursive: true, force: true })
       rmSync(profile, { recursive: true, force: true })

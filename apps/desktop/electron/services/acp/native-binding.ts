@@ -1,5 +1,5 @@
 import { montreeAgentResourceDir } from './agent-resources'
-import { getAcpRuntimeAdapter, resolveRuntimeEligibility as sdkResourceEligibility, isSupportedBridgeVersion as sdkBridgeVersion } from '@yitom/acp-client'
+import { getRuntimePlugin, resolveRuntimeEligibility as sdkResourceEligibility, isSupportedBridgeVersion as sdkBridgeVersion } from '@yitom/acp-client'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -239,10 +239,10 @@ export async function prepareNativeBinding(input: {
   }
   const resourceDir=input.resourceDir ?? montreeAgentResourceDir()
   try {
-    const adapter=getAcpRuntimeAdapter(runtimeId)
-    const prepared=await adapter.prepareAppResources?.({directory:resourceDir,workspaceRoot:input.cwd ?? process.cwd(),env:input.env,command:input.command})
+    const plugin=getRuntimePlugin(runtimeId)
+    const prepared=await plugin.resources?.prepareOverlay?.({directory:resourceDir,workspaceRoot:input.cwd ?? process.cwd(),env:input.env,command:input.command})
     const digest=prepared?.report.profileDigest
-    const sessionMeta=adapter.appResourceSessionMeta?.(resourceDir)
+    const sessionMeta=plugin.resources?.sessionMeta?.(resourceDir)
     if (!prepared?.report.rulesPrepared || !digest || (!prepared.env && !sessionMeta)) {
       const reason=prepared?.report.reason
       return {...idle,reason:reason === 'effective-config-not-verified' || reason === 'execution-not-verified' ? reason : 'binding-not-ready'}

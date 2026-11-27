@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildCursorMissingCliMessage,
   clearCursorCatalogCache,
-  cursorAdapter,
+  cursorRuntimePlugin,
   getCursorCatalogIds,
   isHintCursorStorageFile,
   isValidCursorAuthFile,
@@ -24,7 +24,7 @@ describe('cursor resolveSpawnCommand（未安装预检）', () => {
         env: { LOCALAPPDATA: emptyDir, USERPROFILE: emptyDir, PATH: emptyDir },
       })
       expect(resolved).toBeNull()
-      expect(cursorAdapter.resolveSpawnCommand).toBeTypeOf('function')
+      expect(cursorRuntimePlugin.spawn?.resolveCommand).toBeTypeOf('function')
     } finally {
       rmSync(emptyDir, { recursive: true, force: true })
     }
@@ -235,8 +235,8 @@ describe('probeCursorAuth（文件+环境双查）', () => {
     }
   })
 
-  it('cursorAdapter 置 tryDirectSessionFirst（keychain 兜底）', () => {
-    expect(cursorAdapter.tryDirectSessionFirst).toBe(true)
+  it('cursorRuntimePlugin 置 tryDirectSessionFirst（keychain 兜底）', () => {
+    expect(cursorRuntimePlugin.auth?.tryDirectSessionFirst).toBe(true)
   })
 })
 
