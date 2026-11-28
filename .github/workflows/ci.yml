@@ -76,6 +76,11 @@ jobs:
       - name: 构建应用
         run: bun run build:remote-server && bun run build
 
+      - name: 验证构建产物的 MCP 新旧协议
+        run: bun run test apps/desktop/electron/services/acp/mcp/stdio-server.test.ts
+        env:
+          MONTREE_TEST_BUILT_MCP: '1'
+
       - name: 准备 Typst 运行时
         run: bun run prepare:typst
 
@@ -132,6 +137,11 @@ jobs:
 
       - name: 构建应用
         run: bun run build:remote-server && bun run build
+
+      - name: 验证构建产物的 MCP 新旧协议
+        run: bun run test apps/desktop/electron/services/acp/mcp/stdio-server.test.ts
+        env:
+          MONTREE_TEST_BUILT_MCP: '1'
 
       - name: 准备 Typst 运行时
         run: bun run prepare:typst

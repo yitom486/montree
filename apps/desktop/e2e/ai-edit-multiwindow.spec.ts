@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,9 +26,9 @@ async function endpointFor(app: ElectronApplication, page: Page) {
   }, marker)
 }
 function client(endpoint: { url: string; authToken: string }) {
-  let id = 0
+
   return async (name: string, args: Record<string, unknown>) => {
-    const response = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })
+    const response = await postMcp(endpoint, 'tools/call', { name, arguments: args })
     const result = ((await response.json()) as any).result
     return { isError: result.isError === true, value: JSON.parse(result.content[0].text.startsWith('{') ? result.content[0].text : '{}'), text: result.content[0].text as string }
   }

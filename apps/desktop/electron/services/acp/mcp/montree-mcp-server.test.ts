@@ -1,3 +1,4 @@
+import { postMcp } from '../../../../e2e/helpers/mcp'
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -25,7 +26,7 @@ describe('window-owned HTTP MCP endpoints', () => {
       expect(haAgain).toBe(ha)
       expect(hb.url).not.toBe(ha.url)
       expect(hb.authToken).not.toBe(ha.authToken)
-      const read = async (url: string, token: string) => fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'montree_read', arguments: { scope: 'viewport' } } }) })
+      const read = (url: string, authToken: string) => postMcp({ url, authToken }, 'tools/call', { name: 'montree_read', arguments: { scope: 'viewport' } })
       expect((await read(ha.url, hb.authToken)).status).toBe(401)
       // Request starts in B's context but A's HTTP callback must still read A's state.
       const response = await runInAcpContext(b, () => read(ha.url, ha.authToken))
@@ -281,18 +282,7 @@ describe('montree-mcp-server HTTP JSON-RPC 端点与协议交互测试', () => {
     expect(getRes.status).toBe(405)
 
     // 3. 验证 tools/list 能列出全部 9 个 montree_* 工具
-    const listRes = await fetch(serverHandle.url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${serverHandle.authToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/list',
-      }),
-    })
+    const listRes = await postMcp(serverHandle, 'tools/list')
     expect(listRes.status).toBe(200)
     const listJson = (await listRes.json()) as { result?: { tools?: Array<{ name: string }> } }
     const toolNames = (listJson.result?.tools || []).map((t) => t.name)
@@ -320,46 +310,27 @@ describe('montree-mcp-server HTTP JSON-RPC 端点与协议交互测试', () => {
     expect(toolNames).toContain('montree_document_undo')
 
     const documentArgs = { documentPath: '/table.csv', revision: 2, sheet: 'Sheet1', target: { range: 'A1:B2' }, operation: 'fill', value: 'new', expectedCount: 4 }
-    const editResponse = await fetch(serverHandle.url, {
-      method: 'POST', headers: { Authorization: `Bearer ${serverHandle.authToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'montree_table_edit', arguments: documentArgs } }),
-    })
+    const editResponse = await postMcp(serverHandle, 'tools/call', { name: 'montree_table_edit', arguments: documentArgs })
     expect(editResponse.status).toBe(200)
     expect(mockContext.readSnapshot).toHaveBeenCalledWith('table-edit', documentArgs)
     const textArgs = { documentPath: '/slides.pptx', revision: 3, slide: 1, expectedCount: 1, edits: [{ elementId: '10', paragraphId: 'p2', runId: 'r1', expectedText: 'old', patch: { text: 'new', bold: true } }] }
-    const textResponse = await fetch(serverHandle.url, {
-      method: 'POST', headers: { Authorization: `Bearer ${serverHandle.authToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'montree_ppt_edit_text', arguments: textArgs } }),
-    })
+    const textResponse = await postMcp(serverHandle, 'tools/call', { name: 'montree_ppt_edit_text', arguments: textArgs })
     expect(textResponse.status).toBe(200)
     expect(mockContext.readSnapshot).toHaveBeenCalledWith('slide-edit', { ...textArgs, operation: 'text' })
-    for (const operation of ['chart', 'design', 'animation']) {
-      const args = { documentPath: '/slides.pptx', revision: 3, expectedCount: 1, edits: [{ slide: 1 }] }
-      const response = await fetch(serverHandle.url, {
-        method: 'POST', headers: { Authorization: `Bearer ${serverHandle.authToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: `montree_ppt_${operation}_edit`, arguments: args } }),
-      })
+    const edits = {
+      chart: { slide: 1, elementId: '10', expectedSlides: [1], patch: { title: 'new' } },
+      design: { kind: 'apply-layout', slide: 1, layoutId: 'new', expectedLayoutId: 'old' },
+      animation: { slide: 1, transition: { effect: 'fade', durationMs: 100, advanceOnClick: true } },
+    }
+    for (const [operation, edit] of Object.entries(edits)) {
+      const args = { documentPath: '/slides.pptx', revision: 3, expectedCount: 1, edits: [edit] }
+      const response = await postMcp(serverHandle, 'tools/call', { name: `montree_ppt_${operation}_edit`, arguments: args })
       expect(response.status).toBe(200)
       expect(mockContext.readSnapshot).toHaveBeenCalledWith('slide-edit', { ...args, operation })
     }
 
     // 4. 验证 tools/call 正常调用 montree_read
-    const callRes = await fetch(serverHandle.url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${serverHandle.authToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'tools/call',
-        params: {
-          name: 'montree_read',
-          arguments: { scope: 'viewport' },
-        },
-      }),
-    })
+    const callRes = await postMcp(serverHandle, 'tools/call', { name: 'montree_read', arguments: { scope: 'viewport' } })
     expect(callRes.status).toBe(200)
     const callJson = (await callRes.json()) as {
       result?: { content?: Array<{ type: string; text: string }> }
@@ -369,37 +340,12 @@ describe('montree-mcp-server HTTP JSON-RPC 端点与协议交互测试', () => {
     mockContext.readSnapshot.mockImplementation(async (target: string) => target === 'viewport-image'
       ? JSON.stringify({ documentPath: '/book.pdf', mimeType: 'image/png', data: 'iVBORw0KGgo=', width: 600, height: 400 })
       : JSON.stringify({ total: 1, images: [{ src: 'https://example.com/figure.svg' }] }))
-    const screenshotResponse = await fetch(serverHandle.url, {
-      method: 'POST', headers: { Authorization: `Bearer ${serverHandle.authToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'montree_capture_viewport', arguments: {} } }),
-    })
+    const screenshotResponse = await postMcp(serverHandle, 'tools/call', { name: 'montree_capture_viewport' })
     const screenshotJson = await screenshotResponse.json() as { result: { content: Array<{ type: string; data?: string; mimeType?: string }> } }
     expect(screenshotJson.result.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' })
-    const imagesResponse = await fetch(serverHandle.url, {
-      method: 'POST', headers: { Authorization: `Bearer ${serverHandle.authToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'montree_list_images', arguments: { scope: 'current' } } }),
-    })
+    const imagesResponse = await postMcp(serverHandle, 'tools/call', { name: 'montree_list_images', arguments: { scope: 'current' } })
     expect(JSON.stringify(await imagesResponse.json())).toContain('https://example.com/figure.svg')
 
     delete process.env.MONTREE_MCP_PORT
-  })
-})
-
-
-
-import { readMcpToolCallId, withAcpToolCallId, ACP_TOOL_CALL_ID_ARG } from './montree-mcp-server'
-
-describe('MCP _meta toolCallId → 提议工具参数', () => {
-  it('读取各 Agent 的 _meta 键', () => {
-    expect(readMcpToolCallId({ _meta: { toolCallId: 'a' } })).toBe('a')
-    expect(readMcpToolCallId({ _meta: { 'claudecode/toolUseId': 'toolu_1' } })).toBe('toolu_1')
-    expect(readMcpToolCallId({ _meta: { other: 1 } })).toBeNull()
-    expect(readMcpToolCallId({})).toBeNull()
-  })
-  it('只给 propose_mark 注入，其他工具原样', () => {
-    const mark = withAcpToolCallId({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'montree_propose_mark', arguments: { excerpt: 'x' }, _meta: { toolCallId: 't1' } } } as never)
-    expect((mark.params as { arguments: Record<string, unknown> }).arguments).toEqual({ excerpt: 'x', [ACP_TOOL_CALL_ID_ARG]: 't1' })
-    const read = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'montree_read', arguments: {}, _meta: { toolCallId: 't2' } } } as never
-    expect(withAcpToolCallId(read)).toBe(read)
   })
 })

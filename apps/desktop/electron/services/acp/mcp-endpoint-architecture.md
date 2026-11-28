@@ -2,7 +2,7 @@
 
 生产会话通过 ACP 下发 stdio 配置：Agent 启动构建产物 out/main/mcp-stdio.js，以 Electron 的 Node 模式运行，stdout 仅承载 MCP JSON-RPC。子进程经窗口专属命名管道（Windows）或 Unix socket（macOS/Linux）接入主进程，不使用 HTTP，无需额外安装 Node/Bun。
 
-链路：Agent ↔ stdio 子进程 ↔ 窗口管道 ↔ 主进程工具分发 ↔ 所属窗口的文档快照。
+链路：Agent ↔ stdio 子进程 ↔ 窗口管道 ↔ 官方 MCP TypeScript SDK ↔ 所属窗口的文档快照。
 
 WSL 工作区启动对应发行版的 OpenCode，加载 Ubuntu 用户 SHELL 的登录环境，禁止复用 Windows 的温进程。stdio 命令使用 /mnt 下的 Windows Electron 可执行路径；脚本参数使用 Windows 能识别的正斜杠路径，通过 WSLENV 传递 Node 模式和窗口管道配置。协议仍是标准 ACP/MCP，不复制 Windows 的供应商认证到 Ubuntu。
 
@@ -32,6 +32,6 @@ Montree 日志只能说明其收到的请求；Agent 不发请求时，仍需结
 
 `../../mcp-stdio.ts`：独立子进程构建入口；`mcp/stdio-server.ts`：窗口文档服务；`mcp/session-config.ts`：ACP stdio 配置；`mcp/diagnostics.ts`：诊断日志。
 
-`mcp/montree-mcp-server.ts` 仅保留 HTTP 适配与专用 E2E/诊断兼容钩子，生产 ACP 会话不再挂载它；旧 39281/39291 端口不再用于生产 stdio。
+`mcp/tool-server.ts` 将按会话范围选定的工具注册到官方 SDK v2。SDK 的 `serveStdio` 处理 `2026-07-28` 和旧版 `initialize`。`mcp/montree-mcp-server.ts` 使用 SDK 的 HTTP 入口服务于 E2E 和诊断。
 
-`mcp/stdio-server.test.ts` 以真实 Electron Node 子进程验证工具发现、读取、重连、窗口/令牌隔离及日志隐私。agent-window-isolation E2E 覆盖真实应用的 ACP/stdio/IPC 联动。
+`mcp/stdio-server.test.ts` 以真实 Electron Node 子进程验证工具发现、读取、重连、窗口/令牌隔离及日志隐私。设置 `MONTREE_TEST_BUILT_MCP=1` 后也通过官方客户端检查已构建入口的新旧协议。`agent-window-isolation.spec.ts` 以真实应用验证 ACP、stdio 与 IPC 联动。

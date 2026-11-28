@@ -4,7 +4,7 @@ import type { ProposalOrigin } from '@/lib/editor/ai-proposals/proposal-types'
 const OPEN_STATUSES = new Set(['pending', 'in_progress', undefined, ''])
 
 /**
- * 主进程把 MCP `_meta` 里的 ACP toolCallId 放在此内部参数中（见 montree-mcp-server `withAcpToolCallId`）。
+ * 主进程的 MCP 工具适配器把请求 `_meta` 里的 ACP toolCallId 放在此内部参数中。
  * 取出并从参数中删除，避免进入文档工具的参数校验。
  */
 export function takeAcpToolCallId(values: Record<string, unknown>): string | null {

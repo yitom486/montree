@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -40,10 +41,7 @@ async function mcpTool<T>(app: ElectronApplication, name: string, args: Record<s
   const endpoint = await app.evaluate(() => (globalThis as unknown as {
     __montreeE2eMcpEndpoint: () => { url: string; authToken: string }
   }).__montreeE2eMcpEndpoint())
-  const response = await fetch(endpoint.url, { method: 'POST',
-    headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-  })
+  const response = await postMcp(endpoint, 'tools/call', { name, arguments: args })
   expect(response.status).toBe(200)
   const rpc = await response.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }
   const result = rpc.result

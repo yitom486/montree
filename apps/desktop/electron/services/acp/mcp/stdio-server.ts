@@ -3,18 +3,34 @@ import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unlinkSync } from 'node:fs'
-import { handleInkdownMcpRpc, type McpRpcMessage } from './inkdown-mcp-rpc'
-import { INKDOWN_MCP_TOOLS } from './inkdown-mcp-tools'
-import { INKDOWN_TOC_MCP_TOOLS, callInkdownTocTool } from './inkdown-mcp-toc-tools'
+import { isJSONRPCResultResponse, type JSONRPCMessage } from '@modelcontextprotocol/server'
+import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { bindAcpContext, currentAcpContext, type AcpContext } from '../acp-context'
-import { adaptMontreeTools, callAdaptedMontreeTool, stopMontreeMcpServer, type MontreeMcpServerHandle, type MontreeMcpToolContext } from './montree-mcp-server'
-import { READER_VISUAL_TOOLS, callReaderVisualTool } from './reader-visual-tools'
-import { DOCUMENT_TOOLS, callDocumentTool } from './document-tools'
+import { createScopedToolServer, stopMontreeMcpServer, type MontreeMcpServerHandle, type MontreeMcpToolContext } from './montree-mcp-server'
 import { logAcpDiagnostic } from './diagnostics'
 import { McpConnectionHealth } from './connection-health'
-import { TRANSLATION_TOOLS, callTranslationTool } from './translation-tools'
 
 const states = new WeakMap<AcpContext, Map<string, Promise<MontreeMcpServerHandle>>>()
+const MAX_AUTH_BYTES = 1024
+const MAX_MCP_BYTES = 256 * 1024
+
+class WindowStdioTransport extends StdioServerTransport {
+  constructor(private socket: Socket, private onCatalogSent: (count: number) => void) {
+    super(socket, socket, { maxBufferSize: MAX_MCP_BYTES })
+  }
+
+  override async send(message: JSONRPCMessage): Promise<void> {
+    await super.send(message)
+    if (!this.socket.destroyed && isJSONRPCResultResponse(message) && Array.isArray(message.result.tools)) {
+      this.onCatalogSent(message.result.tools.length)
+    }
+  }
+
+  override async close(): Promise<void> {
+    await super.close()
+    this.socket.destroy()
+  }
+}
 
 export function startWindowMcpServer(context: MontreeMcpToolContext, scope: 'full' | 'toc' = 'full'): Promise<MontreeMcpServerHandle> {
   const owner = currentAcpContext()
@@ -38,15 +54,13 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
   const nonce = randomBytes(16).toString('hex')
   const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\montree-${nonce}` : join(tmpdir(), `montree-${nonce}.sock`)
   const token = randomBytes(24).toString('hex')
-  const translation = owner.purpose === 'translation'
-  const tools = translation ? TRANSLATION_TOOLS : scope === 'toc' ? INKDOWN_TOC_MCP_TOOLS : [...adaptMontreeTools(INKDOWN_MCP_TOOLS), ...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS]
+  const { factory, toolCount } = createScopedToolServer(label, context, owner.purpose === 'translation' ? 'translation' : scope)
   const sockets = new Set<Socket>()
   const health = new McpConnectionHealth()
   const server = createServer(bindAcpContext((socket) => {
     sockets.add(socket)
     let authenticated = false
-    let buffer = ''
-    socket.setEncoding('utf8')
+    let credentials = Buffer.alloc(0)
     socket.setTimeout(5000, () => socket.destroy())
     socket.on('error', bindAcpContext(() => logAcpDiagnostic('mcp.pipe.error', { server: label })))
     socket.once('close', bindAcpContext(() => {
@@ -54,57 +68,42 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
       health.closed(socket)
       logAcpDiagnostic('mcp.client.closed', { server: label, authenticated })
     }))
-    socket.on('data', bindAcpContext(async (chunk: string) => {
-      socket.pause()
-      buffer += chunk
+    const authenticate = bindAcpContext((chunk: Buffer) => {
+      const newline = chunk.indexOf(0x0a)
+      const bytes = newline === -1 ? chunk : chunk.subarray(0, newline)
+      if (owner.closed || credentials.length + bytes.length > MAX_AUTH_BYTES) { socket.destroy(); return }
+      credentials = Buffer.concat([credentials, bytes])
+      if (newline === -1) return
       try {
-        while (buffer.includes('\n')) {
-          const newline = buffer.indexOf('\n')
-          const line = buffer.slice(0, newline)
-          buffer = buffer.slice(newline + 1)
-          if (Buffer.byteLength(line) > 256 * 1024 || owner.closed) { socket.destroy(); return }
-          if (!authenticated) {
-            if (JSON.parse(line).token !== token) { logAcpDiagnostic('mcp.auth.rejected', { server: label }); socket.destroy(); return }
-            authenticated = true
-            socket.setTimeout(0)
-            socket.write('{"ready":true}\n')
-            logAcpDiagnostic('mcp.client.connected', { server: label, transport: 'stdio' })
-            continue
-          }
-          let message: McpRpcMessage
-          try { message = JSON.parse(line) as McpRpcMessage } catch {
-            socket.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: '解析失败' } }) + '\n')
-            continue
-          }
-          const started = Date.now()
-          const name = typeof message.params?.name === 'string' ? message.params.name : ''
-          const extension = !translation && scope === 'full' && message.method === 'tools/call' && message.id != null
-            ? DOCUMENT_TOOLS.some((tool) => tool.name === name) ? callDocumentTool
-              : READER_VISUAL_TOOLS.some((tool) => tool.name === name) ? callReaderVisualTool : undefined
-            : undefined
-          let response: Record<string, unknown> | null
-          try {
-            response = extension
-              ? { jsonrpc: '2.0', id: message.id, result: await extension(name, context, message.params?.arguments as Record<string, unknown> | undefined) }
-              : await handleInkdownMcpRpc(message, context, tools, translation ? callTranslationTool : scope === 'toc' ? callInkdownTocTool : callAdaptedMontreeTool)
-          } catch {
-            response = { jsonrpc: '2.0', id: message.id ?? null, error: { code: -32603, message: '工具执行失败' } }
-          }
-          // Only known tool names are logged; unknown names can contain untrusted text.
-          logAcpDiagnostic('mcp.request', { server: label, method: ['initialize', 'tools/list', 'tools/call', 'ping'].includes(message.method ?? '') ? message.method : 'other', tool: tools.some((tool) => tool.name === name) ? name : undefined, durationMs: Date.now() - started, toolCount: message.method === 'tools/list' ? tools.length : undefined, failed: Boolean(response?.error || (response?.result as { isError?: boolean } | undefined)?.isError) })
-          if (response && !socket.destroyed) {
-            socket.write(JSON.stringify(response) + '\n')
-            if (message.method === 'tools/list' && !response.error) health.discovered(socket)
-          }
+        if (JSON.parse(credentials.toString('utf8'))?.token !== token) {
+          logAcpDiagnostic('mcp.auth.rejected', { server: label })
+          socket.destroy()
+          return
         }
-        if (Buffer.byteLength(buffer) > 256 * 1024) socket.destroy()
+        authenticated = true
+        credentials = Buffer.alloc(0)
+        socket.pause()
+        socket.off('data', authenticate)
+        socket.setTimeout(0)
+        socket.write('{"ready":true}\n')
+        // The first MCP request may arrive in the same chunk as the pipe credentials.
+        if (newline + 1 < chunk.length) socket.unshift(chunk.subarray(newline + 1))
+        serveStdio(factory, {
+          transport: new WindowStdioTransport(socket, bindAcpContext((count) => {
+            health.discovered(socket)
+            logAcpDiagnostic('mcp.request', { server: label, method: 'tools/list', toolCount: count, failed: false })
+          })),
+          onerror: bindAcpContext(() => logAcpDiagnostic('mcp.pipe.error', { server: label })),
+        })
+        logAcpDiagnostic('mcp.client.connected', { server: label, transport: 'stdio' })
+        socket.resume()
       } catch { socket.destroy() }
-      finally { if (!socket.destroyed) socket.resume() }
-    }))
+    })
+    socket.on('data', authenticate)
   }))
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(endpoint, () => { server.off('error', reject); resolve() }) })
   server.on('error', bindAcpContext(() => logAcpDiagnostic('mcp.server.error', { server: label })))
-  logAcpDiagnostic('mcp.server.started', { server: label, transport: 'stdio', toolCount: tools.length })
+  logAcpDiagnostic('mcp.server.started', { server: label, transport: 'stdio', toolCount })
   let closed = false
   const handle: MontreeMcpServerHandle = {
     health,

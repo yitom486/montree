@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,10 +25,10 @@ async function fixture() {
   await page.getByRole('menuitem', { name: /打开文件夹/ }).click()
   await open(page, 'notes.md'); await expect(page.locator('.cm-editor')).toBeVisible()
   const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint())
-  let id = 0
+
   const transcript: unknown[] = []
-  const rpc = async (method: string, params?: unknown) => {
-    const response = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) })
+  const rpc = async (method: string, params?: Record<string, unknown>) => {
+    const response = await postMcp(endpoint, method, params)
     expect(response.status).toBe(200)
     const result = await response.json() as any
     expect(result.error).toBeUndefined()

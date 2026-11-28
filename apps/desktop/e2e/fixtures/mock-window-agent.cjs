@@ -1,24 +1,20 @@
 // Deterministic ACP peer. No model/network calls except this window's local MCP endpoint.
 const readline = require('node:readline')
-const { spawn } = require('node:child_process')
 const { existsSync, readFileSync } = require('node:fs')
+const { Client, StreamableHTTPClientTransport } = require('@modelcontextprotocol/client')
+const { StdioClientTransport } = require('@modelcontextprotocol/client/stdio')
 async function mcpRequest(mcp, method, params) {
-  if (mcp.type === 'http') {
-    const response = await fetch(mcp.url, { method: 'POST', headers: Object.fromEntries([...mcp.headers.map((header) => [header.name, header.value]), ['Content-Type', 'application/json']]), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
-    return response.json()
+  const mode = process.env.E2E_MCP_MODERN === '1' || mcp.type === 'http' ? { pin: '2026-07-28' } : 'legacy'
+  const client = new Client({ name: 'mock-window-agent', version: '1' }, { versionNegotiation: { mode } })
+  const transport = mcp.type === 'http'
+    ? new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers: Object.fromEntries(mcp.headers.map(({ name, value }) => [name, value])) } })
+    : new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...process.env, ...Object.fromEntries(mcp.env.map(({ name, value }) => [name, value])) } })
+  try {
+    await client.connect(transport, { timeout: 10000 })
+    return { result: method === 'tools/list' ? await client.listTools() : await client.callTool(params) }
+  } finally {
+    await client.close()
   }
-  return new Promise((resolve, reject) => {
-    const child = spawn(mcp.command, mcp.args, { env: { ...process.env, ...Object.fromEntries(mcp.env.map((entry) => [entry.name, entry.value])) }, stdio: 'pipe', windowsHide: true })
-    const timer = setTimeout(() => { child.kill(); reject(new Error('MCP stdio timeout')) }, 10000)
-    child.on('error', (error) => { clearTimeout(timer); reject(error) })
-    child.on('exit', (code) => { clearTimeout(timer); if (code) reject(new Error('MCP child exited')) })
-    readline.createInterface({ input: child.stdout }).on('line', (line) => {
-      clearTimeout(timer)
-      child.stdin.end()
-      resolve(JSON.parse(line))
-    })
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n')
-  })
 }
 const sessions = new Map()
 const permissions = new Map()

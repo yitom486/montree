@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,10 +15,10 @@ interface State { revision: number; context: { visibleSlide: number; visibleSlid
 /** Only the model output is mocked. Dispatch uses real HTTP MCP, main→renderer IPC, and file saving. */
 async function modelClient(app: ElectronApplication) {
   const endpoint = await app.evaluate(async () => (globalThis as unknown as { __montreeE2eMcpEndpoint: () => Promise<{ url: string; authToken: string }> }).__montreeE2eMcpEndpoint())
-  let sequence = 0
+
   const transcript: Array<{ model: MockModelOutput; result: ToolResult }> = []
-  const rpc = async (method: string, params?: unknown) => {
-    const response = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++sequence, method, params }) })
+  const rpc = async (method: string, params?: Record<string, unknown>) => {
+    const response = await postMcp(endpoint, method, params)
     expect(response.status).toBe(200)
     const message = await response.json() as { result: any; error?: unknown }
     expect(message.error).toBeUndefined()
@@ -31,7 +32,7 @@ async function modelClient(app: ElectronApplication) {
     }
     return results
   }
-  const call = async (name: string, args: Record<string, unknown> = {}) => (await dispatch({ tool_calls: [{ id: `mock-${sequence + 1}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }))[0]
+  const call = async (name: string, args: Record<string, unknown> = {}) => (await dispatch({ tool_calls: [{ id: `mock-${transcript.length + 1}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }))[0]
   const value = async <T = State>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
     const result = await call(name, args)
     expect(result.isError, result.content[0]?.text).not.toBe(true)
@@ -134,7 +135,7 @@ test('mock模型的非法/过期/重叠/字段调用返回工具错误，整批�
     const badCalls: Array<[Record<string, unknown>, string]> = [
       [{ ...args, revision: 99 }, '版本'], [{ ...args, documentPath: join(documentPath, '..', 'other.pptx') }, '不匹配'], [{ ...args, expectedCount: 2 }, '数量'],
       [{ ...args, edits: [edit, { ...edit, paragraphId: 'p99' }], expectedCount: 2 }, '段落'], [{ ...args, edits: [edit, edit], expectedCount: 2 }, '重叠'],
-      [{ ...args, edits: [{ ...edit, expectedText: 'wrong' }] }, 'expectedText'], [{ ...args, edits: [{ ...edit, patch: { animation: 'fade' } }] }, '不支持'],
+      [{ ...args, edits: [{ ...edit, expectedText: 'wrong' }] }, 'expectedText'], [{ ...args, edits: [{ ...edit, patch: { animation: 'fade' } }] }, '工具参数无效'],
       [{ ...args, edits: [{ ...edit, paragraphId: 'p3', runId: undefined, expectedText: '日期：2026' }] }, '字段'], [{ ...args, selectionId: 'stale' }, '选区'],
     ]
     for (const [args, message] of badCalls) {

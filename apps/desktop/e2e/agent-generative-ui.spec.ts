@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -64,11 +65,7 @@ interface McpEndpoint {
 }
 
 async function mcpCall(page: Page, endpoint: McpEndpoint, name: string, args: Record<string, unknown>) {
-  const response = await fetch(endpoint.url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }),
-  })
+  const response = await postMcp(endpoint, 'tools/call', { name, arguments: args })
   const body = await response.text()
   expect(response.ok, `MCP ${name}: HTTP ${response.status}, ${body.slice(0, 500)}`).toBe(true)
   return JSON.parse(body)

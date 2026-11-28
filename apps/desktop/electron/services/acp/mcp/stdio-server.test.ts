@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { stripTypeScriptTypes } from 'node:module'
+import { Client, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/client'
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { getAcpContext, runInAcpContext, forgetAcpContext } from '../acp-context'
 import { startWindowMcpServer, stopWindowMcpServers } from './stdio-server'
 import { configureAcpDiagnostics } from './diagnostics'
@@ -35,9 +37,18 @@ afterAll(() => {
   rmSync(join(runtimeDirectory, 'package.json'), { force: true })
   rmdirSync(runtimeDirectory)
 })
+function stdioCommand(handle: MontreeMcpServerHandle, entry = runtimeEntry, cwd?: string) {
+  const command = resolve('node_modules/electron/dist', readFileSync('node_modules/electron/path.txt', 'utf8').trim())
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', MONTREE_MCP_PIPE: handle.url, MONTREE_MCP_TOKEN: handle.authToken }
+  return { command, args: [entry], cwd, env }
+}
+
+const legacyInitialize = { protocolVersion: '2025-03-26', clientInfo: { name: 'montree-test', version: '1' }, capabilities: {} }
+const modernMeta = { [PROTOCOL_VERSION_META_KEY]: '2026-07-28', [CLIENT_INFO_META_KEY]: legacyInitialize.clientInfo, [CLIENT_CAPABILITIES_META_KEY]: {} }
+
 function client(handle: MontreeMcpServerHandle, entry = runtimeEntry, cwd?: string) {
-  const electron = resolve('node_modules/electron', readFileSync('node_modules/electron/path.txt', 'utf8').trim().replace(/^/, 'dist/'))
-  const child = spawn(electron, [entry], { cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', MONTREE_MCP_PIPE: handle.url, MONTREE_MCP_TOKEN: handle.authToken }, stdio: 'pipe', windowsHide: true })
+  const { command, args, env } = stdioCommand(handle, entry, cwd)
+  const child = spawn(command, args, { cwd, env, stdio: 'pipe', windowsHide: true })
   children.push(child)
   const lines = createInterface({ input: child.stdout })
   const iterator = lines[Symbol.asyncIterator]()
@@ -83,20 +94,26 @@ describe('window MCP stdio', () => {
     close()
     expect((await c.request('tools/call', submit)).result.isError).toBe(true)
   }, 15000)
-  it.runIf(process.env.MONTREE_TEST_BUILT_MCP === '1')('真实构建入口在旧相对目录恢复后完成握手与工具调用', async () => {
+  it.runIf(process.env.MONTREE_TEST_BUILT_MCP === '1')('真实构建入口可由官方客户端使用新版和旧版协议', async () => {
     const scope = getAcpContext(`stdio-built-${process.pid}`)
     scopes.push(scope)
     const cwd = runInAcpContext(scope, () => resolveAgentCwd('out/main'))
     expect(cwd.source).toBe('sandbox')
     try {
       const handle = await runInAcpContext(scope, () => startWindowMcpServer({ readSnapshot: async () => 'built entry context' }))
-      const c = client(handle, resolve('out/main/mcp-stdio.js'), cwd.cwd)
-      expect((await c.request('initialize', { protocolVersion: '2025-03-26' })).result.capabilities.tools).toBeDefined()
-      expect((await c.request('tools/list')).result.tools.map((tool: { name: string }) => tool.name)).toContain('montree_present')
-      expect((await c.request('tools/call', { name: 'montree_read', arguments: { scope: 'viewport' } })).result.content[0].text).toBe('built entry context')
-      const exited = once(c.child, 'exit')
-      c.child.kill()
-      await exited
+      const command = stdioCommand(handle, resolve('out/main/mcp-stdio.js'), cwd.cwd)
+      for (const era of ['legacy', 'modern'] as const) {
+        const sdk = new Client(legacyInitialize.clientInfo, { versionNegotiation: {
+          mode: era === 'modern' ? { pin: '2026-07-28' } : 'legacy', probe: { timeoutMs: 3000 },
+        } })
+        try {
+          await sdk.connect(new StdioClientTransport(command), { timeout: 3000 })
+          expect(sdk.getProtocolEra()).toBe(era)
+          if (era === 'modern') expect(sdk.getNegotiatedProtocolVersion()).toBe('2026-07-28')
+          expect((await sdk.listTools()).tools.map(tool => tool.name)).toContain('montree_present')
+          expect(await sdk.callTool({ name: 'montree_read', arguments: { scope: 'viewport' } })).toMatchObject({ content: [{ type: 'text', text: 'built entry context' }] })
+        } finally { await sdk.close() }
+      }
     } finally { rmdirSync(cwd.cwd) }
   }, 15000)
 
@@ -141,7 +158,7 @@ describe('window MCP stdio', () => {
     const hb = await runInAcpContext(b, () => startWindowMcpServer({ readSnapshot: async () => 'window B' }))
     expect(hb.url).not.toBe(ha.url)
     const ca = client(ha), cb = client(hb)
-    expect((await ca.request('initialize', { protocolVersion: '2025-03-26' })).result.capabilities.tools.listChanged).toBe(false)
+    expect((await ca.request('initialize', legacyInitialize)).result.capabilities.tools.listChanged).toBe(false)
     const list = await ca.request('tools/list')
     expect(ha.health?.discoveries).toBe(1)
     expect(ha.health?.hasDiscoveredClient).toBe(true)
@@ -155,10 +172,13 @@ describe('window MCP stdio', () => {
     const discovery = ha.health!.waitForDiscovery(ha.health!.discoveries, new AbortController().signal)
     expect(await runInAcpContext(a, () => startWindowMcpServer({ readSnapshot: async () => 'incorrect replacement' }))).toBe(ha)
     const reconnected = client(ha)
-    await reconnected.request('tools/list')
+    const probe = await reconnected.request('server/discover', { _meta: modernMeta })
+    expect(probe).toMatchObject({ result: { supportedVersions: expect.arrayContaining(['2026-07-28']) } })
+    expect(ha.health?.discoveries).toBe(1)
+    await reconnected.request('tools/list', { _meta: modernMeta })
     await discovery
     expect(ha.health?.hasDiscoveredClient).toBe(true)
-    expect((await reconnected.request('tools/call', read)).result.content[0].text).toBe('window A')
+    expect((await reconnected.request('tools/call', { ...read, _meta: modernMeta })).result.content[0].text).toBe('window A')
     await runInAcpContext(a, stopWindowMcpServers)
     expect((await cb.request('tools/list')).result.tools.length).toBeGreaterThan(0)
   }, 15000)

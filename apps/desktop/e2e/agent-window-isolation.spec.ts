@@ -99,7 +99,7 @@ test('two real windows isolate persistence, ACP processes, streaming, permission
   const workspace = await mkdtemp(join(tmpdir(), 'montree-window-test-'))
   await writeFile(join(workspace, 'first.md'), '# First\n\nFIRST_WINDOW_DOCUMENT\n')
   await writeFile(join(workspace, 'second.md'), '# Second\n\nSECOND_WINDOW_DOCUMENT\n')
-  const app = await launchBuiltApp({ E2E_AUTO_OPEN_PATH: workspace, E2E_ACP_WINDOW_TEST: '1', E2E_ACP_COMMAND: process.execPath, E2E_ACP_FIXTURE: resolve('apps/desktop/e2e/fixtures/mock-window-agent.cjs') })
+  const app = await launchBuiltApp({ E2E_AUTO_OPEN_PATH: workspace, E2E_ACP_WINDOW_TEST: '1', E2E_MCP_MODERN: '1', E2E_ACP_COMMAND: process.execPath, E2E_ACP_FIXTURE: resolve('apps/desktop/e2e/fixtures/mock-window-agent.cjs') })
   try {
     const first = await app.firstWindow()
     await first.waitForFunction(() => Boolean((window as any).electronAPI))

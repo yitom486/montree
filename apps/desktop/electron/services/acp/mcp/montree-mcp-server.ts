@@ -2,9 +2,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { toNodeHandler } from '@modelcontextprotocol/node'
+import { createMcpHandler } from '@modelcontextprotocol/server'
 import { bindAcpContext, currentAcpContext, type AcpContext } from '../acp-context'
-import { handleInkdownMcpRpc as handleMontreeMcpRpc, type McpRpcMessage } from './inkdown-mcp-rpc'
 import type {
   InkdownMcpToolContext,
   InkdownMcpToolDefinition,
@@ -12,6 +13,8 @@ import type {
 import { callReaderVisualTool, READER_VISUAL_TOOLS, type ReaderVisualToolContext } from './reader-visual-tools'
 import { callDocumentTool, DOCUMENT_TOOLS } from './document-tools'
 import type { McpConnectionHealth } from './connection-health'
+import { TRANSLATION_TOOLS, callTranslationTool } from './translation-tools'
+import { ACP_TOOL_CALL_ID_ARG, createToolServerFactory } from './tool-server'
 
 export type MontreeMcpToolContext = ReaderVisualToolContext
 export type MontreeMcpToolDefinition = InkdownMcpToolDefinition
@@ -57,26 +60,6 @@ function currentServers() {
     servers.set(context, state)
   }
   return state
-}
-
-function readBody(
-  request: NodeJS.ReadableStream & { destroy: () => void },
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks: Buffer[] = []
-    request.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size > MAX_BODY_BYTES) {
-        request.destroy()
-        reject(new Error('请求体过大'))
-        return
-      }
-      chunks.push(chunk)
-    })
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')))
-    request.on('error', reject)
-  })
 }
 
 /**
@@ -255,33 +238,6 @@ export function adaptMontreeTools(
 /**
  * 工具调用适配器：兼容 Agent 调用 montree_xxx 或历史 inkdown_xxx，统一映射到底层 SDK。
  */
-/** 宿主内部参数名：把 MCP 请求 `_meta` 里的 ACP toolCallId 带进提议工具（不出现在工具 schema 中）。 */
-export const ACP_TOOL_CALL_ID_ARG = '__acpToolCallId'
-const TOOL_CALL_ID_META_KEYS = ['toolCallId', 'acp/toolCallId', 'claudecode/toolUseId', 'codex/toolCallId'] as const
-
-/** 从 MCP tools/call 的 `params._meta` 读取 Agent 侧 toolCallId（各 Agent 键名不同）。 */
-export function readMcpToolCallId(params: unknown): string | null {
-  const meta = params && typeof params === 'object' ? (params as { _meta?: unknown })._meta : undefined
-  if (!meta || typeof meta !== 'object') return null
-  for (const key of TOOL_CALL_ID_META_KEYS) {
-    const value = (meta as Record<string, unknown>)[key]
-    if (typeof value === 'string' && value.trim()) return value.trim()
-  }
-  return null
-}
-
-/** 提议类工具（批注提议、文本修改建议/审阅模式下的直接编辑）：把 `_meta` toolCallId 注入参数，让提议卡按 toolCallId 精确挂到对应工具消息。 */
-export function withAcpToolCallId(message: McpRpcMessage): McpRpcMessage {
-  if (message.method !== 'tools/call') return message
-  const name = typeof message.params?.name === 'string' ? message.params.name : ''
-  if (!/(propose_mark|text_propose|text_edit)$/.test(name)) return message
-  const toolCallId = readMcpToolCallId(message.params)
-  if (!toolCallId) return message
-  const rawArgs = message.params?.arguments
-  const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : {}
-  return { ...message, params: { ...message.params, arguments: { ...args, [ACP_TOOL_CALL_ID_ARG]: toolCallId } } }
-}
-
 export async function callAdaptedMontreeTool(
   name: string,
   context: InkdownMcpToolContext,
@@ -346,10 +302,20 @@ export async function callAdaptedMontreeTool(
   return await callMontreeMcpTool(sdkName, context, args)
 }
 
-/**
- * 进程内 MCP server（Streamable HTTP 的最小子集）。
- * 每个窗口独立端点，工具调用最终落到该窗口的渲染进程内存快照。
- */
+export function createScopedToolServer(label: string, context: MontreeMcpToolContext, scope: 'full' | 'toc' | 'translation') {
+  const tools = scope === 'translation' ? TRANSLATION_TOOLS : scope === 'toc' ? MONTREE_TOC_MCP_TOOLS
+    : [...adaptMontreeTools(MONTREE_MCP_TOOLS), ...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS]
+  const factory = createToolServerFactory(label, tools, (name, args) => {
+    if (scope === 'translation') return callTranslationTool(name, context, args)
+    if (scope === 'toc') return callMontreeTocTool(name, context, args)
+    if (DOCUMENT_TOOLS.some(tool => tool.name === name)) return callDocumentTool(name, context, args)
+    if (READER_VISUAL_TOOLS.some(tool => tool.name === name)) return callReaderVisualTool(name, context, args)
+    return callAdaptedMontreeTool(name, context, args)
+  })
+  return { factory, toolCount: tools.length }
+}
+
+/** SDK Streamable HTTP endpoint for diagnostics and E2E. */
 export async function startMontreeMcpServer(
   context: MontreeMcpToolContext,
 ): Promise<MontreeMcpServerHandle> {
@@ -357,10 +323,9 @@ export async function startMontreeMcpServer(
   if (currentAcpContext().closed) throw new Error('Agent 所属窗口已关闭')
   if (state.handle) return state.handle
   if (state.pending) return state.pending
-  const tools = adaptMontreeTools(MONTREE_MCP_TOOLS)
   const envPort = process.env.MONTREE_MCP_PORT ? Number(process.env.MONTREE_MCP_PORT) : undefined
-  const preferredPort = Number.isInteger(envPort) && (envPort ?? 0) > 0 ? envPort : DEFAULT_MONTREE_MCP_PORT
-  state.pending = serveMcpServer(context, [...tools, ...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS], callAdaptedMontreeTool, 'montree', preferredPort)
+  const preferredPort = envPort !== undefined && Number.isInteger(envPort) && envPort >= 0 ? envPort : DEFAULT_MONTREE_MCP_PORT
+  state.pending = serveMcpServer(context, 'full', 'montree', preferredPort)
   try { return state.handle = await state.pending }
   finally { state.pending = undefined }
 }
@@ -377,93 +342,35 @@ export async function startTocMcpServer(
   if (state.tocHandle) return state.tocHandle
   if (state.tocPending) return state.tocPending
   const envPort = process.env.MONTREE_TOC_MCP_PORT ? Number(process.env.MONTREE_TOC_MCP_PORT) : undefined
-  const preferredPort = Number.isInteger(envPort) && (envPort ?? 0) > 0 ? envPort : DEFAULT_MONTREE_TOC_MCP_PORT
-  state.tocPending = serveMcpServer(context, MONTREE_TOC_MCP_TOOLS, callMontreeTocTool, 'montree-toc', preferredPort)
+  const preferredPort = envPort !== undefined && Number.isInteger(envPort) && envPort >= 0 ? envPort : DEFAULT_MONTREE_TOC_MCP_PORT
+  state.tocPending = serveMcpServer(context, 'toc', 'montree-toc', preferredPort)
   try { return state.tocHandle = await state.tocPending }
   finally { state.tocPending = undefined }
 }
 
 async function serveMcpServer(
   context: MontreeMcpToolContext,
-  tools: readonly MontreeMcpToolDefinition[],
-  call: typeof callMontreeMcpTool,
+  toolScope: 'full' | 'toc',
   label: string,
   preferredPort?: number,
 ): Promise<MontreeMcpServerHandle> {
   const scope = currentAcpContext()
   const authToken = scope.id === 'default' ? getOrCreateAuthToken(label) : randomBytes(24).toString('hex')
 
+  const { factory } = createScopedToolServer(label, context, toolScope)
+  const handler = createMcpHandler(factory, { maxRequestBodySize: MAX_BODY_BYTES })
+  const serveHttp = toNodeHandler(handler, { maxRequestBodySize: MAX_BODY_BYTES })
   const server = createServer(bindAcpContext((request: IncomingMessage, response: ServerResponse) => {
-    void (async () => {
-      if (scope.closed) { response.writeHead(410).end(); return }
-      if (request.method !== 'POST') {
-        response.writeHead(405, { Allow: 'POST' }).end()
-        return
-      }
-      if ((request.url ?? '').split('?')[0] !== MCP_ENDPOINT_PATH) {
-        response.writeHead(404).end()
-        return
-      }
-      if (request.headers.authorization !== `Bearer ${authToken}`) {
-        response.writeHead(401).end()
-        return
-      }
-
-      let message: McpRpcMessage
-      try {
-        message = JSON.parse(await readBody(request)) as McpRpcMessage
-      } catch {
-        response
-          .writeHead(400, { 'Content-Type': 'application/json' })
-          .end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: '解析失败' } }))
-        return
-      }
-
-      try {
-        // 外部包的工具结果类型目前只含 text；视觉工具在宿主层按 MCP image 格式返回。
-        const visualName = message.method === 'tools/call' && typeof message.params?.name === 'string'
-          ? message.params.name : ''
-        const isVisual = tools.some((tool) => tool.name === visualName) && [...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS].some((tool) => tool.name === visualName)
-        let rpcResponse: Record<string, unknown> | null
-        if (isVisual && message.id != null) {
-          try {
-            const rawArgs = withAcpToolCallId(message).params?.arguments
-            const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : undefined
-            const invoke = DOCUMENT_TOOLS.some((tool) => tool.name === visualName) ? callDocumentTool : callReaderVisualTool
-            rpcResponse = { jsonrpc: '2.0', id: message.id, result: await invoke(visualName, context, args) }
-          } catch (error) {
-            rpcResponse = { jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: error instanceof Error ? error.message : '视觉工具失败' }], isError: true } }
-          }
-        } else {
-          rpcResponse = await handleMontreeMcpRpc(withAcpToolCallId(message), context, tools, call)
-        }
-        if (!rpcResponse) {
-          response.writeHead(202).end()
-          return
-        }
-        console.info('[acp-mcp] handled', {
-          server: label,
-          method: message.method,
-          tool: typeof message.params?.name === 'string' ? message.params.name : undefined,
-        })
-        response
-          .writeHead(200, { 'Content-Type': 'application/json' })
-          .end(JSON.stringify(rpcResponse))
-      } catch (error) {
-        console.error('[acp-mcp] 处理失败', error)
-        response.writeHead(500, { 'Content-Type': 'application/json' }).end(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: message.id ?? null,
-            error: { code: -32603, message: '内部错误' },
-          }),
-        )
-      }
-    })()
+    if (scope.closed) { response.writeHead(410).end(); return }
+    if ((request.url ?? '').split('?')[0] !== MCP_ENDPOINT_PATH) { response.writeHead(404).end(); return }
+    if (request.headers.authorization !== `Bearer ${authToken}`) { response.writeHead(401).end(); return }
+    if (request.method !== 'POST') { response.writeHead(405, { Allow: 'POST' }).end(); return }
+    void serveHttp(request, response)
   }))
 
   const port = await listenWithFallback(server, preferredPort)
   if (scope.closed) {
+    await handler.close()
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     throw new Error('Agent 所属窗口已关闭')
@@ -473,13 +380,15 @@ async function serveMcpServer(
   return {
     url: `http://127.0.0.1:${port}${MCP_ENDPOINT_PATH}`,
     authToken,
-    close: () =>
-      new Promise<void>((resolve) => {
+    close: async () => {
+      await handler.close()
+      await new Promise<void>((resolve) => {
         // 必须先断开 keep-alive 连接：只调 close() 会一直等连接排空，
         // 而 MCP 客户端通常保持长连接，会把 disconnectAcp 卡死。
         server.closeAllConnections()
         server.close(() => resolve())
-      }),
+      })
+    },
   }
 }
 

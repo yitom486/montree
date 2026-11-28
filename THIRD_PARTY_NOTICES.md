@@ -26,6 +26,7 @@ A copy of the license is provided in [`LICENSES/Apache-2.0.txt`](./LICENSES/Apac
 | Streamdown (`streamdown`, `@streamdown/*`) | Vercel, Inc. |
 | Univer (`@univerjs/*`) | Univer team |
 | Agent Client Protocol SDK (`@agentclientprotocol/sdk`) | Zed Industries and contributors |
+| Model Context Protocol TypeScript SDK (`@modelcontextprotocol/server`, `@modelcontextprotocol/core`, `@modelcontextprotocol/node`) | Anthropic, PBC and contributors |
 | AI Elements (`apps/desktop/src/components/ai-elements`) | Vercel, Inc. (see `apps/desktop/src/components/ai-elements/LICENSE`) |
 | `docx-preview` | docx-preview contributors |
 | `fast-diff` | Jason Chen |

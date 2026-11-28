@@ -103,6 +103,7 @@ apps/desktop/e2e/fixtures/ocr/
 | 文件 | 说明 |
 |------|------|
 | `helpers/launch-app.ts` | 启动已构建应用；设置 `E2E_PACKAGED_EXE` 可对指定打包可执行文件运行相同测试 |
+| `helpers/mcp.ts` | 对诊断端点发送 MCP `2026-07-28` 请求，驱动真实工具与窗口快照 |
 | `helpers/web-doc-fixture.ts` | fixture 目录与测试 URL 常量 |
 | `helpers/ebook-fixture.ts` | 自研最小 PDF / EPUB / Markdown 生成器（无新依赖） |
 | `../src/lib/data/presentation-test-fixture.ts` | 模型与 Electron 测试共用的真实 PPTX 图表/内嵌工作簿/母版/嵌套组合 fixture |

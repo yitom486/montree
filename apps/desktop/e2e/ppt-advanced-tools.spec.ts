@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,13 +23,13 @@ async function open(page: Page, file: string) {
 }
 async function client(app: ElectronApplication) {
   const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint())
-  let id = 0; const transcript: unknown[] = []
-  const rpc = async (method: string, params?: unknown) => {
-    const response = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) })
+  const transcript: unknown[] = []
+  const rpc = async (method: string, params?: Record<string, unknown>) => {
+    const response = await postMcp(endpoint, method, params)
     expect(response.status).toBe(200); const result = await response.json() as any; expect(result.error).toBeUndefined(); return result.result
   }
   const call = async (name: string, args: Record<string, unknown>) => {
-    const model = { tool_calls: [{ id: `mock-${id + 1}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }
+    const model = { tool_calls: [{ id: `mock-${transcript.length + 1}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }
     const result = await rpc('tools/call', { name: model.tool_calls[0].function.name, arguments: JSON.parse(model.tool_calls[0].function.arguments) })
     transcript.push({ model, result }); return result
   }
@@ -118,8 +119,11 @@ test('mock模型经真实HTTP MCP编辑嵌套组合、图表数据源、共享�
     const embedded = Object.keys(parts).find((part) => part.startsWith('ppt/embeddings/') && /1\.xlsx$/.test(part))!
     const workbook = XLSX.read(parts[embedded], { type: 'array' }); expect(workbook.Sheets[workbook.SheetNames[0]].B2.v).toBe(30)
     expect(strFromU8(parts['ppt/slides/slide1.xml'])).toContain('spid=')
-    await writeFile(join(documentPath, '..', 'reload.pptx'), saved); await open(page, 'reload.pptx')
     const newPath = join(documentPath, '..', 'reload.pptx')
+    await writeFile(newPath, saved)
+    await page.getByRole('button', { name: '更多操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '重新扫描工作区' }).click()
+    await open(page, 'reload.pptx')
     await expect.poll(async () => (await model.call('montree_ppt_read', { documentPath: newPath })).isError !== true).toBe(true)
     const reopened = await model.value('montree_ppt_read', { documentPath: newPath, slide: 1 })
     expect(reopened.elements.find((element: any) => element.id === child.id).text).toBe('组内精细编辑')

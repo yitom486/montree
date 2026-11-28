@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { webDocFixtureDir, welcomeWebDocUrlField } from './helpers/web-doc-fixture'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -58,11 +59,7 @@ async function mcpRpc(
 ) {
   // MCP 端点只监听本地回环；渲染进程 fetch 会被 Chromium 拦截，
   // 与既有 text-tools-integration 一致走 Node 侧直调（快照桥仍回渲染端）。
-  const response = await fetch(endpoint.url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }),
-  })
+  const response = await postMcp(endpoint, method, params)
   const body = await response.text()
   expect(response.ok, `MCP ${method}: HTTP ${response.status}, ${body.slice(0, 500)}`).toBe(true)
   expect(body.length, `MCP ${method}: 返回空正文`).toBeGreaterThan(0)
@@ -618,7 +615,10 @@ test.describe('富结果生产链路 S2', () => {
       // ACP 连接会重建 MCP 服务并轮换令牌，后续调用读取当前端点。
       const currentEndpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint()) as McpEndpoint
       const bad = await mcpCall(window, currentEndpoint, 'montree_present', {
-        kind: 'chapter-comparison', title: '不存在的章节', chapters: [{ key: 'a', title: 'Missing Chapter' }, { key: 'b', title: 'Chapter 3' }], items: [],
+        kind: 'chapter-comparison', title: '不存在的章节', chapters: [
+          { key: 'a', label: 'Missing Chapter', title: 'Missing Chapter' },
+          { key: 'b', label: 'Chapter 3', title: 'Chapter 3' },
+        ], items: [],
       })
       expect(bad.result.isError).toBe(true)
       expect(String(bad.result.content[0].text)).toContain('无法对应到目录')

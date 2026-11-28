@@ -36,11 +36,11 @@ Agent 工作区文件、Shell 和 Git 使用运行时的原生工具，Montree M
 | 回调 | `client-handlers.ts` 留守（含 `registerAcpClientHandlers`，SDK `onRequest`/`onNotification` 原生签名） | Agent → 客户端：权限（无桥接直接 cancelled，禁静默 allow）、fs、终端等；错误抛 `RequestError` |
 | 终端审批 | `terminal-approval.ts` / `terminal-approval.test.ts` | `terminal/create` 先弹审批卡（允许一次/信任此工作区/拒绝）；信任文件每次重读；决定写 JSONL 审计日志 |
 | IO | `acp-fs.ts` 留守（拒读提示使用 Montree 品牌）；终端管理 `AcpTerminalManager` 与输出缓冲已迁 `@yitom/acp-client` | 虚拟/真实读文件、终端（虚拟文件定义见 `@yitom/contracts`：`node_modules/@yitom/contracts/dist/agent/montree-virtual-fs.js`，快照类型同目录 `node_modules/@yitom/contracts/dist/agent/montree-snapshot.js`） |
-| MCP | `mcp/stdio-server.ts` + `mcp/session-config.ts` + `mcp/diagnostics.ts`（HTTP 留守诊断兼容）；工具表与 RPC 已迁 `@yitom/acp-client` | 主进程每窗口常驻命名管道/Unix socket；Agent 启动 stdio 子进程入口（源文件 `../../mcp-stdio.ts`），经 stdio 注册工具；断开 ACP 保留服务，关闭窗口/应用销毁；独立令牌与固定快照归属 |
+| MCP | `mcp/stdio-server.ts`、`mcp/tool-server.ts`、`mcp/session-config.ts` 与 `mcp/diagnostics.ts` | 官方 MCP TypeScript SDK v2 服务端支持 `2026-07-28` 及旧版 `initialize`。每窗口独立管道、令牌与快照；关闭窗口时销毁服务 |
 | 专篇 | `parameterized-model-picker.md` | cursor 参数化模型选择：两态、握手标记、Invalid params 根因与渲染三层设计 |
 | 专篇 | `mcp-endpoint-architecture.md` | MCP stdio 接入、窗口生命周期、命名管道归属与发行版诊断日志 |
 
-`mcp/` 包含 `mcp/stdio-server.ts`（窗口服务）、`mcp/session-config.ts`（ACP stdio 配置）、`mcp/diagnostics.ts`（metadata 日志）及 `mcp/stdio-server.test.ts`（真实 Electron Node 子进程、重连/隔离/日志隐私）；`mcp/montree-mcp-server.ts` / `.test.ts` 保留 HTTP 诊断与 E2E 兼容工具适配；另有 `mcp/reader-visual-tools.ts`（宿主扩展 `montree_list_images` / `montree_capture_viewport`，后者返回 MCP image 内容块）；原有工具列表以 `@yitom/acp-client` 与 Skill 为准；目录副会话专用表见 `@yitom/acp-client`（`toc_*`，独立端点，仅 `toolScope: 'toc'` 的会话挂载）。
+`mcp/tool-server.ts` 将已有 JSON Schema、工具处理函数和调用元数据接入官方 SDK，`mcp/tool-server.test.ts` 使用官方客户端验证。`mcp/stdio-server.test.ts` 覆盖真实 Electron Node 子进程、新旧协议、重连、窗口隔离与日志隐私。`mcp/montree-mcp-server.ts` / `.test.ts` 包含 SDK 驱动的 HTTP 诊断端点与工具目录。阅读器、目录和截图工具分别见 `mcp/inkdown-mcp-tools.ts`、`mcp/inkdown-mcp-toc-tools.ts` 与 `mcp/reader-visual-tools.ts`。
 
 标记提议模型 `mark-proposal`（单条·批量）与章级建议 `chapter-mark-plan` 已归 `@yitom/annotations`（与渲染 `ChapterMarkPlanCard` / `ProposeMarkCard` 对接），不在本包。
 

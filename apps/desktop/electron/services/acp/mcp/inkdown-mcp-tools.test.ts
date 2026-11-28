@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { handleInkdownMcpRpc } from './inkdown-mcp-rpc'
 import { callInkdownMcpTool, INKDOWN_MCP_TOOLS } from './inkdown-mcp-tools'
 
 function context(readSnapshot = vi.fn(async () => '{"total":0,"hits":[]}')) {
@@ -8,11 +7,7 @@ function context(readSnapshot = vi.fn(async () => '{"total":0,"hits":[]}')) {
 
 describe('inkdown_inspect_content schema', () => {
   it('tools/list 暴露新工具且 schema 严格（无指纹/路径/SQL 参数）', async () => {
-    const response = (await handleInkdownMcpRpc(
-      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-      context(),
-    )) as { result: { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> } }
-    const tool = response.result.tools.find((t) => t.name === 'inkdown_inspect_content')
+    const tool = INKDOWN_MCP_TOOLS.find((t) => t.name === 'inkdown_inspect_content')
     expect(tool).toBeDefined()
     expect(tool?.inputSchema).toMatchObject({ required: ['query'], additionalProperties: false })
     const props = (tool?.inputSchema as { properties: Record<string, unknown> }).properties
@@ -20,11 +15,7 @@ describe('inkdown_inspect_content schema', () => {
   })
 
   it('P3.1 描述覆盖三来源且 schema 仍只有 query/limit', async () => {
-    const response = (await handleInkdownMcpRpc(
-      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-      context(),
-    )) as { result: { tools: Array<{ name: string; description: string }> } }
-    const tool = response.result.tools.find((t) => t.name === 'inkdown_inspect_content')
+    const tool = INKDOWN_MCP_TOOLS.find((t) => t.name === 'inkdown_inspect_content')
     expect(tool?.description).toContain('EPUB/MOBI')
     expect(tool?.description).not.toContain('只针对当前打开且已入库的 PDF')
   })
@@ -67,17 +58,7 @@ describe('inkdown_inspect_content 参数校验与隔离', () => {
     const readSnapshot = vi.fn(async () => {
       throw new Error('本书尚未导入罗盘索引')
     })
-    const response = (await handleInkdownMcpRpc(
-      {
-        jsonrpc: '2.0',
-        id: 9,
-        method: 'tools/call',
-        params: { name: 'inkdown_inspect_content', arguments: { query: '王道计' } },
-      },
-      context(readSnapshot),
-    )) as { result: { isError: boolean; content: Array<{ text: string }> } }
-    expect(response.result.isError).toBe(true)
-    expect(response.result.content[0]?.text).toContain('尚未导入罗盘索引')
+    await expect(callInkdownMcpTool('inkdown_inspect_content', context(readSnapshot), { query: '王道计' })).rejects.toThrow('尚未导入罗盘索引')
   })
 })
 
@@ -95,20 +76,9 @@ describe('inkdown_read 回归', () => {
 
 describe('MCP read-only annotations and concurrency', () => {
   it('tools/list marks read-only tools as safe/idempotent hints', async () => {
-    const response = (await handleInkdownMcpRpc(
-      { jsonrpc: '2.0', id: 3, method: 'tools/list' },
-      context(),
-    )) as {
-      result: {
-        tools: Array<{
-          name: string
-          annotations?: Record<string, unknown>
-        }>
-      }
-    }
-    const read = response.result.tools.find((tool) => tool.name === 'inkdown_read')
-    const inspect = response.result.tools.find((tool) => tool.name === 'inkdown_inspect_content')
-    const propose = response.result.tools.find((tool) => tool.name === 'inkdown_propose_mark')
+    const read = INKDOWN_MCP_TOOLS.find((tool) => tool.name === 'inkdown_read')
+    const inspect = INKDOWN_MCP_TOOLS.find((tool) => tool.name === 'inkdown_inspect_content')
+    const propose = INKDOWN_MCP_TOOLS.find((tool) => tool.name === 'inkdown_propose_mark')
     expect(read?.annotations).toMatchObject({
       readOnlyHint: true,
       destructiveHint: false,
@@ -117,8 +87,8 @@ describe('MCP read-only annotations and concurrency', () => {
     expect(inspect?.annotations).toMatchObject({ readOnlyHint: true })
     expect(propose?.annotations).toMatchObject({ readOnlyHint: false })
 
-    const diagram = response.result.tools.find((tool) => tool.name === 'inkdown_generate_diagram')
-    const crossRef = response.result.tools.find((tool) => tool.name === 'inkdown_cross_reference')
+    const diagram = INKDOWN_MCP_TOOLS.find((tool) => tool.name === 'inkdown_generate_diagram')
+    const crossRef = INKDOWN_MCP_TOOLS.find((tool) => tool.name === 'inkdown_cross_reference')
     expect(diagram?.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true })
     expect(crossRef?.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true })
   })

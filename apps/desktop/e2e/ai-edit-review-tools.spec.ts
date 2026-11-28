@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,9 +31,9 @@ test('逐句审阅、侧边审阅面板、选区工具栏、行内补全', async
     await expect(editor).toBeVisible()
 
     const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint())
-    let id = 0
+
     const value = async (name: string, args: Record<string, unknown>) => {
-      const response = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })
+      const response = await postMcp(endpoint, 'tools/call', { name, arguments: args })
       const result = ((await response.json()) as any).result
       expect(result.isError, result.content[0].text).not.toBe(true)
       return JSON.parse(result.content[0].text)

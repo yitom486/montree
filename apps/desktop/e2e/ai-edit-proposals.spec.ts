@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,9 +37,9 @@ test('AI 修改建议：MCP 提议→编辑器内差异→逐条/全部接受拒
     await page.getByRole('menuitem', { name: /打开文件夹/ }).click()
     await open(page, 'notes.md'); await expect(page.locator('.cm-editor')).toBeVisible()
     const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint())
-    let id = 0
+
     const call = async (name: string, args: Record<string, unknown>) => {
-      const response = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })
+      const response = await postMcp(endpoint, 'tools/call', { name, arguments: args })
       return ((await response.json()) as any).result
     }
     const value = async (name: string, args: Record<string, unknown>) => {
@@ -48,7 +49,7 @@ test('AI 修改建议：MCP 提议→编辑器内差异→逐条/全部接受拒
     }
     const text = async (documentPath = md) => (await value('montree_text_read', { documentPath, target: 'document' })).text as string
 
-    const list = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/list' }) })
+    const list = await postMcp(endpoint, 'tools/list')
     expect(((await list.json()) as any).result.tools.map((tool: any) => tool.name)).toContain('montree_text_propose')
 
     let state = await value('montree_text_read', { documentPath: md })

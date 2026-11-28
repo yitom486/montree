@@ -1,3 +1,4 @@
+import { postMcp } from './helpers/mcp'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -45,10 +46,10 @@ test('修改建议按 MCP _meta toolCallId 去重；审阅模式拦截直接编�
     await expect(review).toBeHidden()
 
     const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint())
-    let id = 0
+
     const call = async (name: string, args: Record<string, unknown>, toolCallId?: string) => {
       const params = { name, arguments: args, ...(toolCallId ? { _meta: { toolCallId } } : {}) }
-      const response = await fetch(endpoint.url, { method: 'POST', headers: { Authorization: `Bearer ${endpoint.authToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params }) })
+      const response = await postMcp(endpoint, 'tools/call', params)
       const result = ((await response.json()) as any).result
       expect(result.isError, result.content[0].text).not.toBe(true)
       return JSON.parse(result.content[0].text)
