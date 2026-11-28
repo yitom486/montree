@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.4.33] - 2026-11-28
+
 - **修复本地 PDF OCR 推理库下载**：ONNX Runtime 1.27.0 切换至官方 PyPI 分平台 wheel 源并保持 SHA-256 验签，主进程改用 `fflate` 跨平台按名提取动态库，解决上游 GitHub 仓库 404 导致的首次下载失败。
 
 - **ACP 运行时升级至 `@yitom/acp-client@0.2.0`**：适配新版六边形插件化运行时架构，并将应用专属的 Inkdown MCP 工具与 RPC 定义迁回本地服务目录管理。
@@ -773,7 +777,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.4.32...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.4.33...HEAD
+[0.4.33]: https://github.com/yitom486/montree/compare/v0.4.32...v0.4.33
 [0.4.32]: https://github.com/yitom486/montree/compare/v0.4.31...v0.4.32
 [0.4.31]: https://github.com/yitom486/montree/compare/v0.4.30...v0.4.31
 [0.4.30]: https://github.com/yitom486/montree/compare/v0.4.29...v0.4.30
