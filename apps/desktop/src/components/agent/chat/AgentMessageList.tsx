@@ -1,4 +1,5 @@
-import { memo, useCallback, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
 import {
   ChatMessageList,
   currentRunStatus,
@@ -74,6 +75,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
   onQuote,
 }: AgentMessageListProps) {
   const messages = useAcpActiveMessages()
+  const displayMessages = useMemo(() => formatDisplayChatMessages(messages), [messages])
   const pendingPermission = useAcpPendingPermission()
   const resolveMarkProposal = useAcpUiStore((s) => s.resolveMarkProposal)
   // 「采用并保存」：按提议摘录写库，note 为用户在卡片里改过的文本；成功后包内再落定 adopted
@@ -130,7 +132,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
     <AgentContextMenu selectionRoot={messagesRef} onQuote={onQuote} getMessage={(id) => messages.find((message) => message.id === id)} onScrollToBottom={handleScrollToBottom}>
       <ChatMessageList
         ref={listHandle}
-        messages={messages}
+        messages={displayMessages}
         threadId={threadId}
         prompting={prompting}
         pendingPermission={pendingPermission}

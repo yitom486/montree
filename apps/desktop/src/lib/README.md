@@ -132,6 +132,7 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | `acp-session-restore` / `acp-thread-prune` / `acp-prune-agent-replies` | 会话恢复与线程修剪 |
 | `acp-dev-log` / `acp-layout-probe` | 开发日志与布局探测 |
 | `agent-markdown` | Agent 气泡 Markdown（与预览同源解析；流式尾部轻渲染跳过未闭合围栏高亮） |
+| `format-local-file-links` / `.test.ts` | 聊天展示层本地 `file://` 引用转行内代码（保留行号范围，避免 Streamdown `rehype-harden` 拼出 `[blocked]`；不改写 store 原文） |
 | `stream-coalescer` | 流式正文 chunk 缓冲合并（32ms 一刷，非文本事件立即冲刷） |
 | `streaming-split` | 流式稳定区/尾部分割（围栏外最后段落边界冻结复用） |
 | `throttled-storage` | persist 节流写入（1.5s 合并落盘） |

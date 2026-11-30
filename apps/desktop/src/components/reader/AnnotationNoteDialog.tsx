@@ -23,6 +23,7 @@ import {
 import { ProposeMarkChatBlock } from '@yitom/chat-ui'
 import { groupChatTimeline } from '@yitom/chat-core'
 import { ChatMessageBubble } from '@yitom/chat-ui'
+import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
 import { adoptProposedMark, dismissProposedMark, selectionMatchesExcerpt } from '@/lib/agent/context/propose-mark'
 import { toastMarkProposalFailure } from '@/lib/agent/mark-proposal-failure'
 import { respondPermissionRequest } from '@/lib/agent/permission-respond'
@@ -392,7 +393,7 @@ export function AnnotationNoteDialog({
                           先聊聊这段话。想留批注时点「写成批注」或说「写批注」即可生成到上方。
                         </p>
                       ) : (
-                        groupChatTimeline(messages).map((item) =>
+                        groupChatTimeline(formatDisplayChatMessages(messages)).map((item) =>
                           item.kind === 'work-log' ? (
                             <div
                               key={item.key}
