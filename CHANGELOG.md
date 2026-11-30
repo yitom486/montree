@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+- **通过官方 SDK 支持新版 MCP 协议**：Montree 内置 MCP HTTP 与 stdio 服务端迁移至官方 `@modelcontextprotocol/sdk`，统一工具注册与传输实现，替代旧版手写 JSON-RPC 转发层。
+
+- **Antigravity 切换为原生 `agy acp`**：用官方原生 Antigravity（`antigravity-cli`，直接启动 `agy acp`）替换旧版 `agy`（`@yitom/agy-acp-map`）桥接；保留全路径探测自愈与一键安装指引，并自动将历史持久化的 `'agy'` 运行时 ID 平滑迁移至 `'antigravity-cli'`。
+
+- **优化聊天本地文件引用渲染**：聊天展示层自动将代码围栏外的 `file://` 链接格式化为带行号范围的行内代码引用，避免 Streamdown `rehype-harden` 拦截非 HTTP 协议后出现 `[blocked]` 后缀，且不改写 store 原文与右键复制内容。
+
 ---
 
 ## [0.4.33] - 2026-11-28
