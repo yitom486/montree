@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.4.34] - 2026-12-01
+
 - **通过官方 SDK 支持新版 MCP 协议**：Montree 内置 MCP HTTP 与 stdio 服务端迁移至官方 `@modelcontextprotocol/sdk`，统一工具注册与传输实现，替代旧版手写 JSON-RPC 转发层。
 
 - **Antigravity 切换为原生 `agy acp`**：用官方原生 Antigravity（`antigravity-cli`，直接启动 `agy acp`）替换旧版 `agy`（`@yitom/agy-acp-map`）桥接；保留全路径探测自愈与一键安装指引，并自动将历史持久化的 `'agy'` 运行时 ID 平滑迁移至 `'antigravity-cli'`。
@@ -783,7 +787,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.4.33...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.4.34...HEAD
+[0.4.34]: https://github.com/yitom486/montree/compare/v0.4.33...v0.4.34
 [0.4.33]: https://github.com/yitom486/montree/compare/v0.4.32...v0.4.33
 [0.4.32]: https://github.com/yitom486/montree/compare/v0.4.31...v0.4.32
 [0.4.31]: https://github.com/yitom486/montree/compare/v0.4.30...v0.4.31
