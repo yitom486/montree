@@ -119,6 +119,7 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | 文件 | 功能 |
 |------|------|
 | `acp-composer` | 输入框附件、工作区路径拖入与 ACP payload；通用发送判定已由包 `useChatComposerController` 持有 |
+| `acp-runtimes` | Montree 桌面端内置 8 项 ACP 运行时清单（以原生 `antigravity-cli` / `agy acp` 替换旧版 `agy` 桥接，并兼容归一化旧持久化 ID `'agy'`） |
 | `context/reader-visual-context` | 网页/EPUB DOM 与 Markdown 图片引用、图注/可见状态、当前阅读区裁剪范围；回归见同名 `.test.ts` |
 | `context/document-tool-registry` / `.test.ts` | 当前 Markdown/TXT/Typst、表格/PPT 的结构化读写、撤销、保存桥接与 dirty 通知；空白选区回归 |
 | `context/read-marks-for-agent` / `.test.ts` | 阅读器与已注册卡片模块的 Markdown 的 MCP 标记/高亮/书签查询；要求 Markdown provider 与当前文档路径一致 |

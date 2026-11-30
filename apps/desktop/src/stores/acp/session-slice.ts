@@ -1,4 +1,5 @@
 import type { StateCreator } from 'zustand'
+import { normalizeAcpRuntimeId } from '@/lib/agent/acp-runtimes'
 import { DEFAULT_ACP_RUNTIME_ID, isSameWorkspace } from '@yitom/contracts'
 import type {
   AcpConfigOption,
@@ -91,7 +92,8 @@ export const createSessionSlice: StateCreator<
   runtimeSwitchRequestedAt: 0,
   requestedRuntimeId: null,
 
-  setSelectedRuntimeId: (id) => {
+  setSelectedRuntimeId: (rawId) => {
+    const id = normalizeAcpRuntimeId(rawId) || DEFAULT_ACP_RUNTIME_ID
     if (get().selectedRuntimeId === id) return
     const pkg = getOwnedChatSessionStore()
     set((s) => {

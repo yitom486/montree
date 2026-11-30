@@ -6,7 +6,6 @@ import { promisify } from 'node:util'
 import {
   err,
   ok,
-  AGY_ACP_NPM_PACKAGE,
   type AcpAuthMethod,
   type AgyCliStatus,
   type AppError,
@@ -87,6 +86,7 @@ export function resolveAgyCliBin(overrides?: AgyPathOverrides): string | null {
   if (platform === 'win32') {
     const localAppData = agyLocalAppData(env, platform)
     if (localAppData) {
+      candidates.push(pathLib.join(localAppData, 'antigravity', 'agy.exe'))
       candidates.push(pathLib.join(localAppData, 'agy', 'bin', 'agy.exe'))
     }
     candidates.push(pathLib.join(home, '.gemini', 'bin', 'agy.exe'))
@@ -140,7 +140,7 @@ export function resolveAgyRuntimeEnv(overrides?: AgyPathOverrides): Record<strin
 
 /**
  * 预 spawn 接线：未安装返回 null 由连接层转友善中文提示，
- * 已安装返回 undefined 沿用模板（bunx -y @yitom/agy-acp-map@latest 直调桥入口）。
+ * 已安装直接启动官方原生 `agy acp` 服务（不经过 bunx 或桥接包）。
  */
 export function resolveAgySpawnCommand(
   overrides?: AgyPathOverrides,
@@ -149,8 +149,8 @@ export function resolveAgySpawnCommand(
   if (!bin) return null
   resolveAgyRuntimeEnv(overrides)
   return {
-    command: 'bunx',
-    args: ['-y', `${AGY_ACP_NPM_PACKAGE}@latest`],
+    command: bin,
+    args: ['acp'],
   }
 }
 
@@ -276,11 +276,13 @@ export function probeAgyAuth(): CodexAuthPreflight {
   }
 }
 
-export const agyAdapter: GenericRuntimeAdapter = {
-  id: 'agy',
+export const antigravityCliAdapter: GenericRuntimeAdapter = {
+  id: 'antigravity-cli',
   probeAuth: () => probeAgyAuth(),
   resolveSpawnCommand: () => resolveAgySpawnCommand(),
   orderAuthMethods: (methods: AcpAuthMethod[]) => methods,
   canSkipInteractiveAuth: () => false,
   tryDirectSessionFirst: true,
 }
+
+export const agyAdapter = antigravityCliAdapter

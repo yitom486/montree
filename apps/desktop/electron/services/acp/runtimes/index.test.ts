@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BUILTIN_ACP_RUNTIMES, DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
+import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
+import { BUILTIN_ACP_RUNTIMES, resolveCursorCommand } from '@yitom/acp-client'
 import { getAcpRuntimeAdapter } from './index'
-import { resolveCursorCommand } from '@yitom/acp-client'
 
 describe('runtimes/index', () => {
   it('Antigravity 已淘汰：走未知运行时回落，不再派发专属适配器', () => {
@@ -34,7 +34,7 @@ describe('runtimes/index', () => {
       { id: 'opencode', authMethodsPassthrough: true },
       { id: 'cursor-cli', authMethodsPassthrough: true },
       { id: 'deepseek', authMethodsPassthrough: true },
-      { id: 'agy', authMethodsPassthrough: true },
+      { id: 'antigravity-cli', authMethodsPassthrough: true },
     ]
     for (const { id } of cases) {
       const adapter = getAcpRuntimeAdapter(id)
@@ -54,6 +54,10 @@ describe('runtimes/index', () => {
 
   it('cursor 目录别名同样派发 cursor-cli 适配器', () => {
     expect(getAcpRuntimeAdapter('cursor').id).toBe('cursor-cli')
+  })
+
+  it('旧版 agy 别名透明派发至原生 antigravity-cli 适配器', () => {
+    expect(getAcpRuntimeAdapter('agy').id).toBe('antigravity-cli')
   })
 
   it('cursor 安装路径探测：回落分支恒为 agent acp', () => {

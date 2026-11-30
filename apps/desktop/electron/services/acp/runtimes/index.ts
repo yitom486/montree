@@ -7,7 +7,7 @@
  */
 import type { AcpAuthMethod, AcpProxySettings, CodexAuthPreflight } from '@yitom/contracts'
 import {
-  agyRuntimePlugin,
+  antigravityCliRuntimePlugin,
   claudeRuntimePlugin,
   codexRuntimePlugin,
   copilotRuntimePlugin,
@@ -22,6 +22,7 @@ import {
   type AcpRuntimePlugin,
   type AppResourcePrep,
 } from '@yitom/acp-client'
+import { resolveAgySpawnCommand } from './agy'
 import { deepseekAdapter as localDeepseekAdapter } from './deepseek'
 
 export interface GenericRuntimeAdapter {
@@ -98,7 +99,11 @@ export const geminiAdapter: AcpRuntimeAdapter = fromRuntimePlugin(geminiRuntimeP
 export const copilotAdapter: AcpRuntimeAdapter = fromRuntimePlugin(copilotRuntimePlugin)
 export const opencodeAdapter: AcpRuntimeAdapter = fromRuntimePlugin(opencodeRuntimePlugin)
 export const cursorAdapter: AcpRuntimeAdapter = fromRuntimePlugin(cursorRuntimePlugin)
-export const agyAdapter: AcpRuntimeAdapter = fromRuntimePlugin(agyRuntimePlugin)
+export const antigravityCliAdapter: AcpRuntimeAdapter = {
+  ...fromRuntimePlugin(antigravityCliRuntimePlugin),
+  resolveSpawnCommand: () => resolveAgySpawnCommand(),
+}
+export const agyAdapter: AcpRuntimeAdapter = antigravityCliAdapter
 
 const baseDeepseekAdapter: AcpRuntimeAdapter = fromRuntimePlugin(deepseekRuntimePlugin)
 
@@ -108,9 +113,12 @@ export const deepseekAdapter: AcpRuntimeAdapter = {
   ...localDeepseekAdapter,
 }
 
-/** Resolve the host-owned DeepSeek adapter first; all other ids delegate to the SDK plugin registry. */
+/** Resolve host-owned overrides (DeepSeek credentials & Antigravity CLI path probing); all other ids delegate to the SDK plugin registry. */
 export function getAcpRuntimeAdapter(runtimeId: string): AcpRuntimeAdapter {
-  return runtimeId === 'deepseek' ? deepseekAdapter : fromRuntimePlugin(getRuntimePlugin(runtimeId))
+  const normalized = runtimeId?.trim() ?? ''
+  if (normalized === 'deepseek') return deepseekAdapter
+  if (normalized === 'antigravity-cli' || normalized === 'agy') return antigravityCliAdapter
+  return fromRuntimePlugin(getRuntimePlugin(normalized))
 }
 
 export {

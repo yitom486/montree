@@ -130,8 +130,10 @@ export function resolveAcpPromptCapabilities(
 // TODO(下游 contracts 未就绪): 8 运行时模板
 // （codex+claude+gemini+copilot+opencode+cursor-cli+deepseek+agy）落地后，本函数零改动直接生效。
 function resolveRuntimeTemplate(runtimeId: string): AcpRuntimeInfo | undefined {
-  const normalized = runtimeId?.trim() ?? ''
-  if (!normalized) return undefined
+  const raw = runtimeId?.trim() ?? ''
+  if (!raw) return undefined
+  // 旧版桥接 ID `'agy'` 透明迁移为官方原生 `'antigravity-cli'`（`agy acp`）
+  const normalized = raw === 'agy' ? 'antigravity-cli' : raw
   // 真实 Electron/stdio 集成测试专用；正常启动不接受自定义命令。
   if (process.env.E2E_ACP_WINDOW_TEST === '1' && normalized === 'mock-window' && process.env.E2E_ACP_COMMAND && process.env.E2E_ACP_FIXTURE) {
     return { id: normalized, name: 'Mock window Agent', description: 'E2E only', requiredEnvKeys: [], command: process.env.E2E_ACP_COMMAND, args: [process.env.E2E_ACP_FIXTURE] }
@@ -523,7 +525,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
       const message =
         runtime.id === 'cursor-cli' || runtime.id === 'cursor'
           ? buildCursorMissingCliMessage()
-          : runtime.id === 'agy'
+          : runtime.id === 'antigravity-cli' || runtime.id === 'agy'
             ? buildAgyMissingCliMessage()
             : `Agent CLI 未安装（${runtime.id}）：请先安装对应 CLI 后重试`
       setStatus('error', message)

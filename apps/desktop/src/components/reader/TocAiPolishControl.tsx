@@ -4,12 +4,14 @@ import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { acpApi } from '@/api/acp-api'
 import {
-  BUILTIN_ACP_RUNTIMES,
-  findBuiltinAcpRuntime,
   isOk,
   type AcpConfigOption,
   type OcrTocEntry,
 } from '@yitom/contracts'
+import {
+  MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
+  findMontreeAcpRuntime as findBuiltinAcpRuntime,
+} from '@/lib/agent/acp-runtimes'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { rankPrimary, splitConfigOptions } from '@/lib/agent/acp-config-menu'
 import {

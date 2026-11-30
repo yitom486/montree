@@ -20,7 +20,7 @@ describe('agyAdapter & Antigravity CLI 路径探测自愈', () => {
 
   it('tryDirectSessionFirst=true（authMethods 为空时直建会话）', () => {
     expect(agyAdapter.tryDirectSessionFirst).toBe(true)
-    expect(agyAdapter.id).toBe('agy')
+    expect(agyAdapter.id).toBe('antigravity-cli')
   })
 
   it('优先命中 AGY_BIN 环境变量', () => {
@@ -91,14 +91,16 @@ describe('agyAdapter & Antigravity CLI 路径探测自愈', () => {
     expect(res).toBeNull()
   })
 
-  it('已安装时 resolveAgySpawnCommand 返回 bunx 桥接调用模板', () => {
+  it('已安装时 resolveAgySpawnCommand 返回原生 agy acp 启动命令', () => {
     const res = resolveAgySpawnCommand({
       platform: 'win32',
       env: { PATH: 'C:\\bin' },
       existsSync: (p) => p === 'C:\\bin\\agy.exe',
     })
-    expect(res?.command).toBe('bunx')
-    expect(res?.args[1]).toContain('@yitom/agy-acp-map')
+    expect(res).toEqual({
+      command: 'agy.exe',
+      args: ['acp'],
+    })
   })
 
   it('buildAgyMissingCliMessage 生成平台专用的清晰中文安装指引', () => {

@@ -1,3 +1,4 @@
+import { normalizeAcpRuntimeId } from '@/lib/agent/acp-runtimes'
 import { create } from 'zustand'
 import { useSyncExternalStore } from 'react'
 import { persist, createJSONStorage } from 'zustand/middleware'
@@ -76,7 +77,11 @@ export const useAcpUiStore = create<AcpUiStore>()(
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AcpUiStore>
-        const freshThreads = current.threads.map((thread) => ({ ...thread, runtimeId: p.selectedRuntimeId || thread.runtimeId }))
+        const persistedRuntimeId = normalizeAcpRuntimeId(p.selectedRuntimeId)
+        const freshThreads = current.threads.map((thread) => ({
+          ...thread,
+          runtimeId: persistedRuntimeId || normalizeAcpRuntimeId(thread.runtimeId) || thread.runtimeId,
+        }))
         const owner = getOwnedChatSessionStore()
         const metadata = Array.isArray(p.threads) ? p.threads : freshThreads
         const unclaimedEmptyOwner = owner.getState().threads.every(thread =>
@@ -94,9 +99,13 @@ export const useAcpUiStore = create<AcpUiStore>()(
           ? p.activeThreadId ?? rawThreads[0]?.id
           : ownedActive?.hostThreadId ?? ownedActive?.id ?? p.activeThreadId
         const pruned = pruneBlankThreads(rawThreads, { keepId: preferredActive })
-        const ensured = (pruned.length > 0 ? pruned : freshThreads).map(
-          migrateLegacyThreadSessions,
-        )
+        const ensured = (pruned.length > 0 ? pruned : freshThreads).map((thread) => {
+          const migrated = migrateLegacyThreadSessions(thread)
+          const normalizedRuntime = normalizeAcpRuntimeId(migrated.runtimeId)
+          return normalizedRuntime && normalizedRuntime !== migrated.runtimeId
+            ? { ...migrated, runtimeId: normalizedRuntime }
+            : migrated
+        })
         const activeThreadId =
           typeof preferredActive === 'string' &&
           ensured.some((t) => t.id === preferredActive)
@@ -111,11 +120,9 @@ export const useAcpUiStore = create<AcpUiStore>()(
         // 即把 codex 历史载入 opencode 视图。
         const activeThread = ensured.find((t) => t.id === activeThreadId)
         const activeRuntimeId =
-          activeThread?.runtimeId || DEFAULT_ACP_RUNTIME_ID
+          normalizeAcpRuntimeId(activeThread?.runtimeId) || DEFAULT_ACP_RUNTIME_ID
         const persistedSelected =
-          typeof p.selectedRuntimeId === 'string' && p.selectedRuntimeId.trim()
-            ? p.selectedRuntimeId
-            : activeRuntimeId
+          persistedRuntimeId || activeRuntimeId
         const selectedRuntimeId =
           persistedSelected === activeRuntimeId ? persistedSelected : activeRuntimeId
         return {

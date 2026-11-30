@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { findBuiltinAcpRuntime, isOk, isSameWorkspace } from '@yitom/contracts'
+import { isOk, isSameWorkspace } from '@yitom/contracts'
+import { findMontreeAcpRuntime as findBuiltinAcpRuntime } from '@/lib/agent/acp-runtimes'
 import type {
   AcpAuthMethod,
   AcpConfigOption,

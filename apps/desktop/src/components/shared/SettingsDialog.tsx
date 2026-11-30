@@ -35,7 +35,7 @@ import {
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { useTranslationConfig } from '@/hooks/reader/useTranslationConfig'
 import { AgentAuthDialog } from '@/components/agent/AgentAuthDialog'
-import { BUILTIN_ACP_RUNTIMES } from '@yitom/contracts'
+import { MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES } from '@/lib/agent/acp-runtimes'
 import { TRANSLATION_LOWEST_THOUGHT, TRANSLATION_DEFAULT_THOUGHT } from '@/lib/agent/translation-config'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { AppTheme } from '@/stores/editor-ui-store'

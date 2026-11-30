@@ -52,13 +52,13 @@ import { useAcpChatShell, useAcpUiStore } from '@/stores/acp-ui-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { acpApi } from '@/api/acp-api'
-import { isOk } from '@yitom/contracts'
-import {
-  BUILTIN_ACP_RUNTIMES,
-  DEFAULT_ACP_RUNTIME_ID,
-  findBuiltinAcpRuntime,
-} from '@yitom/contracts'
+import { DEFAULT_ACP_RUNTIME_ID, isOk } from '@yitom/contracts'
 import type { AcpConfigOption, AcpProviderStatus, AcpProxySettings } from '@yitom/contracts'
+import {
+  ANTIGRAVITY_RUNTIME_ID,
+  MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
+  findMontreeAcpRuntime as findBuiltinAcpRuntime,
+} from '@/lib/agent/acp-runtimes'
 
 interface AgentPanelProps {
   workspaceRoot?: string
@@ -921,7 +921,7 @@ export const AgentPanel = memo(function AgentPanel({
 
         {view.statusErrorCode === 'BUN_NOT_INSTALLED' ? (
           <AgentBunInstallBanner onInstalled={() => void connect()} />
-        ) : view.selectedRuntimeId === 'agy' &&
+        ) : (view.selectedRuntimeId === ANTIGRAVITY_RUNTIME_ID || view.selectedRuntimeId === 'agy') &&
           (view.statusError?.includes('Antigravity CLI') ||
             view.statusError?.includes('未安装') ||
             view.statusError?.includes('agy')) ? (

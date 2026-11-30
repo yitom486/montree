@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { findBuiltinAcpRuntime } from '@yitom/contracts'
+import { findMontreeAcpRuntime as findBuiltinAcpRuntime } from '@/lib/agent/acp-runtimes'
 import {
   useAcpUiStore,
   selectThreadsForWorkspaceAndRuntime,
