@@ -6,6 +6,8 @@
 
 ## [未发布]
 
+- **修复多窗口 MCP E2E 断言并解耦 macOS 发版阻塞**：同步更新 `agent-window-isolation` E2E 用例以匹配默认 `montree_codemode` 只读编排目录；调整 Release 流水线为 Windows 与 Linux 优先完成打包并发布 GitHub Release，macOS 拆为独立不阻塞追加任务。`v0.4.37` 因该 E2E 断言回归未发布安装包，本版随完整 CI 与安装包一并发布 `0.4.37` 全部更新（`@yitom/acp-client@0.3.3`、Antigravity `Full mode` 热开关与罗盘断点续传）。
+
 ---
 
 ## [0.4.37] - 2026-12-02

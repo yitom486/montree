@@ -39,9 +39,6 @@ jobs:
           - name: Windows
             os: windows-latest
             args: --win
-          - name: macOS
-            os: macos-latest
-            args: --mac
           - name: Linux
             os: ubuntu-latest
             args: --linux
@@ -81,8 +78,6 @@ jobs:
             release/*.exe.blockmap
             # 只收自动更新清单；builder-debug.yml 等调试产物不进 Release
             release/latest*.yml
-            release/*.dmg
-            release/*.zip
             release/*.AppImage
             release/*.deb
             release/*.blockmap
@@ -90,7 +85,7 @@ jobs:
           retention-days: 14
 
   publish:
-    name: 创建 GitHub Release
+    name: 创建 GitHub Release (Windows + Linux)
     needs: [ci, build]
     runs-on: ubuntu-latest
     env:
@@ -109,7 +104,7 @@ jobs:
       - name: 从 CHANGELOG.md 生成 Release Notes
         run: bun run scripts/release-notes.ts "$RELEASE_TAG" release-notes.md
 
-      - name: 下载全部安装包
+      - name: 下载 Windows 与 Linux 安装包
         uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -128,5 +123,49 @@ jobs:
           draft: false
           prerelease: ${{ contains(env.RELEASE_TAG, '-alpha') || contains(env.RELEASE_TAG, '-beta') || contains(env.RELEASE_TAG, '-rc') }}
           fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-macos:
+    name: 打包并追加 macOS（不阻塞发布）
+    needs: [ci, publish]
+    continue-on-error: true
+    runs-on: macos-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          submodules: recursive
+
+      - name: 安装 Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: 安装依赖
+        run: bun install --frozen-lockfile
+
+      - name: 构建并打包 macOS
+        run: bun run prepare:typst && bun run build:remote-server && bun run build && bunx electron-builder --config apps/desktop/electron-builder.yml --mac --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: 列出 release 产物
+        shell: bash
+        run: ls -la release/
+
+      - name: 追加 macOS 安装包到 GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          files: |
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest-mac.yml
+          fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
