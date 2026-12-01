@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import { BUILTIN_ACP_RUNTIMES } from '@yitom/acp-client'
 import { resolveCursorCommand } from '@yitom/acp-client/internal'
-import { getAcpRuntimeAdapter } from './index'
+import { getAcpProviderCodexHome, getAcpRuntimeAdapter, saveAcpProvider } from './index'
+
+const electron = vi.hoisted(() => ({ getPath: vi.fn<(name: string) => string>() }))
+vi.mock('electron', () => ({ app: electron }))
 
 describe('runtimes/index', () => {
   it('Antigravity 已淘汰：走未知运行时回落，不再派发专属适配器', () => {
@@ -19,6 +22,28 @@ describe('runtimes/index', () => {
     expect(adapter.id).toBe(DEFAULT_ACP_RUNTIME_ID)
     expect(typeof adapter.probeAuth).toBe('function')
     expect(typeof adapter.getCustomProvider).toBe('function')
+  })
+
+  it('opens the Electron userData Codex provider with the host TOML merge', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'montree-codex-registry-'))
+    electron.getPath.mockReturnValue(dir)
+    try {
+      const home = getAcpProviderCodexHome(dir)
+      mkdirSync(home, { recursive: true })
+      const config = join(home, 'config.toml')
+      writeFileSync(config, 'developer_instructions = "keep me"\n[model_providers.inkdown-custom]\nname = "old"\n')
+      const saved = await saveAcpProvider({ baseUrl: 'https://example.invalid/v1', model: 'test-model', apiKey: 'fixture-key', wireApi: 'responses' }, dir)
+      expect(saved.ok).toBe(true)
+      const custom = await getAcpRuntimeAdapter('codex-acp').getCustomProvider?.()
+      expect(custom).toMatchObject({ isCustom: true, customEnv: { CODEX_HOME: home } })
+      const merged = readFileSync(config, 'utf8')
+      expect(merged).toContain('developer_instructions = "keep me"')
+      expect(merged).toContain('[model_providers.acp-custom]')
+      expect(merged).not.toContain('[model_providers.inkdown-custom]')
+    } finally {
+      electron.getPath.mockReset()
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('未知运行时回落通用空中性探测', () => {

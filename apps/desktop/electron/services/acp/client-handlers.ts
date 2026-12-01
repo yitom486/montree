@@ -7,7 +7,7 @@ import {
 } from '@yitom/contracts'
 import { methods, RequestError, type ClientApp, type RequestPermissionRequest, type SessionNotification } from '@agentclientprotocol/sdk'
 import { acpReadTextFile, acpWriteTextFile } from './acp-fs'
-import type { AcpTerminalManager } from '@yitom/acp-client/internal'
+import type { HostTerminalPort } from '@yitom/acp-client/plugin'
 import type { TerminalApprovalPolicy } from './terminal-approval'
 import { bindAcpContext } from './acp-context'
 import { requestElicitation } from './elicitation'
@@ -62,7 +62,8 @@ function findSelectedOptionKind(options: unknown, optionId: string): string | un
 
 export interface AcpClientHandlerDeps {
   getWorkspaceRoot: () => string | null
-  terminals: AcpTerminalManager
+  terminals: HostTerminalPort
+  getTerminalSessionSignal?: (sessionId: string) => AbortSignal
   /** terminal/create 审批（未信任工作区先走审批卡；缺省时拒绝执行，绝不静默放行） */
   terminalApproval?: TerminalApprovalPolicy
   /** 读取 Montree 虚拟文件：向渲染进程要内存快照，不碰磁盘 */
@@ -234,6 +235,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     }
     const args = ctx.params.args ?? undefined
     const cwd = ctx.params.cwd ?? undefined
+    const sessionSignal = deps.getTerminalSessionSignal?.(sessionId)
     let approval: Awaited<ReturnType<TerminalApprovalPolicy['authorize']>>
     try {
       approval = await deps.terminalApproval.authorize({ sessionId, command, args, cwd, workspaceRoot })
@@ -243,6 +245,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     if (!approval.allowed) {
       throw new RequestError(-32000, approval.decision === 'cancelled' ? '用户未确认，命令未执行' : '用户拒绝执行该命令')
     }
+    if (ctx.signal.aborted || sessionSignal?.aborted) throw new RequestError(-32000, '终端请求已取消')
     try {
       return deps.terminals.create({
         sessionId,

@@ -41,6 +41,15 @@ describe('agyAdapter & Antigravity CLI 路径探测自愈', () => {
     expect(found).toBe('agy.exe')
   })
 
+  it('新版和旧版 Windows 安装并存时优先选择新版，并在缺失时回退旧版', () => {
+    const local = 'C:\\Users\\test\\AppData\\Local'
+    const official = local + '\\agy\\bin\\agy.exe'
+    const legacy = local + '\\antigravity\\agy.exe'
+    const overrides = { platform: 'win32' as const, env: { LOCALAPPDATA: local } }
+    expect(resolveAgyCliBin({ ...overrides, existsSync: (p) => p === official || p === legacy })).toBe(official)
+    expect(resolveAgyCliBin({ ...overrides, existsSync: (p) => p === legacy })).toBe(legacy)
+  })
+
   it('自愈探测 Windows %LOCALAPPDATA%\\agy\\bin\\agy.exe 默认安装路径', () => {
     const expected = 'C:\\Users\\test\\AppData\\Local\\agy\\bin\\agy.exe'
     const found = resolveAgyCliBin({

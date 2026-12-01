@@ -10,6 +10,8 @@ import type {
 import { registerAcpClientHandlers, pickAllowOptionId } from './client-handlers'
 import { configureAcpDiagnostics } from './mcp/diagnostics'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
+import { forgetAcpContext, getAcpContext, runInAcpContext } from './acp-context'
+import { getAcpState, getTerminalSessionSignal, releaseAcpSessionTerminals } from './acp-state'
 import { resolveAcpPromptCapabilities } from './acp-connection'
 import type { AcpPermissionOutcome } from '@yitom/contracts'
 import type { MontreeVirtualResource } from '@yitom/contracts'
@@ -36,12 +38,14 @@ function testDeps(
     }) => Promise<AcpPermissionOutcome>
     onSessionUpdate: (params: Record<string, unknown>) => void
     terminalApproval: any
+    getTerminalSessionSignal: (sessionId: string) => AbortSignal
   }> = {},
 ) {
   return {
     getWorkspaceRoot: () => overrides.workspaceRoot ?? null,
     terminals: new AcpTerminalManager(),
     terminalApproval: overrides.terminalApproval,
+    getTerminalSessionSignal: overrides.getTerminalSessionSignal,
     readSnapshot:
       overrides.readSnapshot ??
       (async () => {
@@ -91,6 +95,63 @@ describe('pickAllowOptionId', () => {
 })
 
 describe('AcpTerminalManager path guard', () => {
+  it('isolates inherited secrets while retaining CLI and proxy variables in the window terminal', async () => {
+    const context = getAcpContext('terminal-env-test')
+    const { terminalManager } = getAcpState(context)
+    vi.stubEnv('OPENAI_API_KEY', 'fixture-secret')
+    vi.stubEnv('MONTREE_TEST_HOST_TOKEN', 'another-fixture-secret')
+    vi.stubEnv('HTTPS_PROXY', 'http://localhost:9999')
+    vi.stubEnv('no_proxy', 'example.invalid')
+    try {
+      const { terminalId } = terminalManager.create({
+        sessionId: 's1',
+        command: process.execPath,
+        args: ['-e', `
+          const { env } = process
+          if (env.OPENAI_API_KEY !== undefined || env.MONTREE_TEST_HOST_TOKEN !== undefined) process.exit(1)
+          if (env.HTTPS_PROXY !== 'http://localhost:9999' || env.no_proxy !== 'example.invalid') process.exit(2)
+          if (!(env.PATH || env.Path) || env.FIXTURE_EXTRA !== 'from-agent') process.exit(3)
+        `],
+        env: [{ name: 'FIXTURE_EXTRA', value: 'from-agent' }],
+        workspaceRoot: process.cwd(),
+      })
+      expect(await terminalManager.waitForExit(terminalId)).toMatchObject({ exitCode: 0 })
+    } finally {
+      terminalManager.releaseAll()
+      forgetAcpContext(context)
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('does not spawn after a pending terminal approval outlives its session', async () => {
+    const context = getAcpContext('terminal-approval-lifetime-test')
+    const approval = Promise.withResolvers<{ allowed: boolean; decision: string }>()
+    const entered = Promise.withResolvers<void>()
+    const deps = testDeps({
+      workspaceRoot: process.cwd(),
+      getTerminalSessionSignal,
+      terminalApproval: { authorize: () => {
+        entered.resolve()
+        return approval.promise
+      } },
+    })
+    const create = vi.spyOn(deps.terminals, 'create')
+    try {
+      const { agentConn } = runInAcpContext(context, () => setupPeer(deps))
+      const pending = agentConn.client.request(methods.client.terminal.create, {
+        sessionId: 'closing-session', command: process.execPath,
+      })
+      const denied = expect(pending).rejects.toThrow('终端请求已取消')
+      await entered.promise
+      runInAcpContext(context, () => releaseAcpSessionTerminals('closing-session'))
+      approval.resolve({ allowed: true, decision: 'allowed-once' })
+      await denied
+      expect(create).not.toHaveBeenCalled()
+    } finally {
+      forgetAcpContext(context)
+    }
+  })
+
   it('rejects cwd outside workspace', () => {
     const mgr = new AcpTerminalManager()
     const root = process.cwd()

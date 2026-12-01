@@ -14,16 +14,7 @@ import {
   type AppResourcePrep,
 } from '@yitom/acp-client'
 import { getRuntimePlugin } from '@yitom/acp-client/plugin'
-import {
-  antigravityCliRuntimePlugin,
-  claudeRuntimePlugin,
-  codexRuntimePlugin,
-  copilotRuntimePlugin,
-  cursorRuntimePlugin,
-  deepseekRuntimePlugin,
-  geminiRuntimePlugin,
-  opencodeRuntimePlugin,
-} from '@yitom/acp-client/internal'
+import { codexAdapter as localCodexAdapter } from './codex'
 import { resolveAgySpawnCommand } from './agy'
 import { deepseekAdapter as localDeepseekAdapter } from './deepseek'
 
@@ -95,29 +86,32 @@ function fromRuntimePlugin(plugin: AcpRuntimePlugin): AcpRuntimeAdapter {
   }
 }
 
-export const codexAdapter: AcpRuntimeAdapter = fromRuntimePlugin(codexRuntimePlugin)
-export const claudeAdapter: AcpRuntimeAdapter = fromRuntimePlugin(claudeRuntimePlugin)
-export const geminiAdapter: AcpRuntimeAdapter = fromRuntimePlugin(geminiRuntimePlugin)
-export const copilotAdapter: AcpRuntimeAdapter = fromRuntimePlugin(copilotRuntimePlugin)
-export const opencodeAdapter: AcpRuntimeAdapter = fromRuntimePlugin(opencodeRuntimePlugin)
-export const cursorAdapter: AcpRuntimeAdapter = fromRuntimePlugin(cursorRuntimePlugin)
-export const antigravityCliAdapter: AcpRuntimeAdapter = {
-  ...fromRuntimePlugin(antigravityCliRuntimePlugin),
+const codexPlugin = getRuntimePlugin('codex-acp')
+const codexAdapter: AcpRuntimeAdapter = {
+  ...fromRuntimePlugin(codexPlugin),
+  async getCustomProvider() {
+    const local = await localCodexAdapter.getCustomProvider()
+    return local.provider ? local : await codexPlugin.getCustomProvider?.() ?? local
+  },
+}
+
+const antigravityCliAdapter: AcpRuntimeAdapter = {
+  ...fromRuntimePlugin(getRuntimePlugin('antigravity-cli')),
   resolveSpawnCommand: () => resolveAgySpawnCommand(),
 }
-export const agyAdapter: AcpRuntimeAdapter = antigravityCliAdapter
 
-const baseDeepseekAdapter: AcpRuntimeAdapter = fromRuntimePlugin(deepseekRuntimePlugin)
+const baseDeepseekAdapter: AcpRuntimeAdapter = fromRuntimePlugin(getRuntimePlugin('deepseek'))
 
 /** DeepSeek: merge host credential-aware overrides over the SDK baseline. */
-export const deepseekAdapter: AcpRuntimeAdapter = {
+const deepseekAdapter: AcpRuntimeAdapter = {
   ...baseDeepseekAdapter,
   ...localDeepseekAdapter,
 }
 
-/** Resolve host-owned overrides (DeepSeek credentials & Antigravity CLI path probing); all other ids delegate to the SDK plugin registry. */
+/** Resolve host-owned overrides (Codex and DeepSeek credentials, Antigravity CLI path probing); all other ids delegate to the SDK plugin registry. */
 export function getAcpRuntimeAdapter(runtimeId: string): AcpRuntimeAdapter {
   const normalized = runtimeId?.trim() ?? ''
+  if (normalized === 'codex-acp') return codexAdapter
   if (normalized === 'deepseek') return deepseekAdapter
   if (normalized === 'antigravity-cli' || normalized === 'agy') return antigravityCliAdapter
   return fromRuntimePlugin(getRuntimePlugin(normalized))

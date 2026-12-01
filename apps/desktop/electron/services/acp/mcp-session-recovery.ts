@@ -2,7 +2,7 @@ import type { AcpRpcRequest } from '@yitom/acp-client/plugin'
 import { isWslPath, windowsToLinuxPath } from '@yitom/contracts'
 import { acpState } from './acp-state'
 import { currentAcpContext, type AcpContext } from './acp-context'
-import { requestSessionWithResources } from './session-open'
+import { getSessionErrorClassifier, requestSessionWithResources } from './session-open'
 import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
 import { windowMcpEntry } from './mcp/session-config'
 import { logAcpDiagnostic } from './mcp/diagnostics'
@@ -94,7 +94,7 @@ export async function ensureSessionMcp(sessionId: string, request: AcpRpcRequest
             sessionId,
             cwd: isWslPath(binding.cwd) ? windowsToLinuxPath(binding.cwd) : binding.cwd,
             mcpServers: windowMcpEntry(binding.handle, binding.name, binding.cwd),
-          }, binding.meta)
+          }, binding.meta, getSessionErrorClassifier(acpState.runtimeId))
           valid()
           if (typeof opened.result.sessionId === 'string' && opened.result.sessionId !== sessionId) {
             throw new RecoveryInvariantError('Agent 恢复返回了其他会话，已停止发送，请重新连接 Agent')

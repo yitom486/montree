@@ -3,9 +3,22 @@ import { getAcpContext, runInAcpContext, forgetAcpContext } from './acp-context'
 import { getAcpState } from './acp-state'
 import { bindSessionMcp, cancelMcpRecovery, ensureSessionMcp, getSessionMcpBinding } from './mcp-session-recovery'
 import { McpConnectionHealth } from './mcp/connection-health'
+import type { RuntimeErrorClassifier } from '@yitom/acp-client/plugin'
 import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), notify: vi.fn(), restart: vi.fn(), agent: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(), notify: vi.fn(), restart: vi.fn(), agent: vi.fn(),
+  classifyError: vi.fn<RuntimeErrorClassifier>(),
+}))
+vi.mock('@yitom/acp-client/plugin', async (original) => {
+  const sdk = await original<typeof import('@yitom/acp-client/plugin')>()
+  return {
+    ...sdk,
+    getRuntimePlugin: (...args: Parameters<typeof sdk.getRuntimePlugin>) => ({
+      ...sdk.getRuntimePlugin(...args), errors: { classifyError: mocks.classifyError },
+    }),
+  }
+})
 vi.mock('./sdk-client', () => ({ sdkRequest: (agent: unknown, ...args: unknown[]) => { mocks.agent(agent); return mocks.request(...args) } }))
 vi.mock('./acp-connection', () => ({ detachSdkStreamNow: vi.fn(), disconnectAcp: vi.fn(), restartAcpForMcp: (...args: unknown[]) => mocks.restart(...args) }))
 vi.mock('electron', () => ({ app: { getPath: () => process.cwd() } }))
@@ -94,6 +107,23 @@ describe('MCP recovery before prompt', () => {
     const result = await pending
     expect(!result.ok && result.error.code).toBe('CANCELLED')
     expect(mocks.request.mock.calls.some(([method]) => method === 'session/prompt')).toBe(false)
+  })
+
+  it('uses the active runtime classifier during in-process recovery', async () => {
+    getAcpState(owner).runtimeId = 'opencode'
+    const vendorError = new Error('vendor rejected extension')
+    inWindow(() => bindSessionMcp(sessionId, handle, process.cwd(), { fixture: true }))
+    health.closed(oldClient)
+    mocks.classifyError.mockReturnValueOnce({ kind: 'unsupported_meta' })
+    mocks.request.mockRejectedValueOnce(vendorError).mockImplementationOnce(async () => {
+      health.discovered({})
+      return { sessionId }
+    })
+
+    await inWindow(() => ensureSessionMcp(sessionId, mocks.request))
+    expect(mocks.classifyError).toHaveBeenCalledWith(vendorError, { stage: 'open_session', method: 'session/resume' })
+    expect(mocks.request.mock.calls.map(([method]) => method)).toEqual(['session/resume', 'session/resume'])
+    expect(mocks.request.mock.lastCall?.[1]).not.toHaveProperty('_meta')
   })
 
   it('keeps healthy and lazily started sessions on the normal prompt path', async () => {

@@ -1,8 +1,13 @@
 import { restoreOrCreateAcpSession as restore, type RestoreOrCreateSessionInput } from '@yitom/acp-client/plugin'
+import { getRuntimePlugin } from '@yitom/acp-client/plugin'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 
 export { isAuthenticationRequired, isTransientAcpTransportError, requestSessionWithResources } from '@yitom/acp-client/plugin'
 export type { AcpRpcRequest, RestoreOrCreateSessionInput, RestoreOrCreateSessionResult } from '@yitom/acp-client/plugin'
+
+export function getSessionErrorClassifier(runtimeId: string | null) {
+  return runtimeId ? getRuntimePlugin(runtimeId).errors?.classifyError : undefined
+}
 
 /** Reader sessions require tools; only the policy and local diagnostics belong to Montree. */
 export function restoreOrCreateAcpSession(input: RestoreOrCreateSessionInput) {

@@ -1,4 +1,4 @@
-import { requestSessionWithResources } from './session-open'
+import { getSessionErrorClassifier, requestSessionWithResources } from './session-open'
 import { resolvePromptMode } from './native-binding'
 import type { AppError } from '@yitom/contracts'
 import { err, ok, type Result, isWslPath, windowsToLinuxPath } from '@yitom/contracts'
@@ -20,7 +20,7 @@ import { bindSessionMcp, cancelMcpRecovery, ensureSessionMcp, McpRecoveryCancell
 import { logAcpDiagnostic } from './mcp/diagnostics'
 import { sdkRequest } from './sdk-client'
 import { disposeAllAcpProcesses } from './process-manager'
-import { acpState, claimAcpSession, disarmSuppressSettle, setStatus } from './acp-state'
+import { acpState, claimAcpSession, disarmSuppressSettle, releaseAcpSessionTerminals, setActiveAcpSession, setStatus } from './acp-state'
 import {
   emitSessionUpdate,
   handleSnapshotRequest,
@@ -66,6 +66,7 @@ export async function loadAcpSession(payload: {
     })
   }
 
+  const generation = acpState.connectGeneration
   const cwd = resolveAgentCwd(payload.cwd || acpState.workspaceRoot).cwd
 
   const secondary = payload.secondary === true
@@ -81,15 +82,18 @@ export async function loadAcpSession(payload: {
         mcpServers: acpState.montreeMcp ? mcpServerEntry(acpState.montreeMcp, 'montree', cwd) : [],
       },
       acpState.connectionBinding?.sessionMeta,
+      getSessionErrorClassifier(acpState.runtimeId),
     )
     const result=opened.result
     const id =
       typeof result.sessionId === 'string' ? result.sessionId : payload.sessionId
-    if (currentAcpContext().closed) throw new Error('Agent 所属窗口已关闭')
+    if (currentAcpContext().closed || acpState.connectGeneration !== generation) {
+      return err({ code: 'CANCELLED', message: 'Agent 连接已变更，会话操作已取消' })
+    }
     claimAcpSession(id)
     bindSessionMcp(id, acpState.montreeMcp, cwd, opened.nativeSessionAccepted ? acpState.connectionBinding?.sessionMeta : undefined)
     if (!secondary) {
-      acpState.sessionId = id
+      setActiveAcpSession(id)
       acpState.workspaceRoot = cwd
       setStatus('connected')
     } else if (!acpState.workspaceRoot) {
@@ -103,7 +107,7 @@ export async function loadAcpSession(payload: {
   } catch (error) {
     return err(toProtocolError(error, '加载会话失败'))
   } finally {
-    if (secondary) acpState.suppressSessionUpdates = false
+    if (secondary && acpState.connectGeneration === generation) acpState.suppressSessionUpdates = false
   }
 }
 
@@ -120,6 +124,7 @@ export async function createAcpSession(
   const a = requireAgent()
   if (!a.ok) return err(a.error)
 
+  const generation = acpState.connectGeneration
   const resolvedCwd = resolveAgentCwd(cwd || acpState.workspaceRoot).cwd
 
   try {
@@ -138,13 +143,16 @@ export async function createAcpSession(
         mcpServers,
       },
       toolScope === 'full' ? acpState.connectionBinding?.sessionMeta : undefined,
+      getSessionErrorClassifier(acpState.runtimeId),
     )
     const result=opened.result
     const id = typeof result.sessionId === 'string' ? result.sessionId : null
     if (!id) {
       return err({ code: 'ACP_PROTOCOL_ERROR', message: 'session/new 未返回 sessionId' })
     }
-    if (currentAcpContext().closed) throw new Error('Agent 所属窗口已关闭')
+    if (currentAcpContext().closed || acpState.connectGeneration !== generation) {
+      return err({ code: 'CANCELLED', message: 'Agent 连接已变更，会话操作已取消' })
+    }
     claimAcpSession(id)
     bindSessionMcp(id, toolScope === 'toc' ? acpState.tocMcp : acpState.montreeMcp, resolvedCwd,
       toolScope === 'full' && opened.nativeSessionAccepted ? acpState.connectionBinding?.sessionMeta : undefined,
@@ -271,6 +279,7 @@ export async function promptAcp(payload: {
 export function cancelAcp(payload: { sessionId: string }): Result<void, AppError> {
   cancelElicitations(payload.sessionId)
   cancelMcpRecovery(payload.sessionId)
+  releaseAcpSessionTerminals(payload.sessionId)
   const a = requireAgent()
   if (!a.ok) return a
   try {

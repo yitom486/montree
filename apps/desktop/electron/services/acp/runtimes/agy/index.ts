@@ -86,8 +86,8 @@ export function resolveAgyCliBin(overrides?: AgyPathOverrides): string | null {
   if (platform === 'win32') {
     const localAppData = agyLocalAppData(env, platform)
     if (localAppData) {
-      candidates.push(pathLib.join(localAppData, 'antigravity', 'agy.exe'))
       candidates.push(pathLib.join(localAppData, 'agy', 'bin', 'agy.exe'))
+      candidates.push(pathLib.join(localAppData, 'antigravity', 'agy.exe'))
     }
     candidates.push(pathLib.join(home, '.gemini', 'bin', 'agy.exe'))
     candidates.push(pathLib.join(home, '.local', 'bin', 'agy.exe'))

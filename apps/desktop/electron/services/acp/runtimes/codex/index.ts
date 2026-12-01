@@ -9,9 +9,9 @@ import {
   buildCustomProviderConfigToml,
   buildCustomProviderSpawnEnv,
   isCodexPreflightRuntime,
-  probeCodexAuth as sdkProbeCodexAuth,
   resolveCodexHome,
 } from '@yitom/acp-client/internal'
+import { getRuntimePlugin } from '@yitom/acp-client/plugin'
 import { mergeCodexConfigToml } from '../../native-binding'
 import {
   getAcpProviderCodexHome,
@@ -37,7 +37,7 @@ export function emptyAcpAuthPreflight(): CodexAuthPreflight {
 }
 
 export function probeCodexAuth(): CodexAuthPreflight {
-  return toLegacyPreflight(sdkProbeCodexAuth())
+  return toLegacyPreflight(getRuntimePlugin('codex-acp').auth?.probeAuth?.() ?? sdkEmptyAcpAuthPreflight())
 }
 
 export async function provisionCustomProviderCodexHome(

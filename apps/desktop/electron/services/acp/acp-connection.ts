@@ -29,7 +29,7 @@ import {
   parseResumeSessionSupported,
   supportsCodeMode,
 } from '@yitom/acp-client'
-import { runConnectAuthGate } from '@yitom/acp-client/plugin'
+import { runConnectAuthGate, safeClassifyRuntimeError } from '@yitom/acp-client/plugin'
 import {
   buildCursorMissingCliMessage,
   closeAcpSessions,
@@ -41,7 +41,7 @@ import { buildAcpProxySpawnEnv, readAcpProxySettings } from './acp-proxy-service
 import { startWindowMcpServer } from './mcp/stdio-server'
 import { windowMcpEntry } from './mcp/session-config'
 import { logAcpDiagnostic } from './mcp/diagnostics'
-import { restoreOrCreateAcpSession, isAuthenticationRequired } from './session-open'
+import { getSessionErrorClassifier, restoreOrCreateAcpSession, isAuthenticationRequired } from './session-open'
 import { flattenGroupedConfigOptions } from './config-options'
 import { normalizeMontreeMcpCodeMode, type MontreeMcpCodeMode } from '../../../contracts/acp'
 import { bindSessionMcp, cancelMcpRecovery, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
@@ -58,7 +58,10 @@ import {
   type PreparedNativeBinding,
 } from './native-binding'
 import { buildAgyMissingCliMessage } from './runtimes/agy'
-import { acpState, claimAcpSession, PROTOCOL_VERSION, armSuppressSettle, disarmSuppressSettle, setStatus } from './acp-state'
+import {
+  acpState, armSuppressSettle, claimAcpSession, disarmSuppressSettle, getTerminalSessionSignal,
+  PROTOCOL_VERSION, releaseAcpSessionTerminals, releaseAllAcpTerminals, setActiveAcpSession, setStatus,
+} from './acp-state'
 import { cancelElicitations } from './elicitation'
 import {
   emitSessionUpdate,
@@ -194,6 +197,8 @@ async function openSessionAfterAuth(
   const resumeId = acpState.pendingResumeSessionId?.trim() || null
   const recovery = options?.recovery
   const generation = acpState.connectGeneration
+  const classifyError = getSessionErrorClassifier(acpState.runtimeId)
+  let sessionMethod: string | undefined
   let recoveryInvariantFailure: Error | undefined
   const checkRecovery = () => {
     if (recovery && (recovery.signal.aborted || currentAcpContext().closed || acpState.connectGeneration !== generation)) {
@@ -219,6 +224,7 @@ async function openSessionAfterAuth(
         if (recoveryInvariantFailure) throw recoveryInvariantFailure
         // 自动恢复绝不能触发 helper 的 session/new 回退或接受另一条会话。
         if (recovery && method === methods.agent.session.new) throw new Error('原会话恢复失败，已禁止新建会话')
+        sessionMethod = method
         const result = await sdkRequest<unknown, unknown>(a.value, method, params)
         checkRecovery()
         const id = (result as { sessionId?: unknown } | null)?.sessionId
@@ -229,6 +235,8 @@ async function openSessionAfterAuth(
         return result
       },
       cwd: sessionCwd,
+      classifyError,
+      restorePolicy: recovery ? 'restore-only' : undefined,
       sessionMeta: recovery ? recovery.meta : sessionMeta,
       resumeSessionId: resumeId,
       resumeSupported: acpState.resumeSessionSupported,
@@ -257,7 +265,7 @@ async function openSessionAfterAuth(
         ? mergeSessionMeta(acpState.connectionBinding?.sessionMeta, requestedCodeMode, acpState.cachedAgentCapabilities)
         : undefined,
     )
-    acpState.sessionId = opened.sessionId
+    setActiveAcpSession(opened.sessionId)
     acpState.workspaceRoot = cwd
     acpState.pendingResumeSessionId = null
     // cursor 在 load 响应返回后异步重放历史 updates（落在请求期压制之外）：
@@ -324,7 +332,12 @@ async function openSessionAfterAuth(
     if (!options?.keepAliveOnFailure) {
       await disconnectAcpNow()
     }
-    return err(toProtocolError(error, '创建或恢复会话失败'))
+    const failure = toProtocolError(error, '创建或恢复会话失败')
+    const classified = safeClassifyRuntimeError(classifyError, error, { stage: 'open_session', method: sessionMethod })
+    const authRequired = classified
+      ? classified.kind === 'auth_required' || classified.code === 'UNAUTHORIZED'
+      : isAuthenticationRequired(failure.message)
+    return err(!recovery && authRequired ? { ...failure, code: 'UNAUTHORIZED' } : failure)
   }
 }
 
@@ -663,6 +676,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
         registerAcpClientHandlers(sdk, {
           getWorkspaceRoot: () => acpState.workspaceRoot,
           terminals: acpState.terminalManager,
+          getTerminalSessionSignal,
           terminalApproval: getTerminalApprovalPolicy((permSessionId, params) => handlePermissionRequest(permSessionId, params)),
           readSnapshot: handleSnapshotRequest,
           onPermission: ({ sessionId: permSessionId, params }) =>
@@ -825,14 +839,14 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
           return true
         }
         directSessionError = direct.error
-        logAcpDiagnostic('acp.direct-session.failed', { code: direct.error.code, authRequired: isAuthenticationRequired(direct.error.message) })
+        logAcpDiagnostic('acp.direct-session.failed', { code: direct.error.code, authRequired: direct.error.code === 'UNAUTHORIZED' })
         return false
       },
     })
 
     if (gate.outcome === 'needs_auth') {
       // The auth gate collapses every session error to needs_auth; preserve non-auth failures.
-      if (directSessionError && !isAuthenticationRequired(directSessionError.message)) {
+      if (directSessionError && directSessionError.code !== 'UNAUTHORIZED') {
         const failure = directSessionError
         await disconnectAcpNow(undefined, { killProcess: true })
         setStatus('error', failure.message)
@@ -948,9 +962,10 @@ async function disconnectAcpNow(
   cancelElicitations()
   if (acpState.closeSessionSupported && acpState.sdkConn?.agent) {
     const ids = acpState.ownedSessionIds.get(acpState.runtimeId ?? '') ?? new Set<string>()
+    for (const id of ids) releaseAcpSessionTerminals(id)
     await closeAcpSessions(acpState.sdkConn.agent, ids)
   }
-  acpState.terminalManager.releaseAll()
+  releaseAllAcpTerminals()
 
   // SDK 长驻连接关闭：在途请求一并取消（无待决 Map，直返 bridge 结果）
   try {

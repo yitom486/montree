@@ -7,13 +7,14 @@ import type { SpawnedAcpProcess } from './process-manager'
 import { getAcpContext, runInAcpContext, forgetAcpContext } from './acp-context'
 import { getAcpState } from './acp-state'
 import { McpConnectionHealth } from './mcp/connection-health'
-import { restoreOrCreateAcpSession as restoreSession } from '@yitom/acp-client/plugin'
+import { restoreOrCreateAcpSession as restoreSession, type RuntimeErrorClassifier } from '@yitom/acp-client/plugin'
 import type { McpProcessRestartInput } from './mcp-session-recovery'
 
 const mocks = vi.hoisted(() => ({
   live: null as SpawnedAcpProcess | null,
   spawn: vi.fn(), initialize: vi.fn(), restore: vi.fn(), sessionRequest: vi.fn(),
   active: 0, maximum: 0,
+  classifyError: vi.fn<RuntimeErrorClassifier>(),
 }))
 // userData 指向系统临时目录：曾用字面量 'D:/test-home'，在 Linux/macOS 上会在仓库内生成 `D:` 目录
 vi.mock('electron', async () => {
@@ -38,6 +39,15 @@ vi.mock('./process-manager', async (original) => ({
   isSpawnedAcpProcessAlive: () => true,
   spawnAcpProcess: (...args: unknown[]) => mocks.spawn(...args),
 }))
+vi.mock('@yitom/acp-client/plugin', async (original) => {
+  const sdk = await original<typeof import('@yitom/acp-client/plugin')>()
+  return {
+    ...sdk,
+    getRuntimePlugin: (...args: Parameters<typeof sdk.getRuntimePlugin>) => ({
+      ...sdk.getRuntimePlugin(...args), errors: { classifyError: mocks.classifyError },
+    }),
+  }
+})
 vi.mock('./session-open', async (original) => ({
   ...await original<typeof import('./session-open')>(),
   restoreOrCreateAcpSession: (...args: unknown[]) => mocks.restore(...args),
@@ -296,6 +306,55 @@ describe('ACP reconnect', () => {
     await runInAcpContext(scope,()=>createAcpSession(undefined,'toc'))
     expect(mocks.sessionRequest.mock.lastCall![1]).not.toHaveProperty('_meta')
     expect(getAcpState(scope).sessionId).toBe('main')
+  })
+
+  it('uses the runtime classifier on open, load and create session paths', async () => {
+    const vendorError = new Error('vendor rejected extension')
+    mocks.initialize.mockResolvedValue(initialized)
+    mocks.restore.mockResolvedValue({ sessionId: 'main', restoreMethod: 'new', restoreAttempts: [] })
+    expect((await runInAcpContext(scope, () => connectAcp({ runtimeId: 'claude' }))).ok).toBe(true)
+    expect(mocks.restore.mock.calls[0]?.[0].classifyError).toBe(mocks.classifyError)
+
+    const state = getAcpState(scope)
+    state.connectionBinding!.sessionMeta = { fixture: true }
+    mocks.classifyError.mockReturnValueOnce({ kind: 'unsupported_meta' }).mockReturnValueOnce({ kind: 'unsupported_meta' })
+    mocks.sessionRequest.mockImplementation(async (_method, params) => {
+      if (params._meta) throw vendorError
+      return { sessionId: 'secondary' }
+    })
+    expect((await runInAcpContext(scope, () => loadAcpSession({ sessionId: 'secondary', secondary: true }))).ok).toBe(true)
+    expect((await runInAcpContext(scope, () => createAcpSession())).ok).toBe(true)
+    expect(mocks.classifyError.mock.calls).toEqual([
+      [vendorError, { stage: 'open_session', method: 'session/load' }],
+      [vendorError, { stage: 'open_session', method: 'session/new' }],
+    ])
+  })
+
+  it.each([
+    ['vendor login token expired', 'auth_required', true],
+    ['authentication required in upstream diagnostic', 'protocol', false],
+  ] as const)('uses classified %s to decide interactive authentication', async (message, kind, needsAuth) => {
+    mocks.initialize.mockResolvedValue({ ...initialized, authMethods: [{ id: 'login', name: 'Login' }] })
+    mocks.restore.mockRejectedValueOnce(new Error(message))
+    mocks.classifyError.mockReturnValueOnce({ kind })
+    const result = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'claude' }))
+    if (needsAuth) {
+      expect(result).toMatchObject({ ok: true, value: { phase: 'needs_auth' } })
+    } else {
+      expect(result).toMatchObject({ ok: false, error: { message } })
+    }
+  })
+
+  it('releases only the previous primary session terminals on a successful switch', async () => {
+    mocks.initialize.mockResolvedValue(initialized)
+    await runInAcpContext(scope, () => connectAcp(payload))
+    const manager = getAcpState(scope).terminalManager
+    const release = vi.spyOn(manager, 'releaseSession')
+    await runInAcpContext(scope, () => loadAcpSession({ sessionId: 'secondary', secondary: true }))
+    expect(release).not.toHaveBeenCalled()
+    await runInAcpContext(scope, () => loadAcpSession({ sessionId: 'secondary' }))
+    expect(release.mock.calls).toEqual([['old-session']])
+    expect(getAcpState(scope).sessionId).toBe('secondary')
   })
 
   it('声明 ptc 时把 _meta.toolsMode 合并进 new/resume 并回带能力', async () => {

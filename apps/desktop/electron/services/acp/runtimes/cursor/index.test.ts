@@ -2,10 +2,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { getRuntimePlugin } from '@yitom/acp-client/plugin'
 import {
   buildCursorMissingCliMessage,
   clearCursorCatalogCache,
-  cursorRuntimePlugin,
   getCursorCatalogIds,
   isHintCursorStorageFile,
   isValidCursorAuthFile,
@@ -24,7 +24,7 @@ describe('cursor resolveSpawnCommand（未安装预检）', () => {
         env: { LOCALAPPDATA: emptyDir, USERPROFILE: emptyDir, PATH: emptyDir },
       })
       expect(resolved).toBeNull()
-      expect(cursorRuntimePlugin.spawn?.resolveCommand).toBeTypeOf('function')
+      expect(getRuntimePlugin('cursor-cli').spawn?.resolveCommand).toBeTypeOf('function')
     } finally {
       rmSync(emptyDir, { recursive: true, force: true })
     }
@@ -236,7 +236,7 @@ describe('probeCursorAuth（文件+环境双查）', () => {
   })
 
   it('cursorRuntimePlugin 置 tryDirectSessionFirst（keychain 兜底）', () => {
-    expect(cursorRuntimePlugin.auth?.tryDirectSessionFirst).toBe(true)
+    expect(getRuntimePlugin('cursor-cli').auth?.tryDirectSessionFirst).toBe(true)
   })
 })
 

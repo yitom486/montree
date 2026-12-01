@@ -50,6 +50,7 @@ export interface AcpState {
   sdkConn: ClientConnection | null
   sdkStream: SdkStreamHandle | null
   terminalManager: AcpTerminalManager
+  terminalSessionControllers: Map<string, AbortController>
   processHandle: SpawnedAcpProcess | null
   sessionId: string | null
   runtimeId: string | null
@@ -134,7 +135,16 @@ function createAcpState(): AcpState {
     sdkApp: null,
     sdkConn: null,
     sdkStream: null,
-    terminalManager: new AcpTerminalManager(),
+    terminalManager: new AcpTerminalManager({
+      env: {
+        policy: 'minimal',
+        allowedEnvKeys: [
+          'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
+          'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
+        ],
+      },
+    }),
+    terminalSessionControllers: new Map(),
     processHandle: null,
     sessionId: null,
     runtimeId: null,
@@ -200,6 +210,36 @@ export function claimAcpSession(sessionId: string, runtimeId = acpState.runtimeI
   let ids = acpState.ownedSessionIds.get(key)
   if (!ids) { ids = new Set(); acpState.ownedSessionIds.set(key, ids) }
   ids.add(sessionId.trim())
+}
+
+export function getTerminalSessionSignal(sessionId: string): AbortSignal {
+  const sessions = acpState.terminalSessionControllers
+  let controller = sessions.get(sessionId)
+  if (!controller) {
+    controller = new AbortController()
+    sessions.set(sessionId, controller)
+  }
+  return controller.signal
+}
+
+export function releaseAcpSessionTerminals(sessionId: string): void {
+  const sessions = acpState.terminalSessionControllers
+  sessions.get(sessionId)?.abort()
+  sessions.delete(sessionId)
+  acpState.terminalManager.releaseSession(sessionId)
+}
+
+export function releaseAllAcpTerminals(): void {
+  const sessions = acpState.terminalSessionControllers
+  for (const controller of sessions.values()) controller.abort()
+  sessions.clear()
+  acpState.terminalManager.releaseAll()
+}
+
+export function setActiveAcpSession(sessionId: string): void {
+  const previous = acpState.sessionId
+  if (previous && previous !== sessionId) releaseAcpSessionTerminals(previous)
+  acpState.sessionId = sessionId
 }
 
 export function releaseAcpSession(sessionId: string, runtimeId = acpState.runtimeId): void {
