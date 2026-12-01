@@ -1,6 +1,11 @@
 import type { StateCreator } from 'zustand'
 import { normalizeAcpRuntimeId } from '@/lib/agent/acp-runtimes'
 import { DEFAULT_ACP_RUNTIME_ID, isSameWorkspace } from '@yitom/contracts'
+import {
+  DEFAULT_MONTREE_MCP_CODE_MODE,
+  normalizeMontreeMcpCodeMode,
+  type MontreeMcpCodeMode,
+} from '../../../contracts/acp'
 import type {
   AcpConfigOption,
   AcpConnectionStatus,
@@ -28,6 +33,8 @@ export interface SessionSlice {
   promptCapabilities: AcpPromptCapabilities
   /** 当前连接 Agent 是否声明会话级 code mode（PTC）；disconnect/切换清空。 */
   codeModeSupported: boolean
+  /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
+  mcpCodeMode: MontreeMcpCodeMode
   preferredConfigByRuntime: AcpPreferredConfigMap
   /**
    * 当前连接确认的 prompt 模式（内存态，不持久化）：
@@ -51,6 +58,7 @@ export interface SessionSlice {
   setConfigOptions: (options: AcpConfigOption[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
+  setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (
@@ -84,6 +92,7 @@ export const createSessionSlice: StateCreator<
   prompting: false,
   promptCapabilities: {},
   codeModeSupported: false,
+  mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
   preferredConfigByRuntime: {},
   modelCatalogByRuntime: {},
   sessionPromptMode: 'compatibility',
@@ -184,6 +193,7 @@ export const createSessionSlice: StateCreator<
     }),
   setPromptCapabilities: (caps) => set({ promptCapabilities: caps }),
   setCodeModeSupported: (supported) => set({ codeModeSupported: supported === true }),
+  setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),
   setPrompting: (prompting) => set({ prompting }),
   setModelCatalog: (runtimeId, catalog) =>
     set((s) => {

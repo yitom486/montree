@@ -9,7 +9,7 @@ import type {
 } from '@agentclientprotocol/sdk'
 import { registerAcpClientHandlers, pickAllowOptionId } from './client-handlers'
 import { configureAcpDiagnostics } from './mcp/diagnostics'
-import { AcpTerminalManager } from '@yitom/acp-client'
+import { AcpTerminalManager } from '@yitom/acp-client/internal'
 import { resolveAcpPromptCapabilities } from './acp-connection'
 import type { AcpPermissionOutcome } from '@yitom/contracts'
 import type { MontreeVirtualResource } from '@yitom/contracts'

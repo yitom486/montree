@@ -1,0 +1,214 @@
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { describe, expect, it, vi } from 'vitest'
+import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
+import {
+  createMontreeCodemodeDefinition,
+  MONTREE_CODEMODE_TOOL_NAME,
+  selectCodemodeTools,
+} from './codemode-tool'
+import { createScopedToolServer } from './montree-mcp-server'
+import { DOCUMENT_TOOLS } from './document-tools'
+import { adaptMontreeTools } from './montree-mcp-server'
+import { INKDOWN_MCP_TOOLS } from './inkdown-mcp-tools'
+import { READER_VISUAL_TOOLS } from './reader-visual-tools'
+
+const ALL_FULL_TOOLS = [
+  ...adaptMontreeTools(INKDOWN_MCP_TOOLS),
+  ...READER_VISUAL_TOOLS,
+  ...DOCUMENT_TOOLS,
+]
+
+async function withCodemodeServer(
+  mode: MontreeMcpCodeMode,
+  readSnapshot: (resource: string, args?: Record<string, unknown>) => Promise<string>,
+  run: (client: Client) => Promise<void>,
+) {
+  const { factory } = createScopedToolServer(
+    'test',
+    { readSnapshot },
+    'full',
+    { getCodeMode: () => mode },
+  )
+  const server = factory()
+  const client = new Client({ name: 'montree-codemode-test', version: '1' })
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  await server.connect(serverTransport)
+  try {
+    await client.connect(clientTransport)
+    await run(client)
+  } finally {
+    await client.close()
+    await server.close()
+  }
+}
+
+describe('montree_codemode tool filtering and annotations', () => {
+  it('returns null when mode is off', () => {
+    expect(selectCodemodeTools(ALL_FULL_TOOLS, 'off')).toEqual([])
+    expect(createMontreeCodemodeDefinition(ALL_FULL_TOOLS, 'off')).toBeNull()
+  })
+
+  it('read-only mode includes only readOnlyHint tools and excludes UI card and write tools', () => {
+    const selected = selectCodemodeTools(ALL_FULL_TOOLS, 'read-only').map((t) => t.name)
+    expect(selected).toContain('montree_read')
+    expect(selected).toContain('montree_text_read')
+    expect(selected).toContain('montree_table_read')
+    expect(selected).toContain('montree_ppt_read')
+    expect(selected).toContain('montree_list_images')
+    // Write tools excluded
+    expect(selected).not.toContain('montree_text_edit')
+    expect(selected).not.toContain('montree_document_save')
+    expect(selected).not.toContain('montree_create_bookmark')
+    // Direct UI card / proposal tools excluded
+    expect(selected).not.toContain('montree_present')
+    expect(selected).not.toContain('montree_generate_diagram')
+    expect(selected).not.toContain('montree_propose_mark')
+    expect(selected).not.toContain('montree_suggest_chapters')
+    expect(selected).not.toContain('montree_text_propose')
+
+    const def = createMontreeCodemodeDefinition(ALL_FULL_TOOLS, 'read-only')
+    expect(def?.name).toBe(MONTREE_CODEMODE_TOOL_NAME)
+    expect(def?.annotations).toEqual({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+  })
+
+  it('full mode includes write tools, keeps UI card tools direct-only, and sets destructive annotations', () => {
+    const selected = selectCodemodeTools(ALL_FULL_TOOLS, 'full').map((t) => t.name)
+    expect(selected).toContain('montree_read')
+    expect(selected).toContain('montree_text_edit')
+    expect(selected).toContain('montree_document_save')
+    expect(selected).not.toContain('montree_present')
+    expect(selected).not.toContain('montree_propose_mark')
+    expect(selected).not.toContain('montree_text_propose')
+
+    const def = createMontreeCodemodeDefinition(ALL_FULL_TOOLS, 'full')
+    expect(def?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: false,
+    })
+  })
+})
+
+describe('montree_codemode QuickJS sandbox integration', () => {
+  it('does not expose montree_codemode when mode is off', async () => {
+    const readSnapshot = vi.fn(async () => 'ok')
+    await withCodemodeServer('off', readSnapshot, async (client) => {
+      const { tools } = await client.listTools()
+      expect(tools.map((t) => t.name)).not.toContain(MONTREE_CODEMODE_TOOL_NAME)
+    })
+  })
+
+  it('executes parallel read-only calls, describeTool, and persistent store in read-only mode', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => `snap:${resource}`)
+    await withCodemodeServer('read-only', readSnapshot, async (client) => {
+      const { tools } = await client.listTools()
+      expect(tools.map((t) => t.name)).toContain(MONTREE_CODEMODE_TOOL_NAME)
+
+      const res1 = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `
+            const [toc, vp] = await Promise.all([
+              tools.montree_read({ scope: 'toc' }),
+              tools.montree_read({ scope: 'viewport' }),
+            ]);
+            const sig = await describeTool('montree_read');
+            store('lastToc', toc);
+            text(toc + '|' + vp);
+            return { hasSig: sig.includes('montree_read'), hasWriteTool: 'montree_text_edit' in tools };
+          `,
+        },
+      })
+      expect(res1.isError).toBeUndefined()
+      const texts1 = res1.content.filter((b) => b.type === 'text').map((b) => b.text)
+      expect(texts1[0]).toBe('snap:toc.json|snap:viewport.txt')
+      expect(JSON.parse(texts1[1]!)).toEqual({ hasSig: true, hasWriteTool: false })
+
+      const res2 = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: { code: `return load('lastToc');` },
+      })
+      expect(res2.isError).toBeUndefined()
+      expect(res2.content).toEqual([{ type: 'text', text: 'snap:toc.json' }])
+    })
+  }, 20_000)
+
+  it('validates nested tool arguments before invoking readSnapshot', async () => {
+    const readSnapshot = vi.fn(async () => 'ok')
+    await withCodemodeServer('read-only', readSnapshot, async (client) => {
+      const res = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `
+            try {
+              await tools.montree_read({ scope: 'invalid-scope' });
+              return 'unexpected';
+            } catch (err) {
+              return err.message;
+            }
+          `,
+        },
+      })
+      expect(res.isError).toBeUndefined()
+      expect(readSnapshot).not.toHaveBeenCalled()
+      expect((res.content[0] as { text: string }).text).toContain('工具参数无效')
+    })
+  }, 20_000)
+
+  it('enforces @options validation and output token truncation', async () => {
+    const readSnapshot = vi.fn(async () => 'x'.repeat(2500))
+    await withCodemodeServer('read-only', readSnapshot, async (client) => {
+      const badOptions = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `// @options: {"unknown": true}\nreturn 1;`,
+        },
+      })
+      expect(badOptions.isError).toBe(true)
+
+      const truncated = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `// @options: {"max_output_tokens": 250}\nconst data = await tools.montree_read({ scope: 'viewport' });\ntext(data);`,
+        },
+      })
+      expect(truncated.isError).toBeUndefined()
+      const joined = truncated.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
+      expect(joined).toContain('截断')
+      expect((truncated.content[0] as { text: string }).text.length).toBe(1000)
+    })
+  }, 20_000)
+
+  it('allows chaining read and edit tools in full mode', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => {
+      if (resource === 'text-read') return JSON.stringify({ revision: 2 })
+      return JSON.stringify({ applied: true, resource })
+    })
+    await withCodemodeServer('full', readSnapshot, async (client) => {
+      const res = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `
+            const meta = JSON.parse(await tools.montree_text_read({ documentPath: '/a.md' }));
+            const edit = await tools.montree_text_edit({
+              documentPath: '/a.md',
+              revision: meta.revision,
+              expectedCount: 1,
+              edits: [{ from: 0, to: 1, expectedText: 'a', text: 'b' }],
+            });
+            return edit;
+          `,
+        },
+      })
+      expect(res.isError).toBeUndefined()
+      expect((res.content[0] as { text: string }).text).toContain('"applied":true')
+      expect(readSnapshot).toHaveBeenCalledWith('text-read', expect.objectContaining({ documentPath: '/a.md' }))
+      expect(readSnapshot).toHaveBeenCalledWith('text-edit', expect.objectContaining({ documentPath: '/a.md', revision: 2 }))
+    })
+  }, 20_000)
+})

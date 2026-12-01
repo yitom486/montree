@@ -5,8 +5,18 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+  DEFAULT_MONTREE_MCP_CODE_MODE,
+  normalizeMontreeMcpCodeMode,
+  type MontreeMcpCodeMode,
+} from '../../../contracts/acp'
 
 /**
  * Agent 聊天头部 ⋯ 溢出菜单：新对话 / 清空 / 模式切换。
@@ -23,6 +33,9 @@ export interface AgentHeaderOverflowMenuProps {
   /** 当前线程的 code mode 请求；只影响下一次 new/resume */
   codeMode?: boolean
   onToggleCodeMode?: (enabled: boolean) => void
+  /** Montree MCP 工具编排模式（off / read-only / full） */
+  mcpCodeMode?: MontreeMcpCodeMode
+  onChangeMcpCodeMode?: (mode: MontreeMcpCodeMode) => void
   onNewThread: () => void
   onClearMessages: () => void
   onMinimizeToCapsule?: () => void
@@ -38,6 +51,8 @@ export function AgentHeaderOverflowMenu({
   codeModeSupported = false,
   codeMode = false,
   onToggleCodeMode,
+  mcpCodeMode = DEFAULT_MONTREE_MCP_CODE_MODE,
+  onChangeMcpCodeMode,
   onNewThread,
   onClearMessages,
   onMinimizeToCapsule,
@@ -80,6 +95,27 @@ export function AgentHeaderOverflowMenu({
             <Code2 className="size-4" />
             Code mode（PTC）
           </DropdownMenuCheckboxItem>
+        ) : null}
+        {onChangeMcpCodeMode ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Code2 className="size-4" />
+              <span className="flex-1 truncate">MCP 工具编排</span>
+              <span className="text-[10px] text-muted-foreground">
+                {mcpCodeMode === 'read-only' ? '只读' : mcpCodeMode === 'full' ? '读写' : '关闭'}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-52">
+              <DropdownMenuRadioGroup
+                value={mcpCodeMode}
+                onValueChange={(value) => onChangeMcpCodeMode(normalizeMontreeMcpCodeMode(value))}
+              >
+                <DropdownMenuRadioItem value="off">关闭</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="read-only">只读编排（默认・推荐阅读）</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="full">读写编排（含文档编辑）</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         ) : null}
         {floating ? (
           <>

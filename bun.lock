@@ -19,6 +19,7 @@
         "@codemirror/state": "^6.7.1",
         "@codemirror/theme-one-dark": "^6.1.3",
         "@codemirror/view": "^6.43.9",
+        "@earendil-works/pi-codemode": "^1.7.0",
         "@firecrawl/pdf-inspector": "^1.18.0",
         "@firecrawl/pdf-inspector-wasm": "^1.18.0",
         "@google/genai": "2.27.0",
@@ -39,7 +40,7 @@
         "@vscode/markdown-it-katex": "^1.1.2",
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
-        "@yitom/acp-client": "latest",
+        "@yitom/acp-client": "0.3.0",
         "@yitom/chat": "0.1.26",
         "ai": "^7.0.137",
         "codemirror": "^6.0.2",
@@ -164,7 +165,7 @@
     "@firecrawl/pdf-inspector-darwin-arm64": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-darwin-arm64-1.18.0.tgz",
     "@firecrawl/pdf-inspector-linux-x64-gnu": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-linux-x64-gnu-1.18.0.tgz",
     "@firecrawl/pdf-inspector-win32-x64-msvc": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-win32-x64-msvc-1.18.0.tgz",
-    "@yitom/acp-client": "latest",
+    "@yitom/acp-client": "0.3.0",
     "@yitom/annotations": "0.1.26",
     "@yitom/chat": "0.1.26",
     "@yitom/chat-core": "0.1.26",
@@ -307,6 +308,8 @@
     "@codemirror/theme-one-dark": ["@codemirror/theme-one-dark@6.1.3", "", { "dependencies": { "@codemirror/language": "^6.0.0", "@codemirror/state": "^6.0.0", "@codemirror/view": "^6.0.0", "@lezer/highlight": "^1.0.0" } }, "sha512-NzBdIvEJmx6fjeremiGp3t/okrLPYT0d9orIc7AFun8oZcRk58aejkqhv6spnz4MLAevrKNPMQYXEWMg4s+sKA=="],
 
     "@codemirror/view": ["@codemirror/view@6.43.9", "", { "dependencies": { "@codemirror/state": "^6.7.0", "crelt": "^1.0.6", "style-mod": "^4.1.0", "w3c-keyname": "^2.2.4" } }, "sha512-sTuUzTpPMFebRhg6dawChoKKgndIwfjmJgKVxBefPElcU2NwQ6AFroupk0SFqEerQyZOGRfDNnSN8Dw/lMAsXw=="],
+
+    "@earendil-works/pi-codemode": ["@earendil-works/pi-codemode@1.7.0", "", { "dependencies": { "quickjs-wasi": "3.6.2" } }, "sha512-fhCoh8TLxhdRTOWSEplwp39Uv+JTsu9pCqtgu9gorO8zcaw92vsbVI/G89yFs92csTo2+yB7EsJq/+725Vj+eA=="],
 
     "@electron-internal/extract-zip": ["@electron-internal/extract-zip@1.0.5", "", {}, "sha512-+bqFCP98pLI0Tt0XQo1TmlXtwjWchISndDOxCkEcIuUgXWpBnLyRI+2DU+mesvnMMX6L1XDqYNA0lXNDHd/yiA=="],
 
@@ -1032,7 +1035,7 @@
 
     "@xterm/xterm": ["@xterm/xterm@6.0.0", "", {}, "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="],
 
-    "@yitom/acp-client": ["@yitom/acp-client@0.2.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.9.1" }, "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-j4RByHuuGlRei976HEJehITdHlSbN7MD3FM8XM1tPMGvf7MlQdmsXb2aIV04SuHD70T6FXdx59t++wMrrub9vQ=="],
+    "@yitom/acp-client": ["@yitom/acp-client@0.3.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.9.1" }, "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-T08AO1g4gXgEBygkJletgap5CH+HxdrEz1FEAxbOzW72DB28o1f36VAfIVe8lAP6obyga5ZBYYtpFz4oofFYwQ=="],
 
     "@yitom/annotations": ["@yitom/annotations@0.1.26", "", { "dependencies": { "@yitom/contracts": "^0.1.0", "@yitom/reader-core": "^0.1.0" } }, "sha512-0MHHrcrhZ8N0MOlbHDoeZlJWpYS/1eP6KuPdj9yVjdJl1m5rzP8cnf3xmTgyVmAdHAlEMw/9qtQMNXYFd0uBkQ=="],
 
@@ -2021,6 +2024,8 @@
     "queue": ["queue@6.0.2", "", { "dependencies": { "inherits": "~2.0.3" } }, "sha512-iHZWu+q3IdFZFX36ro/lKBkSvfkztY5Y7HMiPlOUjhupPcG2JMfst2KKEpu5XndviX/3UhFbRngUPNKtgvtZiA=="],
 
     "quick-lru": ["quick-lru@5.1.1", "", {}, "sha512-WuyALRjWPDGtt/wzJiadO5AXY+8hZ80hVpe6MyivgraREW751X3SbhRvG3eLKOYN+8VEvqLcf3wdnt44Z4S4SA=="],
+
+    "quickjs-wasi": ["quickjs-wasi@3.6.2", "", {}, "sha512-FCqGtGOrMgzUiIrMNMA2YnsOxCNwo31dzqXvclXUC6xeT35NJLKXQJsvbeCTjvoFAwZgEAPg8U6+KAPDGXn8Mg=="],
 
     "quickselect": ["quickselect@3.0.0", "", {}, "sha512-XdjUArbK4Bm5fLLvlm5KpTFOiOThgfWWI4axAZDWg4E/0mKdZyI9tNEfds27qCi1ze/vwTR16kvmmGhRra3c2g=="],
 

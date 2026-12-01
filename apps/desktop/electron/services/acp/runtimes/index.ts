@@ -7,21 +7,23 @@
  */
 import type { AcpAuthMethod, AcpProxySettings, CodexAuthPreflight } from '@yitom/contracts'
 import {
+  emptyAcpAuthPreflight,
+  type AcpAgentQuota,
+  type AcpAuthPreflight,
+  type AcpRuntimePlugin,
+  type AppResourcePrep,
+} from '@yitom/acp-client'
+import { getRuntimePlugin } from '@yitom/acp-client/plugin'
+import {
   antigravityCliRuntimePlugin,
   claudeRuntimePlugin,
   codexRuntimePlugin,
   copilotRuntimePlugin,
   cursorRuntimePlugin,
   deepseekRuntimePlugin,
-  emptyAcpAuthPreflight,
   geminiRuntimePlugin,
-  getRuntimePlugin,
   opencodeRuntimePlugin,
-  type AcpAgentQuota,
-  type AcpAuthPreflight,
-  type AcpRuntimePlugin,
-  type AppResourcePrep,
-} from '@yitom/acp-client'
+} from '@yitom/acp-client/internal'
 import { resolveAgySpawnCommand } from './agy'
 import { deepseekAdapter as localDeepseekAdapter } from './deepseek'
 

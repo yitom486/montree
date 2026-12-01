@@ -59,6 +59,10 @@ function activeThreadCodeMode(): boolean {
   return state.threads.find((thread) => thread.id === state.activeThreadId)?.codeMode === true
 }
 
+function activeMcpCodeMode() {
+  return useAcpUiStore.getState().mcpCodeMode
+}
+
 /** 连接就绪后：把 Zustand 里记住的 Mode/Model 等写回当前 ACP session */
 async function applyStoredConfigPreferences(
   sessionId: string,
@@ -302,6 +306,7 @@ export function useAcpSession(workspaceRoot?: string) {
       resumeSessionId,
       hasLocalHistory: activeThreadHasLocalHistory(),
       ...(activeThreadCodeMode() ? { codeMode: true } : {}),
+      mcpCodeMode: activeMcpCodeMode(),
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
     })
     // 滞后响应：连接期间用户已切走（新流程 bump 了 epoch），一律丢弃
@@ -440,6 +445,7 @@ export function useAcpSession(workspaceRoot?: string) {
           resumeSessionId,
           hasLocalHistory: activeThreadHasLocalHistory(),
       ...(activeThreadCodeMode() ? { codeMode: true } : {}),
+      mcpCodeMode: activeMcpCodeMode(),
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
         })
         if (epoch !== connectionEpochRef.current) return
@@ -560,6 +566,7 @@ export function useAcpSession(workspaceRoot?: string) {
       resumeSessionId,
       hasLocalHistory: activeThreadHasLocalHistory(),
       ...(activeThreadCodeMode() ? { codeMode: true } : {}),
+      mcpCodeMode: activeMcpCodeMode(),
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
     })
     if (epoch !== connectionEpochRef.current || !isAcpTurnRouteCurrent(route)) return false

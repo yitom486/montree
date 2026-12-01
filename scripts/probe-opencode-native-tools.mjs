@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connectSdkClient, sdkRequest } from '@yitom/acp-client'
+import { connectSdkClient, sdkRequest } from '@yitom/acp-client/internal'
 
 const executable = process.argv[2]
 if (!executable) throw new Error('Usage: node scripts/probe-opencode-native-tools.mjs <opencode executable>')

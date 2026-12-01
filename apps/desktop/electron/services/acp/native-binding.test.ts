@@ -87,6 +87,23 @@ describe('native-binding 原生规则绑定', () => {
     expect(merged).toContain('name = "fresh"')
     expect(merged).not.toContain('name = "stale"')
     expect(merged).not.toContain('model = "user-model"')
+
+    const migrated = mergeCodexConfigToml(
+      existing,
+      'model_provider = "acp-custom"\nmodel = "prov-model"\n\n[model_providers.acp-custom]\nname = "modern"\n',
+    )
+    expect(migrated).toContain('[model_providers.acp-custom]')
+    expect(migrated).not.toContain('[model_providers.inkdown-custom]')
+    expect(migrated).toContain('name = "modern"')
+    expect(migrated).not.toContain('name = "stale"')
+
+    const replacedModern = mergeCodexConfigToml(
+      migrated,
+      'model_provider = "acp-custom"\nmodel = "prov-model-2"\n\n[model_providers.acp-custom]\nname = "modern-2"\n',
+    )
+    expect(replacedModern.match(/\[model_providers\.acp-custom\]/g)).toHaveLength(1)
+    expect(replacedModern).toContain('name = "modern-2"')
+    expect(replacedModern).not.toContain('name = "modern"')
   })
 
   it('config.toml 合并：空文件直接落管理块', () => {

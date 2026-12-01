@@ -15,8 +15,9 @@ import {
 import type { SdkStreamHandle } from './sdk-client'
 import type { SpawnedAcpProcess } from './process-manager'
 import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
-import { AcpTerminalManager } from '@yitom/acp-client'
+import { AcpTerminalManager } from '@yitom/acp-client/internal'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
+import { DEFAULT_MONTREE_MCP_CODE_MODE, type MontreeMcpCodeMode } from '../../../contracts/acp'
 
 /** 协议版本（与 Agent initialize 握手协商一致，单点定义供 connection 读写） */
 export const PROTOCOL_VERSION = 1
@@ -61,6 +62,10 @@ export interface AcpState {
   codeModeSupported: boolean
   /** 本次连接请求的 code mode；只影响 new/load/resume 建会话。 */
   pendingCodeMode: boolean
+  /** 本次连接 initialize 返回的原始 agentCapabilities（供 mergeSessionMeta 校验）。 */
+  cachedAgentCapabilities: Record<string, unknown> | null
+  /** Montree MCP 暴露给 Agent 的工具编排模式（off / read-only / full）。 */
+  mcpCodeMode: MontreeMcpCodeMode
   /** 本次连接周期内希望恢复的旧 session（来自 UI thread.agentSessionId） */
   pendingResumeSessionId: string | null
   pendingRecoverToolCallIds: string[]
@@ -140,6 +145,8 @@ function createAcpState(): AcpState {
     cachedPromptCapabilities: {},
     codeModeSupported: false,
     pendingCodeMode: false,
+    cachedAgentCapabilities: null,
+    mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
     pendingResumeSessionId: null,
     pendingRecoverToolCallIds: [],
     pendingHasLocalHistory: null,

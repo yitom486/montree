@@ -6,3 +6,12 @@
  * 关闭「工作中」与停止按钮。
  */
 export const MONTREE_PROMPT_COMPLETE_KIND = 'montree_prompt_complete'
+
+export type MontreeMcpCodeMode = 'off' | 'read-only' | 'full'
+
+export const DEFAULT_MONTREE_MCP_CODE_MODE: MontreeMcpCodeMode = 'read-only'
+
+export function normalizeMontreeMcpCodeMode(raw: unknown): MontreeMcpCodeMode {
+  if (raw === 'off' || raw === 'read-only' || raw === 'full') return raw
+  return DEFAULT_MONTREE_MCP_CODE_MODE
+}

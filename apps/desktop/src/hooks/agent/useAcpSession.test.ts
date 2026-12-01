@@ -232,4 +232,20 @@ describe('useAcpSession shared turn controller', () => {
     expect(acpApi.connect).toHaveBeenCalledWith(expect.objectContaining({ codeMode: true }))
     expect(useAcpUiStore.getState().codeModeSupported).toBe(true)
   })
+
+  it('defaults mcpCodeMode to read-only and explicitly forwards off when selected', async () => {
+    useAcpUiStore.setState({ status: 'disconnected', sessionId: null })
+    vi.mocked(acpApi.connect).mockResolvedValue(ok({
+      phase: 'ready',
+      runtimeId: 'antigravity-cli',
+      protocolVersion: 1,
+      sessionId: 'mcp-cm-default',
+    }))
+    await act(async () => { await session.connect('antigravity-cli') })
+    expect(acpApi.connect).toHaveBeenCalledWith(expect.objectContaining({ mcpCodeMode: 'read-only' }))
+
+    useAcpUiStore.setState({ status: 'disconnected', sessionId: null, mcpCodeMode: 'off' })
+    await act(async () => { await session.connect('antigravity-cli') })
+    expect(acpApi.connect).toHaveBeenLastCalledWith(expect.objectContaining({ mcpCodeMode: 'off' }))
+  })
 })

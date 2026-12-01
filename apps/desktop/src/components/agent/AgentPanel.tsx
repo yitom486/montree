@@ -101,6 +101,8 @@ export const AgentPanel = memo(function AgentPanel({
   const createThread = useAcpUiStore((s) => s.createThread)
   const setThreadCodeMode = useAcpUiStore((s) => s.setThreadCodeMode)
   const codeModeSupported = useAcpUiStore((s) => s.codeModeSupported)
+  const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
+  const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
   const codeMode = useAcpUiStore(
     (s) => s.threads.find((thread) => thread.id === s.activeThreadId)?.codeMode === true,
   )
@@ -549,6 +551,27 @@ export const AgentPanel = memo(function AgentPanel({
             actionDisabled={view.prompting}
             codeModeSupported={codeModeSupported}
             codeMode={codeMode}
+            mcpCodeMode={mcpCodeMode}
+            onChangeMcpCodeMode={(mode) => {
+              setMcpCodeMode(mode)
+              const label =
+                mode === 'read-only'
+                  ? '已设为只读编排（推荐阅读）'
+                  : mode === 'full'
+                    ? '已设为读写编排（含文档编辑）'
+                    : '已关闭 MCP 工具编排'
+              toast.message(
+                `${label}，下次连接或重连后生效`,
+                view.status === 'connected' && !view.prompting
+                  ? {
+                      action: {
+                        label: '立即重连',
+                        onClick: () => void syncAgentSessionToActiveThread(true),
+                      },
+                    }
+                  : undefined,
+              )
+            }}
             onToggleCodeMode={(enabled) => {
               setThreadCodeMode(useAcpUiStore.getState().activeThreadId, enabled)
               toast.message(

@@ -14,7 +14,7 @@ import { registerAcpClientHandlers } from './client-handlers'
 import { restoreOrCreateAcpSession } from './session-open'
 import { disconnectAcp } from './acp-connection'
 import { promptAcp } from './acp-session-ops'
-import { AcpTerminalManager } from '@yitom/acp-client'
+import { AcpTerminalManager } from '@yitom/acp-client/internal'
 
 const liveConnections: Array<{ close: () => void }> = []
 

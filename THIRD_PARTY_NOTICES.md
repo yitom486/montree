@@ -61,6 +61,8 @@ original copyright notice.
 | `node-pty` | Microsoft Corporation |
 | `@montree/*` workspace packages | Montree contributors |
 | `@yitom/*` packages | Yitom contributors |
+| `@earendil-works/pi-codemode` | Earendil Works |
+| `quickjs-wasi` | quickjs-wasi contributors |
 
 Other MIT-licensed transitive dependencies are listed in `bun.lock` and keep
 their license metadata in their published packages.

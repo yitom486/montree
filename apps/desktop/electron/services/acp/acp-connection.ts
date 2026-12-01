@@ -1,5 +1,4 @@
 import { initializeAgentResources, montreeAgentResourceDir } from './agent-resources'
-import { closeAcpSessions } from '@yitom/acp-client'
 import { app } from 'electron'
 import { join as joinPath } from 'node:path'
 import { TerminalApprovalPolicy } from './terminal-approval'
@@ -21,23 +20,30 @@ import {
   methods,
   type InitializeResponse,
 } from '@agentclientprotocol/sdk'
-import { getAcpRuntime } from "@yitom/acp-client"
-import { resolveAgentCwd } from './agent-sandbox-cwd'
-import { parseAcpConfigOptions } from "@yitom/acp-client"
-import { registerAcpClientHandlers } from './client-handlers'
-import { buildAcpProxySpawnEnv, readAcpProxySettings } from './acp-proxy-service'
-import { runConnectAuthGate } from "@yitom/acp-client"
 import {
+  getAcpRuntime,
+  mergeSessionMeta,
+  parseAcpConfigOptions,
   parseLoadSessionSupported,
   parsePromptCapabilities,
   parseResumeSessionSupported,
-} from "@yitom/acp-client"
+  supportsCodeMode,
+} from '@yitom/acp-client'
+import { runConnectAuthGate } from '@yitom/acp-client/plugin'
+import {
+  buildCursorMissingCliMessage,
+  closeAcpSessions,
+  getCursorCatalogIds,
+} from '@yitom/acp-client/internal'
+import { resolveAgentCwd } from './agent-sandbox-cwd'
+import { registerAcpClientHandlers } from './client-handlers'
+import { buildAcpProxySpawnEnv, readAcpProxySettings } from './acp-proxy-service'
 import { startWindowMcpServer } from './mcp/stdio-server'
 import { windowMcpEntry } from './mcp/session-config'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 import { restoreOrCreateAcpSession, isAuthenticationRequired } from './session-open'
-import { supportsCodeModeCaps } from './code-mode-support'
 import { flattenGroupedConfigOptions } from './config-options'
+import { normalizeMontreeMcpCodeMode, type MontreeMcpCodeMode } from '../../../contracts/acp'
 import { bindSessionMcp, cancelMcpRecovery, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
 import { connectSdkClient, sdkRequest } from './sdk-client'
 import { getLiveAcpProcess, getAcpEarlyExitStderrDetail, isSpawnedAcpProcessAlive, spawnAcpProcess, withAcpEarlyExitDetail, type SpawnedAcpProcess } from './process-manager'
@@ -51,7 +57,6 @@ import {
   resolvePromptMode,
   type PreparedNativeBinding,
 } from './native-binding'
-import { buildCursorMissingCliMessage, getCursorCatalogIds } from '@yitom/acp-client'
 import { buildAgyMissingCliMessage } from './runtimes/agy'
 import { acpState, claimAcpSession, PROTOCOL_VERSION, armSuppressSettle, disarmSuppressSettle, setStatus } from './acp-state'
 import { cancelElicitations } from './elicitation'
@@ -206,9 +211,8 @@ async function openSessionAfterAuth(
       ...acpState.connectionBinding?.sessionMeta,
       toolOutputRecovery: { toolCallIds: acpState.pendingRecoverToolCallIds },
     } : acpState.connectionBinding?.sessionMeta
-    const sessionMeta = acpState.pendingCodeMode && acpState.codeModeSupported
-      ? { ...(baseSessionMeta ?? {}), toolsMode: 'ptc' }
-      : baseSessionMeta
+    const requestedCodeMode = acpState.pendingCodeMode ? 'on' : 'off'
+    const sessionMeta = mergeSessionMeta(baseSessionMeta, requestedCodeMode, acpState.cachedAgentCapabilities)
     const opened = await restoreOrCreateAcpSession({
       request: async (method, params) => {
         checkRecovery()
@@ -245,9 +249,14 @@ async function openSessionAfterAuth(
     }
     if (currentAcpContext().closed) throw new Error('Agent 所属窗口已关闭')
     claimAcpSession(opened.sessionId)
-    if (!recovery) bindSessionMcp(opened.sessionId, acpState.montreeMcp, cwd, opened.nativeSessionAccepted
-      ? { ...acpState.connectionBinding?.sessionMeta, ...(acpState.pendingCodeMode && acpState.codeModeSupported ? { toolsMode: 'ptc' } : {}) }
-      : undefined)
+    if (!recovery) bindSessionMcp(
+      opened.sessionId,
+      acpState.montreeMcp,
+      cwd,
+      opened.nativeSessionAccepted
+        ? mergeSessionMeta(acpState.connectionBinding?.sessionMeta, requestedCodeMode, acpState.cachedAgentCapabilities)
+        : undefined,
+    )
     acpState.sessionId = opened.sessionId
     acpState.workspaceRoot = cwd
     acpState.pendingResumeSessionId = null
@@ -328,6 +337,8 @@ type ConnectPayload = {
   hasLocalHistory?: boolean
   /** 会话级 code mode（PTC）；只在 Agent 声明支持时生效。 */
   codeMode?: boolean
+  /** Montree MCP 沙箱工具编排模式（off / read-only / full）。 */
+  mcpCodeMode?: MontreeMcpCodeMode
 }
 
 type AcpConnectReadyResultWithCodeMode = Extract<AcpConnectResult, { phase: 'ready' }> & {
@@ -349,7 +360,7 @@ function enqueueConnection<T>(operation: () => Promise<T>): Promise<T> {
 
 export function connectAcp(payload: ConnectPayload): Promise<Result<AcpConnectResultWithCodeMode, AppError>> {
   const context = currentAcpContext()
-  const key = JSON.stringify([payload.runtimeId, payload.cwd, payload.resumeSessionId, payload.hasLocalHistory, payload.codeMode === true])
+  const key = JSON.stringify([payload.runtimeId, payload.cwd, payload.resumeSessionId, payload.hasLocalHistory, payload.codeMode === true, normalizeMontreeMcpCodeMode(payload.mcpCodeMode)])
   const pending = pendingConnections.get(context)
   if (pending?.key === key) return pending.promise
   const gen = ++acpState.connectGeneration
@@ -386,7 +397,8 @@ export function restartAcpForMcp(input: McpProcessRestartInput): Promise<void> {
     input.signal.addEventListener('abort', abort, { once: true })
     try {
       const connected = await connectAcpAttempt({ runtimeId: 'opencode', cwd: input.cwd,
-        resumeSessionId: input.sessionId, hasLocalHistory: true, codeMode: input.meta?.toolsMode === 'ptc' },
+        resumeSessionId: input.sessionId, hasLocalHistory: true, codeMode: input.meta?.toolsMode === 'ptc',
+        mcpCodeMode: acpState.mcpCodeMode },
       generation, false, input)
       valid(generation)
       if (!connected.ok) throw new Error(connected.error.message)
@@ -501,6 +513,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
 
   acpState.runtimeId = runtime.id
   acpState.pendingCodeMode = payload.codeMode === true
+  acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(payload.mcpCodeMode)
   acpState.pendingResumeSessionId = payload.resumeSessionId?.trim() || null
   acpState.pendingRecoverToolCallIds = (payload.recoverToolCallIds ?? []).filter(id => typeof id === 'string' && id.length <= 120).slice(-20)
   // 空线程提示直达 openSessionAfterAuth 的 arm 决策（缺省 null = 未知，按非空照常压制）
@@ -768,7 +781,8 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     // 多模态图片能力裁决：服务端显式声明优先；未显式禁用时默认开启并自动检测大模型/多模态证据
     acpState.cachedPromptCapabilities = resolveAcpPromptCapabilities(caps, initResult, runtime)
     // 会话级 code mode（PTC）只认 initialize 的显式声明，不从运行时名推断。
-    acpState.codeModeSupported = supportsCodeModeCaps(caps)
+    acpState.cachedAgentCapabilities = caps
+    acpState.codeModeSupported = supportsCodeMode(caps)
 
     // stdio is mandatory in ACP; the window broker survives Agent reconnects.
     acpState.montreeMcp = await startWindowMcpServer({ readSnapshot: handleSnapshotRequest })
@@ -974,6 +988,7 @@ async function disconnectAcpNow(
   acpState.cachedPromptCapabilities = {}
   acpState.codeModeSupported = false
   acpState.pendingCodeMode = false
+  acpState.cachedAgentCapabilities = null
   acpState.pendingResumeSessionId = null
   acpState.pendingHasLocalHistory = null
   acpState.suppressSessionUpdates = false

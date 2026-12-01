@@ -1,10 +1,12 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { ClientApp, ClientContext, AgentRequestMethod, AgentRequestParamsByMethod, AgentRequestResponsesByMethod } from '@agentclientprotocol/sdk'
-import { connectSdkClient as connect, sdkRequest as request } from '@yitom/acp-client'
+import { connectSdkClient as connect, createSdkStreamHandle, sdkRequest as request, type SdkStreamHandle } from '@yitom/acp-client/internal'
+import { ACP_SDK_REQUEST_TIMEOUT_MS } from '@yitom/acp-client/plugin'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 
-export { ACP_SDK_REQUEST_TIMEOUT_MS, createSdkStreamHandle } from '@yitom/acp-client'
-export type { SdkStreamHandle } from '@yitom/acp-client'
+export { ACP_SDK_REQUEST_TIMEOUT_MS }
+export { createSdkStreamHandle }
+export type { SdkStreamHandle }
 
 /** Transport ownership, client identity and teardown live in the headless SDK. */
 export function connectSdkClient(child: ChildProcessWithoutNullStreams, configure: (app: ClientApp) => void, runtimeId?: string) {

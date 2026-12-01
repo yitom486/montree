@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
-import { BUILTIN_ACP_RUNTIMES, resolveCursorCommand } from '@yitom/acp-client'
+import { BUILTIN_ACP_RUNTIMES } from '@yitom/acp-client'
+import { resolveCursorCommand } from '@yitom/acp-client/internal'
 import { getAcpRuntimeAdapter } from './index'
 
 describe('runtimes/index', () => {

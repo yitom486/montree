@@ -15,6 +15,7 @@ import { callDocumentTool, DOCUMENT_TOOLS } from './document-tools'
 import type { McpConnectionHealth } from './connection-health'
 import { TRANSLATION_TOOLS, callTranslationTool } from './translation-tools'
 import { ACP_TOOL_CALL_ID_ARG, createToolServerFactory } from './tool-server'
+import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
 
 export type MontreeMcpToolContext = ReaderVisualToolContext
 export type MontreeMcpToolDefinition = InkdownMcpToolDefinition
@@ -302,16 +303,26 @@ export async function callAdaptedMontreeTool(
   return await callMontreeMcpTool(sdkName, context, args)
 }
 
-export function createScopedToolServer(label: string, context: MontreeMcpToolContext, scope: 'full' | 'toc' | 'translation') {
+export function createScopedToolServer(
+  label: string,
+  context: MontreeMcpToolContext,
+  scope: 'full' | 'toc' | 'translation',
+  options?: { getCodeMode?: () => MontreeMcpCodeMode },
+) {
   const tools = scope === 'translation' ? TRANSLATION_TOOLS : scope === 'toc' ? MONTREE_TOC_MCP_TOOLS
     : [...adaptMontreeTools(MONTREE_MCP_TOOLS), ...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS]
-  const factory = createToolServerFactory(label, tools, (name, args) => {
-    if (scope === 'translation') return callTranslationTool(name, context, args)
-    if (scope === 'toc') return callMontreeTocTool(name, context, args)
-    if (DOCUMENT_TOOLS.some(tool => tool.name === name)) return callDocumentTool(name, context, args)
-    if (READER_VISUAL_TOOLS.some(tool => tool.name === name)) return callReaderVisualTool(name, context, args)
-    return callAdaptedMontreeTool(name, context, args)
-  })
+  const factory = createToolServerFactory(
+    label,
+    tools,
+    (name, args) => {
+      if (scope === 'translation') return callTranslationTool(name, context, args)
+      if (scope === 'toc') return callMontreeTocTool(name, context, args)
+      if (DOCUMENT_TOOLS.some(tool => tool.name === name)) return callDocumentTool(name, context, args)
+      if (READER_VISUAL_TOOLS.some(tool => tool.name === name)) return callReaderVisualTool(name, context, args)
+      return callAdaptedMontreeTool(name, context, args)
+    },
+    scope === 'full' ? options : undefined,
+  )
   return { factory, toolCount: tools.length }
 }
 

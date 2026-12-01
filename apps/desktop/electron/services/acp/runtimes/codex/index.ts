@@ -2,12 +2,16 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CodexAuthPreflight } from '@yitom/contracts'
 import {
-  buildCustomProviderConfigToml,
-  buildCustomProviderSpawnEnv,
   emptyAcpAuthPreflight as sdkEmptyAcpAuthPreflight,
-  probeCodexAuth as sdkProbeCodexAuth,
   type AcpAuthPreflight,
 } from '@yitom/acp-client'
+import {
+  buildCustomProviderConfigToml,
+  buildCustomProviderSpawnEnv,
+  isCodexPreflightRuntime,
+  probeCodexAuth as sdkProbeCodexAuth,
+  resolveCodexHome,
+} from '@yitom/acp-client/internal'
 import { mergeCodexConfigToml } from '../../native-binding'
 import {
   getAcpProviderCodexHome,
@@ -15,7 +19,7 @@ import {
   type StoredAcpProvider,
 } from './codex-provider'
 
-export { isCodexPreflightRuntime, resolveCodexHome } from '@yitom/acp-client'
+export { isCodexPreflightRuntime, resolveCodexHome }
 export * from './codex-provider'
 
 function toLegacyPreflight(p: AcpAuthPreflight): CodexAuthPreflight {

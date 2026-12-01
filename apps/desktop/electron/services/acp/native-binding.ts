@@ -1,5 +1,5 @@
 import { montreeAgentResourceDir } from './agent-resources'
-import { getRuntimePlugin, resolveRuntimeEligibility as sdkResourceEligibility, isSupportedBridgeVersion as sdkBridgeVersion } from '@yitom/acp-client'
+import { getRuntimePlugin, resolveRuntimeEligibility as sdkResourceEligibility, isSupportedBridgeVersion as sdkBridgeVersion } from '@yitom/acp-client/plugin'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -69,7 +69,7 @@ export function buildProfileTag(runtimeId: string, profileHash: string): string 
 /**
  * config.toml 手术式合并（无 TOML 解析依赖）：保留用户全部未知内容，
  * 只替换本应用管理的键——顶层 `model` / `model_provider` 与
- * `[model_providers.inkdown-custom]` 整节。注释、空行与其他表原样保留。
+ * `[model_providers.acp-custom]`（及历史 `[model_providers.inkdown-custom]`）整节。注释、空行与其他表原样保留。
  */
 export function mergeCodexConfigToml(existingText: string | null, providerBlock: string): string {
   const block = providerBlock.trim() ? `${providerBlock.trim()}\n` : ''
@@ -78,7 +78,7 @@ export function mergeCodexConfigToml(existingText: string | null, providerBlock:
   if (/"""|'''/.test(existingText) || /^\s*\[.*["'].*\]|^\s*\[\[|^\s*["'](?:model|model_provider)["']\s*=/m.test(existingText)) {
     throw new Error('复杂 Codex 配置需要结构化合并，已保留原文件')
   }
-  const managedTable = 'model_providers.inkdown-custom'
+  const managedTables = new Set(['model_providers.acp-custom', 'model_providers.inkdown-custom'])
   const out: string[] = []
   let inManagedTable = false
   let inAnyTable = false
@@ -86,7 +86,7 @@ export function mergeCodexConfigToml(existingText: string | null, providerBlock:
     const header = /^\s*\[([^\]]+)\]\s*(?:#.*)?$/.exec(line)?.[1]?.trim() ?? null
     if (header !== null) {
       inAnyTable = true
-      inManagedTable = header === managedTable
+      inManagedTable = managedTables.has(header)
       if (!inManagedTable) out.push(line)
       continue
     }

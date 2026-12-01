@@ -6,6 +6,7 @@ import { unlinkSync } from 'node:fs'
 import { isJSONRPCResultResponse, type JSONRPCMessage } from '@modelcontextprotocol/server'
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { bindAcpContext, currentAcpContext, type AcpContext } from '../acp-context'
+import { acpState } from '../acp-state'
 import { createScopedToolServer, stopMontreeMcpServer, type MontreeMcpServerHandle, type MontreeMcpToolContext } from './montree-mcp-server'
 import { logAcpDiagnostic } from './diagnostics'
 import { McpConnectionHealth } from './connection-health'
@@ -54,7 +55,12 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
   const nonce = randomBytes(16).toString('hex')
   const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\montree-${nonce}` : join(tmpdir(), `montree-${nonce}.sock`)
   const token = randomBytes(24).toString('hex')
-  const { factory, toolCount } = createScopedToolServer(label, context, owner.purpose === 'translation' ? 'translation' : scope)
+  const { factory, toolCount } = createScopedToolServer(
+    label,
+    context,
+    owner.purpose === 'translation' ? 'translation' : scope,
+    owner.purpose !== 'translation' && scope === 'full' ? { getCodeMode: () => acpState.mcpCodeMode } : undefined,
+  )
   const sockets = new Set<Socket>()
   const health = new McpConnectionHealth()
   const server = createServer(bindAcpContext((socket) => {

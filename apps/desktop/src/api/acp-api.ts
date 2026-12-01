@@ -1,6 +1,7 @@
 import type { AppError } from '@yitom/contracts'
 import { err, ok, type Result } from '@yitom/contracts'
 import type { ElectronAPI } from '@yitom/contracts'
+import type { MontreeMcpCodeMode } from '../../contracts/acp'
 import type {
   AcpAuthPreflightPayload,
   AcpAuthPreflightResult,
@@ -39,7 +40,10 @@ function requireElectronAPI(): Result<ElectronAPI, AppError> {
 }
 
 /** Local extension until @yitom/contracts exposes session-level code mode. */
-export type AcpConnectPayloadWithCodeMode = AcpConnectPayload & { codeMode?: boolean }
+export type AcpConnectPayloadWithCodeMode = AcpConnectPayload & {
+  codeMode?: boolean
+  mcpCodeMode?: MontreeMcpCodeMode
+}
 export type AcpConnectResultWithCodeMode = AcpConnectResult & { codeModeSupported?: boolean }
 
 /** preload 未热更新时，旧 electronAPI 缺少 ACP 方法；避免 TypeError 炸整页 */

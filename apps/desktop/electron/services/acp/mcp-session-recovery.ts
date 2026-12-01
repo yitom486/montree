@@ -1,4 +1,4 @@
-import type { AcpRpcRequest } from '@yitom/acp-client'
+import type { AcpRpcRequest } from '@yitom/acp-client/plugin'
 import { isWslPath, windowsToLinuxPath } from '@yitom/contracts'
 import { acpState } from './acp-state'
 import { currentAcpContext, type AcpContext } from './acp-context'

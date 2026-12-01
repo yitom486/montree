@@ -7,7 +7,7 @@ import type { SpawnedAcpProcess } from './process-manager'
 import { getAcpContext, runInAcpContext, forgetAcpContext } from './acp-context'
 import { getAcpState } from './acp-state'
 import { McpConnectionHealth } from './mcp/connection-health'
-import { restoreOrCreateAcpSession as restoreSession } from '@yitom/acp-client'
+import { restoreOrCreateAcpSession as restoreSession } from '@yitom/acp-client/plugin'
 import type { McpProcessRestartInput } from './mcp-session-recovery'
 
 const mocks = vi.hoisted(() => ({
@@ -348,6 +348,20 @@ describe('ACP reconnect', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.error.message).toContain('拒绝了 code mode')
+  })
+
+  it('将 mcpCodeMode 同步写入 acpState 并在缺省时重置为 read-only', async () => {
+    mocks.initialize.mockResolvedValue({ ...initialized })
+    mocks.restore.mockResolvedValue({ sessionId: 'mcp-cm', restoreMethod: 'new', sessionRestored: false, restoreAttempts: [], configOptions: [] })
+    const rOff = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek', mcpCodeMode: 'off' }))
+    expect(rOff.ok).toBe(true)
+    expect(getAcpState(scope).mcpCodeMode).toBe('off')
+    const rFull = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek', mcpCodeMode: 'full' }))
+    expect(rFull.ok).toBe(true)
+    expect(getAcpState(scope).mcpCodeMode).toBe('full')
+    const rDefault = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(rDefault.ok).toBe(true)
+    expect(getAcpState(scope).mcpCodeMode).toBe('read-only')
   })
 
 })

@@ -12,6 +12,7 @@ import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
 import type { AcpPreferredConfigMap } from '@/lib/agent/acp-config-preferences'
 import type { AcpThreadUsage } from '@/lib/agent/acp-update-adapter'
 import type { MarkProposalStatus } from '@yitom/annotations'
+import type { MontreeMcpCodeMode } from '../../../contracts/acp'
 import type { ChatScrollState } from './chat-slice'
 
 export type AcpHudDisplayMode = 'docked' | 'floating' | 'capsule'
@@ -73,6 +74,8 @@ export interface AcpUiStore {
   promptCapabilities: AcpPromptCapabilities
   /** 当前连接 Agent 是否声明会话级 code mode（PTC）；内存态，断线/切换清空 */
   codeModeSupported: boolean
+  /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
+  mcpCodeMode: MontreeMcpCodeMode
   /**
    * Cursor 横杠 canonical 模型目录（内存态，不持久化）：
    * connect 成功写入，disconnect/切换清空。见 session-slice。
@@ -148,6 +151,7 @@ export interface AcpUiStore {
   setConfigOptions: (options: AcpConfigOption[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
+  setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (

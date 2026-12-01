@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   probeOpencodeAuth,
   resolveOpencodeAuthCandidates,
-} from '@yitom/acp-client'
+} from '@yitom/acp-client/internal'
 
 const saved = {
   XDG_DATA_HOME: process.env.XDG_DATA_HOME,
