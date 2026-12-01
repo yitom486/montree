@@ -1,4 +1,6 @@
-import { resolve } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agent, client, methods, RequestError } from '@agentclientprotocol/sdk'
 import type {
@@ -6,6 +8,7 @@ import type {
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk'
 import { registerAcpClientHandlers, pickAllowOptionId } from './client-handlers'
+import { configureAcpDiagnostics } from './mcp/diagnostics'
 import { AcpTerminalManager } from '@yitom/acp-client'
 import { resolveAcpPromptCapabilities } from './acp-connection'
 import type { AcpPermissionOutcome } from '@yitom/contracts'
@@ -231,6 +234,69 @@ describe('SDK permission（allow / reject 直返）', () => {
     )
 
     expect(response.outcome).toEqual({ outcome: 'cancelled' })
+  })
+
+  it('writes metadata-only permission diagnostics without leaking args or prompts', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'montree-perm-diag-'))
+    configureAcpDiagnostics(directory)
+    try {
+      const { agentConn } = setupPeer(
+        testDeps({
+          onPermission: async () => ({ outcome: 'selected', optionId: 'allow-once' }),
+        }),
+      )
+
+      const response = await agentConn.client.request<
+        RequestPermissionResponse,
+        RequestPermissionRequest
+      >(
+        methods.client.session.requestPermission,
+        {
+          sessionId: 'sess-diag',
+          toolCall: {
+            toolCallId: 'tc-diag',
+            title: 'Run mcp_montree_montree_present /secret/arg',
+            kind: 'other',
+            rawInput: { title: 'private article text' },
+          },
+          options: [
+            { optionId: 'allow-once', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'reject-once', name: 'Deny', kind: 'reject_once' },
+          ],
+        },
+      )
+
+      expect(response.outcome).toEqual({ outcome: 'selected', optionId: 'allow-once' })
+      const lines = readFileSync(join(directory, 'acp-mcp.log'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+      const requested = lines.find((entry) => entry.event === 'acp.permission.requested')
+      const resolved = lines.find((entry) => entry.event === 'acp.permission.resolved')
+      expect(requested).toMatchObject({
+        event: 'acp.permission.requested',
+        sessionId: 'sess-diag',
+        tool: 'mcp_montree_montree_present',
+        kind: 'other',
+        optionCount: 2,
+        optionKinds: 'allow_once,reject_once',
+      })
+      expect(resolved).toMatchObject({
+        event: 'acp.permission.resolved',
+        sessionId: 'sess-diag',
+        tool: 'mcp_montree_montree_present',
+        kind: 'other',
+        outcome: 'selected',
+        optionKind: 'allow_once',
+      })
+      const rawLog = readFileSync(join(directory, 'acp-mcp.log'), 'utf8')
+      expect(rawLog).not.toContain('/secret/arg')
+      expect(rawLog).not.toContain('private article text')
+    } finally {
+      configureAcpDiagnostics('')
+      rmSync(join(directory, 'acp-mcp.log'), { force: true })
+      rmdirSync(directory)
+    }
   })
 })
 

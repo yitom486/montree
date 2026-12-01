@@ -11,6 +11,54 @@ import type { AcpTerminalManager } from '@yitom/acp-client'
 import type { TerminalApprovalPolicy } from './terminal-approval'
 import { bindAcpContext } from './acp-context'
 import { requestElicitation } from './elicitation'
+import { logAcpDiagnostic } from './mcp/diagnostics'
+
+const SAFE_DIAGNOSTIC_IDENT = /^[a-zA-Z][a-zA-Z0-9_.:-]{0,119}$/
+const SAFE_OPTION_KIND = /^[a-zA-Z0-9_-]{1,40}$/
+
+function diagnosticToolName(toolCall: unknown): string | undefined {
+  if (!toolCall || typeof toolCall !== 'object') return undefined
+  const tc = toolCall as Record<string, unknown>
+  if (typeof tc.name === 'string' && SAFE_DIAGNOSTIC_IDENT.test(tc.name)) {
+    return tc.name
+  }
+  const rawInput = tc.rawInput && typeof tc.rawInput === 'object' ? (tc.rawInput as Record<string, unknown>) : null
+  if (rawInput && typeof rawInput.name === 'string' && SAFE_DIAGNOSTIC_IDENT.test(rawInput.name)) {
+    return rawInput.name
+  }
+  if (typeof tc.title === 'string') {
+    const match = tc.title.match(/^(?:Run\s+)?([a-zA-Z][a-zA-Z0-9_.:-]{0,119})(?:\s|$)/)
+    if (match?.[1]) return match[1]
+  }
+  return undefined
+}
+
+function diagnosticOptionKinds(options: unknown): string | undefined {
+  if (!Array.isArray(options)) return undefined
+  const kinds: string[] = []
+  for (const item of options) {
+    if (kinds.length >= 8) break
+    if (!item || typeof item !== 'object') continue
+    const kind = (item as Record<string, unknown>).kind
+    if (typeof kind === 'string' && SAFE_OPTION_KIND.test(kind)) {
+      kinds.push(kind)
+    }
+  }
+  return kinds.length > 0 ? kinds.join(',') : undefined
+}
+
+function findSelectedOptionKind(options: unknown, optionId: string): string | undefined {
+  if (!Array.isArray(options)) return undefined
+  for (const item of options) {
+    if (!item || typeof item !== 'object') continue
+    const option = item as Record<string, unknown>
+    if (permissionOptionId(option) !== optionId) continue
+    if (typeof option.kind === 'string' && SAFE_OPTION_KIND.test(option.kind)) {
+      return option.kind
+    }
+  }
+  return undefined
+}
 
 export interface AcpClientHandlerDeps {
   getWorkspaceRoot: () => string | null
@@ -66,20 +114,52 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
                 : undefined,
           }
         : undefined
+    const startedAt = Date.now()
+    const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined
+    const tool = diagnosticToolName(toolCall)
+    const optionCount = Array.isArray(params.options) ? params.options.length : 0
+    const optionKinds = diagnosticOptionKinds(params.options)
     console.info('[acp] ← Agent request', {
       requestId: ctx.requestId,
       method: 'session/request_permission',
       toolCall: toolHint,
       optionCount: Array.isArray(params.options) ? params.options.length : undefined,
     })
+    logAcpDiagnostic('acp.permission.requested', {
+      sessionId,
+      tool,
+      kind: toolHint?.kind,
+      optionCount,
+      optionKinds,
+    })
     try {
       const outcome = await deps.onPermission({
-        sessionId: typeof params.sessionId === 'string' ? params.sessionId : undefined,
+        sessionId,
         params,
+      })
+      const optionKind =
+        outcome.outcome === 'selected'
+          ? findSelectedOptionKind(params.options, outcome.optionId)
+          : undefined
+      logAcpDiagnostic('acp.permission.resolved', {
+        sessionId,
+        tool,
+        kind: toolHint?.kind,
+        outcome: outcome.outcome,
+        optionKind,
+        durationMs: Date.now() - startedAt,
       })
       return { outcome }
     } catch (error) {
       console.error('[acp] request_permission 失败', error)
+      logAcpDiagnostic('acp.permission.resolved', {
+        sessionId,
+        tool,
+        kind: toolHint?.kind,
+        outcome: 'cancelled',
+        failed: true,
+        durationMs: Date.now() - startedAt,
+      })
       return { outcome: { outcome: 'cancelled' } as AcpPermissionOutcome }
     }
   }))

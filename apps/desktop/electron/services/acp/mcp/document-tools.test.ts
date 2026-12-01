@@ -16,3 +16,29 @@ describe('montree_text_propose', () => {
     expect(result.content[0].text).toContain('proposal_created')
   })
 })
+
+describe('DOCUMENT_TOOLS read-only annotations', () => {
+  it('marks all read-only and presentation tools as closed-world, non-destructive, and idempotent', () => {
+    const readOnlyNames = [
+      'montree_markdown_guide',
+      'montree_diagram_guide',
+      'montree_text_read',
+      'montree_table_read',
+      'montree_ppt_read',
+      'montree_present',
+    ]
+    for (const name of readOnlyNames) {
+      const tool = DOCUMENT_TOOLS.find((entry) => entry.name === name)
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      })
+    }
+    for (const name of ['montree_text_edit', 'montree_document_save']) {
+      const tool = DOCUMENT_TOOLS.find((entry) => entry.name === name)
+      expect(tool?.annotations).toMatchObject({ readOnlyHint: false })
+    }
+  })
+})
