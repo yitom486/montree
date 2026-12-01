@@ -24,6 +24,7 @@ export const ACP_V1_IPC = {
   setMode: 'acp:v1:set-mode',
   listSessions: 'acp:v1:list-sessions',
   deleteSession: 'acp:v1:delete-session',
+  setAntigravityMcpWriteTrust: 'acp:v1:set-antigravity-mcp-write-trust',
 } as const
 
 export interface AcpV1Capabilities {
@@ -52,4 +53,5 @@ export interface AcpV1API {
   setSessionMode: (payload: { sessionId: string; modeId: string }) => Promise<Result<void, AppError>>
   listSessions: (payload?: { cwd?: string; cursor?: string }) => Promise<Result<AcpSessionPage, AppError>>
   deleteSession: (payload: { sessionId: string }) => Promise<Result<void, AppError>>
+  setAntigravityMcpWriteTrust: (enabled: boolean) => Promise<Result<void, AppError>>
 }

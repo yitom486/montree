@@ -109,6 +109,8 @@ export const AgentPanel = memo(function AgentPanel({
   const logoutSupported = useAcpUiStore((s) => s.logoutSupported)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
+  const antigravityTrustMontreeMcp = useAcpUiStore((s) => s.antigravityTrustMontreeMcp)
+  const setAntigravityTrustMontreeMcp = useAcpUiStore((s) => s.setAntigravityTrustMontreeMcp)
   const codeMode = useAcpUiStore(
     (s) => s.threads.find((thread) => thread.id === s.activeThreadId)?.codeMode === true,
   )
@@ -582,6 +584,21 @@ export const AgentPanel = memo(function AgentPanel({
             codeModeSupported={codeModeSupported}
             codeMode={codeMode}
             mcpCodeMode={mcpCodeMode}
+            antigravityTrustMontreeMcp={antigravityTrustMontreeMcp}
+            onChangeAntigravityMcpTrust={view.selectedRuntimeId === ANTIGRAVITY_RUNTIME_ID || view.selectedRuntimeId === 'agy' ? enabled => {
+              setAntigravityTrustMontreeMcp(enabled)
+              if (view.status === 'connected') {
+                void acpApi.setAntigravityMcpWriteTrust(enabled).then((result) => {
+                  if (!isOk(result)) {
+                    toast.error(result.error.message)
+                    return
+                  }
+                  toast.message(enabled ? '已开启 Full mode（内置读写免确认，即时生效）' : '已关闭 Full mode（仅只读内置工具免确认）')
+                })
+              } else {
+                toast.message(enabled ? '已开启 Full mode，下次连接时生效' : '已关闭 Full mode，仅只读内置工具免确认')
+              }
+            } : undefined}
             logoutSupported={view.status === 'connected' && logoutSupported}
             onLogout={() => void logout()}
             onChangeMcpCodeMode={(mode) => {

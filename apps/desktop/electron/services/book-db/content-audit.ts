@@ -13,7 +13,7 @@ import {
   type ContentAuditResult,
 } from '@yitom/contracts'
 import { getBookDbPath } from './open-book-db'
-import { countSearchBookBlocks, getBookRecord, searchBookBlocks } from './queries'
+import { countSearchBookBlocks, getBookRecord, readPendingImport, searchBookBlocks } from './queries'
 
 /**
  * 已入库 PDF 内容审计（P0，只读取证）。
@@ -70,6 +70,13 @@ export function inspectIndexedContentInDb(
   const record = getBookRecord(db, fp)
   if (!record) {
     return err({ code: 'INVALID_STATE', message: '本书尚未导入罗盘索引' })
+  }
+  const pending = readPendingImport(db, record.bookId, record.pageCount)
+  if (pending) {
+    return err({
+      code: 'INVALID_STATE',
+      message: `本书罗盘索引尚未完成（已入库 ${pending.donePages}/${pending.totalPages} 页），请先继续入库后再审计`,
+    })
   }
   const total = countSearchBookBlocks(db, record.bookId, query)
   const blocks = total === 0 ? [] : searchBookBlocks(db, record.bookId, query, limit)

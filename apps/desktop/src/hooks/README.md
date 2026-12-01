@@ -53,7 +53,7 @@
 | `useReaderExportMenu` | 三阅读器笔记与 Anki 导出菜单共享外壳（toc/当前章由各家传入） |
 | `usePdfPageOcr` / `.test.ts` | PDF 单页 OCR 域：强制识别返回带几何的页缓存、在途去重、缺失/损坏文字层按需恢复、全书导入互斥及切书隔离 |
 | `useOcrComponent` | OCR 组件状态（初始 invoke + 推送写回 Query 缓存、下载/取消） |
-| `useRosettaImport` | 罗盘导入视图状态：横幅按钮 + 进度 + 已索引信息（Query 按 fingerprint 缓存）+ 纯本地目录重建 |
+| `useRosettaImport` | 按 PDF 指纹显示实时进度、可续跑的检查点或已完成索引。书信息经 Query 缓存，支持纯本地目录重建。 |
 | `useReaderWheelNavigation` | 滚轮到顶/底翻页。逻辑已抽出，Viewer 里仍有内联调用，此 Hook **暂无引用** |
 | `useSyncProgressBridge` | 阅读进度 Store 与主进程云同步双向桥接 |
 

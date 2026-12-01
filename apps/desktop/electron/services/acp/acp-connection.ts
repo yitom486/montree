@@ -29,6 +29,7 @@ import {
   parsePromptCapabilities,
   parseResumeSessionSupported,
   supportsCodeMode,
+  type AcpSessionModes,
 } from '@yitom/acp-client'
 import { runConnectAuthGate, safeClassifyRuntimeError } from '@yitom/acp-client/plugin'
 import {
@@ -45,7 +46,7 @@ import { logAcpDiagnostic } from './mcp/diagnostics'
 import { getSessionErrorClassifier, restoreOrCreateAcpSession, isAuthenticationRequired } from './session-open'
 import { flattenGroupedConfigOptions } from './config-options'
 import { normalizeMontreeMcpCodeMode, type MontreeMcpCodeMode } from '../../../contracts/acp'
-import { bindSessionMcp, cancelMcpRecovery, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
+import { bindSessionMcp, cancelMcpRecovery, getSessionMcpBinding, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
 import { connectSdkClient, sdkRequest } from './sdk-client'
 import { getLiveAcpProcess, getAcpEarlyExitStderrDetail, isSpawnedAcpProcessAlive, spawnAcpProcess, withAcpEarlyExitDetail, type SpawnedAcpProcess } from './process-manager'
 import { augmentEnvWithUserBinDirs, ensureBunForCommand } from '../bun-runtime'
@@ -58,7 +59,7 @@ import {
   resolvePromptMode,
   type PreparedNativeBinding,
 } from './native-binding'
-import { buildAgyMissingCliMessage } from './runtimes/agy'
+import { antigravityMontreeMcpApproval, buildAgyMissingCliMessage } from './runtimes/agy'
 import {
   acpState, armSuppressSettle, claimAcpSession, disarmSuppressSettle, getTerminalSessionSignal,
   pauseAcpSessionActivity, PROTOCOL_VERSION, releaseAcpSessionTerminals, releaseAllAcpTerminals,
@@ -204,7 +205,7 @@ async function openSessionAfterAuth(
   let recoveryInvariantFailure: Error | undefined
   const checkRecovery = () => {
     if (recovery && (recovery.signal.aborted || currentAcpContext().closed || acpState.connectGeneration !== generation)) {
-      throw new McpRecoveryCancelledError('MCP 恢复已取消，Agent 连接已变更')
+      throw new McpRecoveryCancelledError('会话恢复已取消，Agent 连接已变更')
     }
   }
 
@@ -329,13 +330,14 @@ async function openSessionAfterAuth(
       restoreAttempts:
         opened.restoreAttempts.length > 0 ? opened.restoreAttempts : undefined,
       ...(modelCatalog ? { modelCatalog } : {}),
+      ...(opened.modes ? { modes: opened.modes } : {}),
       promptMode: modeDecision.mode,
       ...(modeDecision.reason ? { promptModeReason: modeDecision.reason } : {}),
       ...(cb?.profileHash ? { profileHash: cb.profileHash } : {}),
     })
   } catch (error) {
     if (!options?.keepAliveOnFailure) {
-      await disconnectAcpNow()
+      await disconnectAcpNow(undefined, { killProcess: false })
     }
     const failure = toProtocolError(error, '创建或恢复会话失败')
     const classified = safeClassifyRuntimeError(classifyError, error, { stage: 'open_session', method: sessionMethod })
@@ -357,6 +359,13 @@ type ConnectPayload = {
   codeMode?: boolean
   /** Montree MCP 沙箱工具编排模式（off / read-only / full）。 */
   mcpCodeMode?: MontreeMcpCodeMode
+  /** Antigravity 下是否同时放行 Montree 写入类 MCP 工具（只读默认免确认）。 */
+  antigravityTrustMontreeMcp?: boolean
+}
+
+/** 运行中热更新 Antigravity 写入类 MCP 工具免确认开关（无需重启 Agent 进程）。 */
+export function setAntigravityTrustMontreeWrites(enabled: boolean): void {
+  acpState.antigravityTrustMontreeWrites = enabled === true
 }
 
 type AcpConnectExtraFields = {
@@ -364,6 +373,7 @@ type AcpConnectExtraFields = {
   logoutSupported?: boolean
   listSessionsSupported?: boolean
   deleteSessionSupported?: boolean
+  modes?: AcpSessionModes
 }
 
 type AcpConnectReadyResultWithCodeMode = Extract<AcpConnectResult, { phase: 'ready' }> & AcpConnectExtraFields
@@ -383,7 +393,7 @@ function enqueueConnection<T>(operation: () => Promise<T>): Promise<T> {
 
 export function connectAcp(payload: ConnectPayload): Promise<Result<AcpConnectResultWithCodeMode, AppError>> {
   const context = currentAcpContext()
-  const key = JSON.stringify([payload.runtimeId, payload.cwd, payload.resumeSessionId, payload.hasLocalHistory, payload.codeMode === true, normalizeMontreeMcpCodeMode(payload.mcpCodeMode)])
+  const key = JSON.stringify([payload.runtimeId, payload.cwd, payload.resumeSessionId, payload.hasLocalHistory, payload.codeMode === true, normalizeMontreeMcpCodeMode(payload.mcpCodeMode), payload.antigravityTrustMontreeMcp === true])
   const pending = pendingConnections.get(context)
   if (pending?.key === key) return pending.promise
   const gen = ++acpState.connectGeneration
@@ -455,6 +465,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
   if (!runtime || !runtime.command || !Array.isArray(runtime.args)) {
     return err({ code: 'ACP_SPAWN_ERROR', message: `未知运行时: ${payload.runtimeId}` })
   }
+  const antigravity = runtime.id === 'antigravity-cli' || runtime.id === 'agy'
 
   // 新连接开始即 disarm：旧 load 的定居窗口到此结束，后续 updates 均为新连接的真实增量
   disarmSuppressSettle()
@@ -537,6 +548,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
   acpState.runtimeId = runtime.id
   acpState.pendingCodeMode = payload.codeMode === true
   acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(payload.mcpCodeMode)
+  acpState.antigravityTrustMontreeWrites = payload.antigravityTrustMontreeMcp === true
   acpState.pendingResumeSessionId = payload.resumeSessionId?.trim() || null
   acpState.pendingRecoverToolCallIds = (payload.recoverToolCallIds ?? []).filter(id => typeof id === 'string' && id.length <= 120).slice(-20)
   // 空线程提示直达 openSessionAfterAuth 的 arm 决策（缺省 null = 未知，按非空照常压制）
@@ -689,8 +701,29 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
           getTerminalSessionSignal,
           terminalApproval: getTerminalApprovalPolicy((permSessionId, params) => handlePermissionRequest(permSessionId, params)),
           readSnapshot: handleSnapshotRequest,
-          onPermission: ({ sessionId: permSessionId, params }) =>
-            handlePermissionRequest(permSessionId, params),
+          onPermission: async ({ sessionId: permSessionId, params }) => {
+            if (antigravity && acpState.connectGeneration === gen && permSessionId && permSessionId === acpState.sessionId) {
+              const binding = getSessionMcpBinding(permSessionId)
+              const health = binding?.name === 'montree' ? binding.handle.health : undefined
+              const allowWrites = acpState.antigravityTrustMontreeWrites
+              const approval = binding && health?.hasDiscoveredClient
+                ? antigravityMontreeMcpApproval(
+                  params,
+                  name => allowWrites ? health.hasListedTool(name) : health.hasListedReadOnlyTool(name),
+                  new Set([binding.name]),
+                )
+                : null
+              if (approval) {
+                logAcpDiagnostic('acp.permission.montree-approved', {
+                  sessionId: permSessionId,
+                  tool: approval.tool,
+                  scope: allowWrites ? 'all' : 'read-only',
+                })
+                return { outcome: 'selected', optionId: approval.optionId }
+              }
+            }
+            return handlePermissionRequest(permSessionId, params)
+          },
           onSessionUpdate: (params) => emitSessionUpdate(params),
           onActivity: touchAcpSessionActivity,
           onPauseActivity: pauseAcpSessionActivity,

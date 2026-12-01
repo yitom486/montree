@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   spawn: vi.fn(), initialize: vi.fn(), restore: vi.fn(), sessionRequest: vi.fn(),
   active: 0, maximum: 0,
   classifyError: vi.fn<RuntimeErrorClassifier>(),
+  mcpHealth: null as McpConnectionHealth | null,
+  permissionHandler: null as null | ((payload: { sessionId?: string; params: Record<string, unknown> }) => Promise<unknown>),
 }))
 // userData 指向系统临时目录：曾用字面量 'D:/test-home'，在 Linux/macOS 上会在仓库内生成 `D:` 目录
 vi.mock('electron', async () => {
@@ -26,7 +28,14 @@ vi.mock('./agent-resources', () => ({ initializeAgentResources: async () => proc
 vi.mock('./agent-sandbox-cwd', () => ({ resolveAgentCwd: () => ({ cwd: 'D:\\books', source: 'workspace' }) }))
 vi.mock('../bun-runtime', async (original) => ({ ...await original<typeof import('../bun-runtime')>(), ensureBunForCommand: async () => ({ ok: true }) }))
 vi.mock('./acp-proxy-service', () => ({ readAcpProxySettings: async () => ({}), buildAcpProxySpawnEnv: () => ({ env: {}, envRemove: [] }) }))
-vi.mock('./mcp/stdio-server', () => ({ startWindowMcpServer: async () => ({ url: 'test-pipe', authToken: 'test-token' }) }))
+vi.mock('./mcp/stdio-server', () => ({
+  startWindowMcpServer: async () => ({ url: 'test-pipe', authToken: 'test-token', health: mocks.mcpHealth ?? undefined }),
+}))
+vi.mock('./client-handlers', () => ({
+  registerAcpClientHandlers: (_sdk: unknown, handlers: { onPermission: (payload: { sessionId?: string; params: Record<string, unknown> }) => Promise<unknown> }) => {
+    mocks.permissionHandler = handlers.onPermission
+  },
+}))
 vi.mock('./acp-bridges', async (original) => ({
   ...await original<typeof import('./acp-bridges')>(),
   safeGetAdapter: () => ({}),
@@ -56,8 +65,9 @@ vi.mock('./sdk-client', () => ({
   ACP_PROMPT_IDLE_TIMEOUT_MS: 300_000,
   ACP_PROMPT_MAX_DURATION_MS: 0,
   createSdkRequestActivityController: () => ({ touch: vi.fn(), pause: () => () => undefined }),
-  connectSdkClient: (child: { label: string }) => {
+  connectSdkClient: (child: { label: string }, register?: (sdk: unknown) => void) => {
     mocks.maximum = Math.max(mocks.maximum, ++mocks.active)
+    register?.({})
     let closed = false
     return { app: {}, connection: { agent: { label: child.label }, close: () => { if (!closed) { mocks.active--; closed = true } } }, streamHandle: { dispose: vi.fn() } }
   },
@@ -71,7 +81,8 @@ vi.mock('./sdk-client', () => ({
   },
 }))
 
-import { connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp } from './acp-connection'
+import { connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp, setAntigravityTrustMontreeWrites } from './acp-connection'
+import { setAcpPermissionBridge } from './acp-bridges'
 import { createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode } from './acp-session-ops'
 import { releaseAcpSession } from './acp-state'
 
@@ -93,6 +104,8 @@ beforeEach(() => {
   mocks.sessionRequest.mockResolvedValue({sessionId:'secondary',configOptions:[]})
   scope = getAcpContext(`reconnect-${Math.random()}`)
   mocks.active = 0; mocks.maximum = 0
+  mocks.mcpHealth = null
+  mocks.permissionHandler = null
   mocks.live = processHandle('warm')
   mocks.spawn.mockImplementation(() => (mocks.live = processHandle('cold')))
   mocks.initialize.mockImplementation(async (label: string) => { if (label === 'warm') throw new Error('Internal error'); return initialized })
@@ -429,6 +442,73 @@ describe('ACP reconnect', () => {
     const rDefault = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
     expect(rDefault.ok).toBe(true)
     expect(getAcpState(scope).mcpCodeMode).toBe('read-only')
+  })
+
+  it('auto-approves read-only Montree MCP tools by default on Antigravity and hot-toggles writes without restarting', async () => {
+    mocks.initialize.mockResolvedValue(initialized)
+    mocks.restore.mockImplementation(restoreSession)
+    mocks.sessionRequest.mockResolvedValue({
+      sessionId: 'agy-session',
+      configOptions: [],
+      modes: {
+        currentModeId: 'auto',
+        availableModes: [{ id: 'ask', name: 'Ask' }, { id: 'auto', name: 'Auto' }],
+      },
+    })
+    const health = new McpConnectionHealth()
+    const clientToken = {}
+    health.discovered(clientToken)
+    health.recordCatalog([
+      { name: 'montree_read', readOnly: true },
+      { name: 'montree_text_edit', readOnly: false },
+    ], 128)
+    mocks.mcpHealth = health
+    const bridge = vi.fn(async () => ({ outcome: 'selected' as const, optionId: 'deny' }))
+    runInAcpContext(scope, () => setAcpPermissionBridge(bridge))
+
+    const connected = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'antigravity-cli', resumeSessionId: 'agy-session' }))
+    expect(connected).toMatchObject({
+      ok: true,
+      value: {
+        sessionId: 'agy-session',
+        modes: {
+          currentModeId: 'auto',
+          availableModes: [{ id: 'ask', name: 'Ask' }, { id: 'auto', name: 'Auto' }],
+        },
+      },
+    })
+    expect(mocks.spawn).not.toHaveBeenCalled()
+    expect(mocks.permissionHandler).not.toBeNull()
+
+    const options = [{ optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }]
+    const ask = (toolCall: Record<string, unknown>) =>
+      runInAcpContext(scope, () => mocks.permissionHandler!({ sessionId: 'agy-session', params: { toolCall, options } }))
+
+    // 默认：只读工具免确认，写入工具与非 Montree 命令仍弹给用户
+    expect(await ask({ name: 'mcp_montree_montree_read' })).toEqual({ outcome: 'selected', optionId: 'allow' })
+    expect(bridge).not.toHaveBeenCalled()
+    expect(await ask({ name: 'mcp_montree_montree_text_edit' })).toEqual({ outcome: 'selected', optionId: 'deny' })
+    expect(await ask({ name: 'run_command', title: 'Run mcp_montree_montree_read' })).toEqual({ outcome: 'selected', optionId: 'deny' })
+    expect(bridge).toHaveBeenCalledTimes(2)
+
+    // 热开启写入免确认：不杀进程、不重连，写入工具即时免确认，shell 仍受保护
+    runInAcpContext(scope, () => setAntigravityTrustMontreeWrites(true))
+    expect(await ask({ name: 'mcp_montree_montree_text_edit' })).toEqual({ outcome: 'selected', optionId: 'allow' })
+    expect(bridge).toHaveBeenCalledTimes(2)
+    expect(await ask({ name: 'run_command' })).toEqual({ outcome: 'selected', optionId: 'deny' })
+    expect(bridge).toHaveBeenCalledTimes(3)
+
+    // 热关闭写入免确认：写入工具立刻恢复弹窗，只读工具仍免确认
+    runInAcpContext(scope, () => setAntigravityTrustMontreeWrites(false))
+    expect(await ask({ name: 'mcp_montree_montree_text_edit' })).toEqual({ outcome: 'selected', optionId: 'deny' })
+    expect(bridge).toHaveBeenCalledTimes(4)
+    expect(await ask({ name: 'mcp_montree_montree_read' })).toEqual({ outcome: 'selected', optionId: 'allow' })
+    expect(bridge).toHaveBeenCalledTimes(4)
+
+    // MCP 客户端失连（fail-closed）：连只读工具也必须重新走用户审批
+    health.closed(clientToken)
+    expect(await ask({ name: 'mcp_montree_montree_read' })).toEqual({ outcome: 'selected', optionId: 'deny' })
+    expect(bridge).toHaveBeenCalledTimes(5)
   })
 
   it('解析 ACP v1 能力并支持 logout、set_mode、session/list 与 session/delete', async () => {

@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { err, ok, type Result } from '@yitom/contracts'
 import type { AppError } from '@yitom/contracts'
-import type { RosettaBookInfo, RosettaQuery, RosettaQueryResult } from '@yitom/contracts'
+import type { RosettaQuery, RosettaQueryResult } from '@yitom/contracts'
+import type { RosettaBookInfoWithCheckpoint } from '../../../contracts/rosetta'
 import { openBookDb } from './open-book-db'
 import {
   getBookRecord,
@@ -13,6 +14,7 @@ import {
   listBookChapters,
   listOcrSuggestedPages,
   listTocEntries,
+  readPendingImport,
   searchBookBlocks,
 } from './queries'
 
@@ -137,12 +139,13 @@ export function queryRosettaBook(
 export function getRosettaBookInfoInDb(
   db: DatabaseSync,
   fingerprint: string,
-): Result<RosettaBookInfo | null, AppError> {
+): Result<RosettaBookInfoWithCheckpoint | null, AppError> {
   if (!fingerprint.trim()) {
     return err({ code: 'INVALID_ARGUMENT', message: '缺少文件指纹' })
   }
   const record = getBookRecord(db, fingerprint.trim())
   if (!record) return ok(null)
+  const pendingImport = readPendingImport(db, record.bookId, record.pageCount)
   return ok({
     fingerprint: fingerprint.trim(),
     bookId: record.bookId,
@@ -155,13 +158,14 @@ export function getRosettaBookInfoInDb(
     tocSignature: record.tocSignature,
     tocEntries: record.tocEntries,
     ocrSuggestedPages: listOcrSuggestedPages(db, record.bookId),
+    ...(pendingImport ? { pendingImport } : {}),
   })
 }
 
 export function getRosettaBookInfo(
   userDataDir: string,
   fingerprint: string,
-): Result<RosettaBookInfo | null, AppError> {
+): Result<RosettaBookInfoWithCheckpoint | null, AppError> {
   if (!fingerprint.trim()) {
     return err({ code: 'INVALID_ARGUMENT', message: '缺少文件指纹' })
   }

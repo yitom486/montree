@@ -308,6 +308,7 @@ export function useAcpSession(workspaceRoot?: string) {
       hasLocalHistory: activeThreadHasLocalHistory(),
       ...(activeThreadCodeMode() ? { codeMode: true } : {}),
       mcpCodeMode: activeMcpCodeMode(),
+      antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
     })
     // 滞后响应：连接期间用户已切走（新流程 bump 了 epoch），一律丢弃
@@ -481,6 +482,7 @@ export function useAcpSession(workspaceRoot?: string) {
           hasLocalHistory: activeThreadHasLocalHistory(),
       ...(activeThreadCodeMode() ? { codeMode: true } : {}),
       mcpCodeMode: activeMcpCodeMode(),
+      antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
         })
         if (epoch !== connectionEpochRef.current) return
@@ -607,7 +609,8 @@ export function useAcpSession(workspaceRoot?: string) {
       hasLocalHistory: activeThreadHasLocalHistory(),
       ...(activeThreadCodeMode() ? { codeMode: true } : {}),
       mcpCodeMode: activeMcpCodeMode(),
-        recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
+      antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
+      recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
     })
     if (epoch !== connectionEpochRef.current || !isAcpTurnRouteCurrent(route)) return false
     if (!isOk(result)) {

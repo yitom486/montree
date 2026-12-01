@@ -16,7 +16,11 @@ Agent 工作区文件、Shell 和 Git 使用运行时的原生工具，Montree M
 
 会话级 Code mode（PTC）：能力解析与元信息合并直接复用 `@yitom/acp-client` 的 `supportsCodeMode` / `mergeSessionMeta`，不从运行时 id 推断。仅当 `initialize` 的 `agentCapabilities._meta.toolsMode.values` 显式包含 `ptc` 时，`openSessionAfterAuth` 才在 `sessionMeta` 合并 `{ toolsMode: 'ptc' }`，随 `session/new|load|resume` 下发。渲染端按线程保存请求，只对下一次新建/恢复生效；`AgentHeaderOverflowMenu` 仅在声明支持时显示开关，连接结果回带 `codeModeSupported`。
 
-Montree MCP 工具编排（`mcp/codemode-tool.ts`）：基于 `@earendil-works/pi-codemode`（QuickJS-WASM 隔离沙箱，无 Node/fs/fetch/timer）提供可选的 `montree_codemode` 工具（默认 `read-only`，可选 `full` 或 `off`）；`read-only` 仅暴露 `readOnlyHint: true` 的只读查询工具，交互卡片与提议工具（`montree_present`、`montree_generate_diagram`、`montree_propose_mark`、`montree_suggest_chapters`、`montree_text_propose`）始终保持直连。
+Montree 通过 `@earendil-works/pi-codemode` 提供独立于 ACP PTC 的 `montree_codemode`，未声明 PTC 的 Agent 也可调用。默认 `read-only` 模式只允许脚本调用只读查询。开启编排后，`tools/list` 将可编排的只读查询收进 QuickJS 目录，通过 `ALL_TOOLS` 发现名称，通过 `describeTool` 按需读取说明和参数。编辑、提议、交互卡片及视口截图保留在顶层。兼容已缓存的查询工具调用，选择 `off` 可恢复完整顶层目录，`full` 可额外手动启用脚本写入。目录副会话与翻译会话使用各自的工具目录。
+
+Code Mode 默认将文本输出限制为 12,000 字符，通过 `max_output_tokens` 估算调整字符预算。脚本内的阅读检索默认返回至多 8 条命中，可用 `limit` 请求至多 20 条。MCP 连接详情显示当前窗口每个 MCP 服务自启动以来的顶层和脚本子调用计数、失败、耗时、目录大小及返回文本字节数。目录和调用元数据复用 `acp-mcp.log` 的轮转机制，内存统计随服务关闭释放。
+
+选择 Antigravity 后，当前会话经本地 MCP 实际列出且声明 `readOnlyHint: true` 的只读 Montree 工具默认免确认（由客户端静默选择 `allow_once`）；Agent 菜单提供默认关闭的「Full mode」热开关，开启后 Montree 写入类工具（如编辑、保存、书签与 `full` 模式 `montree_codemode`）也免弹窗并即时生效，无需重启 Agent 进程。终端命令、工作区外文件与其他 MCP 工具仍走各自审批流程。
 
 渲染端入口：`apps/desktop/src/api/acp-api.ts` + `AgentPanel`。设计备忘见本地 `.plan/`（若不在仓库中）。
 
@@ -55,7 +59,7 @@ montree_markdown_guide 按需返回 Markdown 文档图解/本地交互组件格�
 ### ACP SDK 0.3.1 接入边界
 
 - 运行时从公共 Plugin 注册表解析，回调依赖公共 `HostTerminalPort`。Codex 自定义供应商优先读 Electron `userData`，并通过宿主的 TOML 合并兼容旧表名；没有宿主配置时回落 SDK 默认目录。
-- `mcp/connection-health.ts` 直接继承 `@yitom/acp-client` 的 `McpConnectionHealth` 与 `McpDiscoveryTimeoutError`（`activeClients`、`lastDiscoveredAt` 与超时类均由 SDK 提供，宿主仅保留本地化超时提示文案）。
+- `mcp/connection-health.ts` 继承 `@yitom/acp-client` 的 `McpConnectionHealth` 并复用 `McpDiscoveryTimeoutError`。宿主提供本地化超时文案，并在各窗口 MCP 服务内汇总工具调用。
 - prompt 回合已切换为 SDK 的 `sdkRequestWithActivity` + `createSdkRequestActivityController` 活动超时，并在权限审批、elicitation、终端审批期间自动暂停计时，由 `session/update`、fs/terminal I/O、MCP 快照及子进程输出自动续期；控制面已补齐 `logout`、`session/set_mode`、`session/list`、`session/delete`、URL elicitation 与 `elicitation/complete`。
 - `/internal` 留守文件和终端的 Node 实现、代理存取及环境生成、stdio 桥接与 session/close 批处理、活动请求封装、Codex 供应商配置和 Cursor 目录探测辅助函数，以及底层探针测试。运行时清单由 SDK `listAcpRuntimes()` 返回，包含已声明的 `supportTier` / `verifiedVersions` 并与渲染层策展列表合并展示。
 - 多窗口 `AsyncLocalStorage` 隔离、WSL 登录 shell / 发行版匹配的温进程复用、Codex TOML 合并、电子书/二进制别名拦截的虚拟文件系统、以及含窗口 `AsyncLocalStorage` 与 OpenCode 同会话冷启动的 MCP 恢复继续由宿主精确编排以保留桌面端既有契约。

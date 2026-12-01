@@ -43,6 +43,7 @@ function requireElectronAPI(): Result<ElectronAPI, AppError> {
 export type AcpConnectPayloadWithCodeMode = AcpConnectPayload & {
   codeMode?: boolean
   mcpCodeMode?: MontreeMcpCodeMode
+  antigravityTrustMontreeMcp?: boolean
 }
 export type AcpConnectResultWithCodeMode = AcpConnectResult & {
   codeModeSupported?: boolean
@@ -318,5 +319,12 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/delete 接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.deleteSession(payload)
+  },
+
+  async setAntigravityMcpWriteTrust(enabled: boolean): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1?.setAntigravityMcpWriteTrust) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP MCP 审批设置接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.setAntigravityMcpWriteTrust(enabled)
   },
 }

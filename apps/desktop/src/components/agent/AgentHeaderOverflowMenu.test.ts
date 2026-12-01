@@ -117,6 +117,17 @@ describe('AgentHeaderOverflowMenu', () => {
     expect(onInspectSkills).toHaveBeenCalledOnce()
   })
 
+  it('shows an opt-in checkbox for Montree MCP write approval when Antigravity is selected', async () => {
+    const onChangeAntigravityMcpTrust = vi.fn()
+    await renderMenu({ ...handlers(), floating: false, onChangeAntigravityMcpTrust })
+    await ensureOpen()
+    const item = Array.from(document.body.querySelectorAll('[role="menuitemcheckbox"]'))
+      .find(node => node.textContent?.includes('Full mode'))
+    expect(item?.getAttribute('aria-checked')).toBe('false')
+    await act(async () => { item?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    expect(onChangeAntigravityMcpTrust).toHaveBeenCalledWith(true)
+  })
+
   it('仅在支持 logout 且已提供回调时展示退出 Agent 登录并透传触发与禁用态', async () => {
     const onLogout = vi.fn()
     await renderMenu({ ...handlers(), floating: false, logoutSupported: false, onLogout })

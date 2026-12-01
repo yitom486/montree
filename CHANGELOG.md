@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+- **升级 `@yitom/acp-client@0.3.3` 与 Antigravity `Full mode` 热开关**：从 npm 升级至 `@yitom/acp-client@0.3.3`，对接会话级 MCP 工具白名单匹配协议（`matchTrustedMcpToolPermission`）与会话 `modes` 透出；Antigravity 下经本地 MCP 实际发现且声明只读的 Montree 内置工具默认免弹窗（静默单次 `allow_once`，失连自动 fail-closed），Agent 菜单新增默认关闭的 **`Full mode`** 热开关，开启后写入类内置工具即时免确认且无需重启 Agent 进程，不影响终端与外部 MCP 审批。
+
+- **罗盘 PDF 入库断点续传（Durable Rosetta）**：书库 Schema 升级至 v8 并持久化 `import_plan` 检查点，中途取消或重新打开文档后保留已解析页并支持一键继续入库；同步拦截未完结书库的内容审计、容错处理损坏的续传计划，并补齐检查点续传端到端测试。
+
+- **MCP 资源检查与 Code mode 沙箱加固**：Agent 资源弹窗展示实时 MCP 连接与工具发现明细，修复 `montree_codemode` QuickJS-WASM 并发槽位回收竞态并完善构建产物验证。
+
 ---
 
 ## [0.4.36] - 2026-12-01

@@ -65,6 +65,7 @@ describe('book-db schema', () => {
     db.exec('ALTER TABLE blocks DROP COLUMN extract_version')
     db.exec('DROP INDEX IF EXISTS idx_marks_anchor_key')
     db.exec('ALTER TABLE marks DROP COLUMN anchor_key')
+    db.exec('ALTER TABLE books DROP COLUMN import_plan')
     db.exec('PRAGMA user_version = 3')
     db.prepare(
       `INSERT INTO books

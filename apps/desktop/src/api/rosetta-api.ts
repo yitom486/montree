@@ -6,7 +6,6 @@ import type {
   RosettaBodyWatermarkApplyResult,
   RosettaBodyWatermarkPreviewPayload,
   RosettaBodyWatermarkPreviewResult,
-  RosettaBookInfo,
   RosettaImportPayload,
   RosettaImportStats,
   RosettaImportStatus,
@@ -17,6 +16,7 @@ import type {
   RosettaTocRebuildPayload,
   RosettaTocRebuildResult,
 } from '@yitom/contracts'
+import type { RosettaBookInfoWithCheckpoint } from '../../contracts/rosetta'
 
 function getElectronAPI() {
   return typeof window !== 'undefined' ? window.electronAPI : undefined
@@ -40,7 +40,7 @@ export const rosettaApi = {
     return getElectronAPI()?.onRosettaImportStatus(callback)
   },
 
-  async getBookInfo(fingerprint: string): Promise<Result<RosettaBookInfo | null, AppError>> {
+  async getBookInfo(fingerprint: string): Promise<Result<RosettaBookInfoWithCheckpoint | null, AppError>> {
     const api = getElectronAPI()
     if (!api?.getRosettaBookInfo) {
       return err({ code: 'API_UNAVAILABLE', message: '罗盘查询 API 不可用' })

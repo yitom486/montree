@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test, expect, type Page } from '@playwright/test'
@@ -23,6 +23,48 @@ async function openViaQuickOpen(window: Page, fileName: string, query: string): 
 }
 
 test.describe('PDF Agent 正文（主进程 inspector）', () => {
+  test('打开文档时显示罗盘检查点，继续入库后显示完整索引', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'montree-e2e-rosetta-checkpoint-'))
+    const { pdfName } = await writeReaderSmokeWorkspace(workspace)
+    const filePath = join(workspace, pdfName)
+    const fileFingerprint = `${filePath}|${(await stat(filePath)).size}`
+    const app = await launchBuiltApp({ E2E_AUTO_OPEN_PATH: workspace })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      const cancelled = await window.evaluate(async ({ filePath, fileFingerprint, pdfName }) => {
+        const api = window.electronAPI!
+        const pending = api.importBookToRosetta({
+          filePath,
+          fileFingerprint,
+          title: pdfName,
+          format: 'pdf',
+          pageCount: 1,
+          toc: [{ title: '第 1 页', realPage: 1, level: 0 }],
+          preferNative: true,
+        })
+        api.cancelRosettaImport()
+        return pending
+      }, { filePath, fileFingerprint, pdfName })
+      expect(cancelled).toMatchObject({ ok: false, error: { code: 'CANCELLED' } })
+
+      await window.getByRole('button', { name: '更多操作', exact: true }).click()
+      await window.getByRole('menuitem', { name: /打开文件夹/ }).click()
+      await openViaQuickOpen(window, pdfName, pdfName)
+      const resume = window.getByRole('button', { name: '继续入库 0/1' })
+      await expect(resume).toBeVisible()
+      await resume.click()
+      const indexed = window.getByText('已入库', { exact: true })
+      const importError = window.locator('[data-sonner-toast][data-type="error"]').filter({ hasText: /罗盘/ })
+      await expect(indexed.or(importError).first()).toBeVisible({ timeout: 25_000 })
+      expect(await importError.allTextContents()).toEqual([])
+      await expect(indexed).toBeVisible()
+    } finally {
+      await app.close()
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
   test('生产包解析整档且 Agent 正文走 inspector 路径', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'montree-e2e-pdf-structure-'))
     const { pdfName } = await writeReaderSmokeWorkspace(workspace)

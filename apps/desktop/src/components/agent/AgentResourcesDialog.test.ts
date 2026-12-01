@@ -45,6 +45,8 @@ const inspection = {
     discoveries: 2,
     disconnects: 0,
     lastDiscoveredAt: '2026-10-23T00:00:00.000Z',
+    lastCatalogBytes: 34567,
+    toolUsage: [{ name: 'montree_read', directCalls: 1, scriptCalls: 3, failures: 1, durationMs: 40, returnedTextBytes: 186, outputLimits: 0 }],
     tools: [],
   }],
 }

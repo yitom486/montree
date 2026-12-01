@@ -7,7 +7,8 @@ import { createPackage } from '@electron/asar'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { stripTypeScriptTypes } from 'node:module'
+import * as nodeModule from 'node:module'
+import { transform as stripWithSucrase } from 'sucrase'
 import { Client, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { getAcpContext, runInAcpContext, forgetAcpContext } from '../acp-context'
@@ -29,7 +30,11 @@ const runtimeDirectory = mkdtempSync(join(tmpdir(), 'montree-stdio-test-'))
 const runtimeEntry = join(runtimeDirectory, 'mcp-stdio.js')
 beforeAll(() => {
   const source = readFileSync(resolve('apps/desktop/electron/mcp-stdio.ts'), 'utf8')
-  writeFileSync(runtimeEntry, stripTypeScriptTypes(source))
+  const stripFn = (nodeModule as { stripTypeScriptTypes?: (code: string) => string }).stripTypeScriptTypes
+  const js = typeof stripFn === 'function'
+    ? stripFn(source)
+    : stripWithSucrase(source, { transforms: ['typescript'] }).code
+  writeFileSync(runtimeEntry, js)
   writeFileSync(join(runtimeDirectory, 'package.json'), '{"type":"module"}')
 })
 afterAll(() => {
@@ -162,13 +167,29 @@ describe('window MCP stdio', () => {
     const list = await ca.request('tools/list')
     expect(ha.health?.discoveries).toBe(1)
     expect(ha.health?.hasDiscoveredClient).toBe(true)
-    expect(list.result.tools.map((tool: { name: string }) => tool.name)).toContain('montree_get_selection')
+    expect(ha.health?.lastCatalogBytes).toBe(Buffer.byteLength(JSON.stringify(list.result)))
+    const names = list.result.tools.map((tool: { name: string }) => tool.name)
+    expect(names).toContain('montree_codemode')
+    expect(names).not.toContain('montree_get_selection')
+    expect(ha.health?.hasListedTool('montree_codemode')).toBe(true)
+    expect(ha.health?.hasListedReadOnlyTool('montree_codemode')).toBe(true)
+    expect(ha.health?.hasListedTool('montree_text_edit')).toBe(true)
+    expect(ha.health?.hasListedReadOnlyTool('montree_text_edit')).toBe(false)
+    expect(ha.health?.hasListedTool('montree_get_selection')).toBe(false)
     const read = { name: 'montree_read', arguments: { scope: 'viewport' } }
     expect((await ca.request('tools/call', read)).result.content[0].text).toBe('window A')
     expect((await cb.request('tools/call', read)).result.content[0].text).toBe('window B')
+    const script = { name: 'montree_codemode', arguments: { code: "return await tools.montree_read({ scope: 'viewport' })" } }
+    expect((await ca.request('tools/call', script)).result).toMatchObject({ content: [{ type: 'text', text: 'window A' }] })
+    expect(ha.health?.getToolUsage()).toMatchObject([
+      { name: 'montree_read', directCalls: 1, scriptCalls: 1, returnedTextBytes: 8 },
+      { name: 'montree_codemode', directCalls: 1, scriptCalls: 0, returnedTextBytes: 8 },
+    ])
+    expect(hb.health?.getToolUsage()).toMatchObject([{ name: 'montree_read', directCalls: 1, scriptCalls: 0 }])
     ca.child.stdin.end()
     await expect.poll(() => ha.health?.disconnects).toBe(1)
     expect(ha.health?.hasDiscoveredClient).toBe(false)
+    expect(ha.health?.hasListedTool('montree_codemode')).toBe(false)
     const discovery = ha.health!.waitForDiscovery(ha.health!.discoveries, new AbortController().signal)
     expect(await runInAcpContext(a, () => startWindowMcpServer({ readSnapshot: async () => 'incorrect replacement' }))).toBe(ha)
     const reconnected = client(ha)
@@ -208,6 +229,7 @@ describe('window MCP stdio', () => {
       const log = readFileSync(join(directory, 'acp-mcp.log'), 'utf8')
       expect(log).toContain('mcp.request')
       expect(log).toContain('montree_read')
+      expect(log).toContain('"outputTextBytes":17')
       expect(log).not.toContain('private selection')
       expect(log).not.toContain(handle.authToken)
       expect(log).not.toContain(handle.url)

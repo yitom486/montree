@@ -151,6 +151,7 @@ describe('ACP 工作区绑定会话集成测试', () => {
       resumeSessionId: undefined,
       hasLocalHistory: false,
       mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
+      antigravityTrustMontreeMcp: false,
       recoverToolCallIds: [],
     })
 

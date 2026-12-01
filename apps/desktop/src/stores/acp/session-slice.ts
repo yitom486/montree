@@ -38,6 +38,7 @@ export interface SessionSlice {
   deleteSessionSupported: boolean
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
   mcpCodeMode: MontreeMcpCodeMode
+  antigravityTrustMontreeMcp: boolean
   preferredConfigByRuntime: AcpPreferredConfigMap
   /**
    * 当前连接确认的 prompt 模式（内存态，不持久化）：
@@ -63,6 +64,7 @@ export interface SessionSlice {
   setCodeModeSupported: (supported: boolean) => void
   setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
+  setAntigravityTrustMontreeMcp: (enabled: boolean) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (
@@ -100,6 +102,7 @@ export const createSessionSlice: StateCreator<
   listSessionsSupported: false,
   deleteSessionSupported: false,
   mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
+  antigravityTrustMontreeMcp: false,
   preferredConfigByRuntime: {},
   modelCatalogByRuntime: {},
   sessionPromptMode: 'compatibility',
@@ -213,6 +216,7 @@ export const createSessionSlice: StateCreator<
       deleteSessionSupported: caps.deleteSession === true,
     }),
   setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),
+  setAntigravityTrustMontreeMcp: (enabled) => set({ antigravityTrustMontreeMcp: enabled }),
   setPrompting: (prompting) => set({ prompting }),
   setModelCatalog: (runtimeId, catalog) =>
     set((s) => {

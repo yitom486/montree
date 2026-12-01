@@ -8,7 +8,7 @@ import type { DatabaseSync } from 'node:sqlite'
  * 但 SQLite 表恒有隐式 rowid，marks_fts 挂 content_rowid='rowid' 照样成立。
  */
 
-export const BOOK_DB_SCHEMA_VERSION = 7
+export const BOOK_DB_SCHEMA_VERSION = 8
 
 const MIGRATION_V1 = `
 CREATE TABLE IF NOT EXISTS books (
@@ -183,6 +183,7 @@ CREATE INDEX IF NOT EXISTS idx_review_log_card_time ON review_log (card_id, revi
   // 由 open-book-db 经 marks-anchor-backfill 补（只碰 anchor_key = '' 的行，幂等）。
   7: `ALTER TABLE marks ADD COLUMN anchor_key TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_marks_anchor_key ON marks (anchor_key);`,
+  8: `ALTER TABLE books ADD COLUMN import_plan TEXT;`,
 }
 
 export function getBookDbVersion(db: DatabaseSync): number {
@@ -207,8 +208,15 @@ export function migrateBookDb(db: DatabaseSync): { migrated: boolean; version: n
   for (const version of pending) {
     const sql = MIGRATIONS[version]
     if (!sql) continue
-    db.exec(sql)
-    db.exec(`PRAGMA user_version = ${version}`)
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.exec(sql)
+      db.exec(`PRAGMA user_version = ${version}`)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
   }
   const next = pending.length > 0 ? (pending[pending.length - 1] as number) : current
   return { migrated: pending.length > 0, version: next }

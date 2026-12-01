@@ -50,6 +50,24 @@ describe('searchReaderContent', () => {
     }
   })
 
+  it('按传入的命中上限结束遍历，并返回可解析的截断结果', async () => {
+    const unregister = registerReaderContent({
+      filePath: '/book/demo.epub',
+      getCurrentText: () => '',
+      iterateUnits: async function* () {
+        yield { label: '第一章', text: '正文王道计正文' }
+        yield { label: '第二章', text: '更长的王道计证据' }
+      },
+    })
+    try {
+      const result = await searchReaderContent('王道计', 1)
+      expect(result).toMatchObject({ hits: [{ label: '第一章' }], truncated: true, preciseTotal: false })
+      expect((await searchReaderContent('王道计')).hits).toHaveLength(2)
+    } finally {
+      unregister()
+    }
+  })
+
   it('provider 标 index 时来源为 index，hits 算法相同', async () => {
     const unregister = registerReaderContent({
       filePath: '/book/indexed.pdf',

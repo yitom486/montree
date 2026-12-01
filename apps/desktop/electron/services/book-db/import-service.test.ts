@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { ok } from '@yitom/contracts'
 import type { PdfOcrPageCache } from '@yitom/contracts'
 import { migrateBookDb } from './schema'
 import { countBookBlocks } from './queries'
+import { getCompletedPages } from './import-book'
+import { closeBookDb, openBookDb } from './open-book-db'
+import { getRosettaBookInfo } from './query-service'
 import { isRosettaImportActive, importScannedBookToDb, formatRosettaImportDoneMessage, ROSETTA_CLEAN_VERSION, type RosettaImportDeps } from './import-service'
 
 // 最小 fake：3 页书，每页回固定标题行 + 正文行 + span
@@ -57,6 +63,91 @@ const basePayload = {
 }
 
 describe('importScannedBookToDb', () => {
+  it('persists intent before OCR and resumes only missing pages after reopening the database', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'rosetta-checkpoint-'))
+    const fingerprint = basePayload.fileFingerprint
+    const requested: number[][] = []
+    const dpis: number[] = []
+    let source = 'original'
+    let missing = true
+    const loadInspector = (async () => ({
+      OcrMode: { Auto: 'Auto' },
+      processPdfWithOcr: async (_data: unknown, options: { pageNumbers: number[]; dpi: number }) => {
+        requested.push(options.pageNumbers)
+        dpis.push(options.dpi)
+        const pages = options.pageNumbers.filter(page => !missing || page !== 2)
+        return { pages: pages.map(page => ({ pageNumber: page, markdown: page === 3 ? '' : `第 ${page} 页正文` })) }
+      },
+    })) as unknown as FakeLoader
+    const deps = {
+      readPdf: async () => Buffer.from(source),
+      ensureRuntime: async () => {
+        const info = getRosettaBookInfo(directory, fingerprint)
+        expect(info).toMatchObject({ ok: true, value: { pendingImport: { totalPages: 3 } } })
+        return ok({ modelDir: 'models' })
+      },
+      loadInspector,
+    }
+    try {
+      const partial = await importScannedBookToDb(directory, basePayload, undefined, deps)
+      expect(partial).toMatchObject({ ok: false, error: { message: expect.stringContaining('2/3') } })
+      closeBookDb(directory, fingerprint)
+      expect(getRosettaBookInfo(directory, fingerprint)).toMatchObject({ ok: true, value: { pendingImport: { donePages: 2, totalPages: 3 } } })
+
+      source = 'modified'
+      const changed = await importScannedBookToDb(directory, basePayload, undefined, deps)
+      expect(changed).toMatchObject({ ok: false, error: { message: expect.stringContaining('已变化') } })
+      expect(requested).toEqual([[1, 2, 3]])
+
+      source = 'original'
+      missing = false
+      const resumed = await importScannedBookToDb(directory, { ...basePayload, scale: 3, toc: [] }, undefined, deps)
+      expect(resumed).toMatchObject({ ok: true, value: { pages: 3, blocks: 2 } })
+      expect(requested).toEqual([[1, 2, 3], [2]])
+      expect(dpis).toEqual([144, 144])
+      closeBookDb(directory, fingerprint)
+      expect(getRosettaBookInfo(directory, fingerprint)).toMatchObject({ ok: true, value: { pages: 3, blocks: 2, chapters: 2 } })
+      const db = openBookDb(directory, fingerprint)
+      expect([...getCompletedPages(db, 1)]).toEqual([1, 2, 3])
+    } finally {
+      closeBookDb(directory, fingerprint)
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('rolls back index blocks when the matching checkpoint cannot be written', async () => {
+    const db = openMemDb()
+    try {
+      db.exec(`CREATE TRIGGER fail_checkpoint BEFORE UPDATE OF completed_pages ON books
+        BEGIN SELECT RAISE(ABORT, 'checkpoint unavailable'); END;`)
+      const result = await importScannedBookToDb('unused-user-data', basePayload, undefined, memDeps([], db))
+      expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('checkpoint unavailable') } })
+      expect(countBookBlocks(db, 1)).toBe(0)
+      expect(getCompletedPages(db, 1).size).toBe(0)
+      expect(db.prepare('SELECT import_plan FROM books WHERE id = 1').get()).toMatchObject({ import_plan: expect.any(String) })
+    } finally {
+      db.close()
+    }
+  })
+
+  it('rejects resume with a clear message when stored import_plan is corrupted', async () => {
+    const db = openMemDb()
+    try {
+      const first = await importScannedBookToDb('unused-user-data', basePayload, {
+        shouldCancel: () => true,
+      }, memDeps([], db))
+      expect(first).toMatchObject({ ok: false, error: { code: 'CANCELLED' } })
+      db.prepare("UPDATE books SET import_plan = '{broken-json' WHERE id = 1").run()
+      const resumed = await importScannedBookToDb('unused-user-data', basePayload, undefined, memDeps([], db))
+      expect(resumed).toMatchObject({
+        ok: false,
+        error: { code: 'OCR_FAILED', message: expect.stringContaining('导入计划损坏') },
+      })
+    } finally {
+      db.close()
+    }
+  })
+
   it('全量导入：单次调用→入库→阶段进度', async () => {
     const calls: string[] = []
     const progress: [number, number, string][] = []

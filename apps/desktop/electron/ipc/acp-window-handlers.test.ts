@@ -32,6 +32,7 @@ vi.mock('../services/acp/acp-connection', async (importOriginal) => {
     authenticateAcp: vi.fn(),
     logoutAcp: mocks.logout,
     detachSdkStreamNow: actual.detachSdkStreamNow,
+    setAntigravityTrustMontreeWrites: actual.setAntigravityTrustMontreeWrites,
   }
 })
 vi.mock('../services/acp/process-manager', async (importOriginal) => ({
@@ -293,5 +294,8 @@ describe('window-owned ACP IPC', () => {
     const blockedDelete = await invoke(a, ACP_V1_IPC.deleteSession, { sessionId: 'foreign-session' })
     expect(blockedDelete.ok).toBe(false)
     expect(blockedDelete.error.message).toContain('其他窗口')
+    expect((await invoke(a, ACP_V1_IPC.setAntigravityMcpWriteTrust, true)).ok).toBe(true)
+    expect(withAcpWindow(a.webContents, () => acpState.antigravityTrustMontreeWrites)).toBe(true)
+    expect(withAcpWindow(b.webContents, () => acpState.antigravityTrustMontreeWrites)).toBe(false)
   })
 })

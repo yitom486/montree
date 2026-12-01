@@ -79,6 +79,7 @@ export interface AcpUiStore {
   deleteSessionSupported: boolean
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
   mcpCodeMode: MontreeMcpCodeMode
+  antigravityTrustMontreeMcp: boolean
   /**
    * Cursor 横杠 canonical 模型目录（内存态，不持久化）：
    * connect 成功写入，disconnect/切换清空。见 session-slice。
@@ -156,6 +157,7 @@ export interface AcpUiStore {
   setCodeModeSupported: (supported: boolean) => void
   setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
+  setAntigravityTrustMontreeMcp: (enabled: boolean) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (

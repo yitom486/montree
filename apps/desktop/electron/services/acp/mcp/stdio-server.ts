@@ -15,15 +15,24 @@ const states = new WeakMap<AcpContext, Map<string, Promise<MontreeMcpServerHandl
 const MAX_AUTH_BYTES = 1024
 const MAX_MCP_BYTES = 256 * 1024
 
+interface CatalogToolEntry {
+  name: string
+  readOnly: boolean
+}
+
 class WindowStdioTransport extends StdioServerTransport {
-  constructor(private socket: Socket, private onCatalogSent: (count: number) => void) {
+  constructor(private socket: Socket, private onCatalogSent: (entries: CatalogToolEntry[], bytes: number) => void) {
     super(socket, socket, { maxBufferSize: MAX_MCP_BYTES })
   }
 
   override async send(message: JSONRPCMessage): Promise<void> {
     await super.send(message)
     if (!this.socket.destroyed && isJSONRPCResultResponse(message) && Array.isArray(message.result.tools)) {
-      this.onCatalogSent(message.result.tools.length)
+      const entries: CatalogToolEntry[] = message.result.tools.map((tool: { name: string; annotations?: { readOnlyHint?: boolean } }) => ({
+        name: tool.name,
+        readOnly: tool.annotations?.readOnlyHint === true,
+      }))
+      this.onCatalogSent(entries, Buffer.byteLength(JSON.stringify(message.result)))
     }
   }
 
@@ -55,14 +64,14 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
   const nonce = randomBytes(16).toString('hex')
   const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\montree-${nonce}` : join(tmpdir(), `montree-${nonce}.sock`)
   const token = randomBytes(24).toString('hex')
+  const health = new McpConnectionHealth()
   const { factory, toolCount } = createScopedToolServer(
     label,
     context,
     owner.purpose === 'translation' ? 'translation' : scope,
-    owner.purpose !== 'translation' && scope === 'full' ? { getCodeMode: () => acpState.mcpCodeMode } : undefined,
+    { getCodeMode: () => acpState.mcpCodeMode, health },
   )
   const sockets = new Set<Socket>()
-  const health = new McpConnectionHealth()
   const server = createServer(bindAcpContext((socket) => {
     sockets.add(socket)
     let authenticated = false
@@ -95,9 +104,10 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
         // The first MCP request may arrive in the same chunk as the pipe credentials.
         if (newline + 1 < chunk.length) socket.unshift(chunk.subarray(newline + 1))
         serveStdio(factory, {
-          transport: new WindowStdioTransport(socket, bindAcpContext((count) => {
+          transport: new WindowStdioTransport(socket, bindAcpContext((entries, bytes) => {
             health.discovered(socket)
-            logAcpDiagnostic('mcp.request', { server: label, method: 'tools/list', toolCount: count, failed: false })
+            health.recordCatalog(entries, bytes)
+            logAcpDiagnostic('mcp.request', { server: label, method: 'tools/list', toolCount: entries.length, catalogBytes: bytes, failed: false })
           })),
           onerror: bindAcpContext(() => logAcpDiagnostic('mcp.pipe.error', { server: label })),
         })

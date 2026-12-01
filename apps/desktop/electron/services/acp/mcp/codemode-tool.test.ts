@@ -11,6 +11,7 @@ import { DOCUMENT_TOOLS } from './document-tools'
 import { adaptMontreeTools } from './montree-mcp-server'
 import { INKDOWN_MCP_TOOLS } from './inkdown-mcp-tools'
 import { READER_VISUAL_TOOLS } from './reader-visual-tools'
+import { McpConnectionHealth } from './connection-health'
 
 const ALL_FULL_TOOLS = [
   ...adaptMontreeTools(INKDOWN_MCP_TOOLS),
@@ -22,12 +23,13 @@ async function withCodemodeServer(
   mode: MontreeMcpCodeMode,
   readSnapshot: (resource: string, args?: Record<string, unknown>) => Promise<string>,
   run: (client: Client) => Promise<void>,
+  health?: McpConnectionHealth,
 ) {
   const { factory } = createScopedToolServer(
     'test',
     { readSnapshot },
     'full',
-    { getCodeMode: () => mode },
+    { getCodeMode: () => mode, health },
   )
   const server = factory()
   const client = new Client({ name: 'montree-codemode-test', version: '1' })
@@ -99,7 +101,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
     const readSnapshot = vi.fn(async () => 'ok')
     await withCodemodeServer('off', readSnapshot, async (client) => {
       const { tools } = await client.listTools()
-      expect(tools.map((t) => t.name)).not.toContain(MONTREE_CODEMODE_TOOL_NAME)
+      expect(tools.map(tool => tool.name)).toEqual(ALL_FULL_TOOLS.map(tool => tool.name))
     })
   })
 
@@ -107,7 +109,14 @@ describe('montree_codemode QuickJS sandbox integration', () => {
     const readSnapshot = vi.fn(async (resource: string) => `snap:${resource}`)
     await withCodemodeServer('read-only', readSnapshot, async (client) => {
       const { tools } = await client.listTools()
-      expect(tools.map((t) => t.name)).toContain(MONTREE_CODEMODE_TOOL_NAME)
+      const names = tools.map(tool => tool.name)
+      expect(names).toEqual(expect.arrayContaining([
+        MONTREE_CODEMODE_TOOL_NAME, 'montree_text_edit', 'montree_text_propose',
+        'montree_present', 'montree_capture_viewport',
+      ]))
+      expect(names).not.toContain('montree_read')
+      expect(names).not.toContain('montree_text_read')
+      expect(JSON.stringify(tools).length).toBeLessThan(JSON.stringify(ALL_FULL_TOOLS).length)
 
       const res1 = await client.callTool({
         name: MONTREE_CODEMODE_TOOL_NAME,
@@ -120,14 +129,18 @@ describe('montree_codemode QuickJS sandbox integration', () => {
             const sig = await describeTool('montree_read');
             store('lastToc', toc);
             text(toc + '|' + vp);
-            return { hasSig: sig.includes('montree_read'), hasWriteTool: 'montree_text_edit' in tools };
+            return {
+              hasSig: sig.includes('montree_read'),
+              listedInSandbox: ALL_TOOLS.some(tool => tool.name === 'montree_read'),
+              hasWriteTool: 'montree_text_edit' in tools
+            };
           `,
         },
       })
       expect(res1.isError).toBeUndefined()
       const texts1 = res1.content.filter((b) => b.type === 'text').map((b) => b.text)
       expect(texts1[0]).toBe('snap:toc.json|snap:viewport.txt')
-      expect(JSON.parse(texts1[1]!)).toEqual({ hasSig: true, hasWriteTool: false })
+      expect(JSON.parse(texts1[1]!)).toEqual({ hasSig: true, listedInSandbox: true, hasWriteTool: false })
 
       const res2 = await client.callTool({
         name: MONTREE_CODEMODE_TOOL_NAME,
@@ -135,6 +148,10 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       })
       expect(res2.isError).toBeUndefined()
       expect(res2.content).toEqual([{ type: 'text', text: 'snap:toc.json' }])
+
+      // An already-running Agent may still have an older direct schema cached.
+      expect(await client.callTool({ name: 'montree_read', arguments: { scope: 'toc' } }))
+        .toMatchObject({ content: [{ type: 'text', text: 'snap:toc.json' }] })
     })
   }, 20_000)
 
@@ -162,6 +179,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
 
   it('enforces @options validation and output token truncation', async () => {
     const readSnapshot = vi.fn(async () => 'x'.repeat(2500))
+    const health = new McpConnectionHealth()
     await withCodemodeServer('read-only', readSnapshot, async (client) => {
       const badOptions = await client.callTool({
         name: MONTREE_CODEMODE_TOOL_NAME,
@@ -181,6 +199,26 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       const joined = truncated.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
       expect(joined).toContain('截断')
       expect((truncated.content[0] as { text: string }).text.length).toBe(1000)
+    }, health)
+    expect(health.getToolUsage()).toMatchObject([
+      { name: MONTREE_CODEMODE_TOOL_NAME, directCalls: 2, failures: 1, outputLimits: 1 },
+      { name: 'montree_read', scriptCalls: 1, returnedTextBytes: 0 },
+    ])
+  }, 20_000)
+
+  it('bounds default output and search hits, with a caller override for search', async () => {
+    const readSnapshot = vi.fn(async () => 'x')
+    await withCodemodeServer('read-only', readSnapshot, async (client) => {
+      const argumentsFor = (code: string) => ({ name: MONTREE_CODEMODE_TOOL_NAME, arguments: { code } })
+      const result = await client.callTool(argumentsFor("return 'x'.repeat(11999) + '😀'"))
+      expect(result.content).toEqual([
+        { type: 'text', text: 'x'.repeat(11999) },
+        { type: 'text', text: expect.stringContaining('12000 字符截断') },
+      ])
+      await client.callTool(argumentsFor("return await tools.montree_read({ scope: 'search', query: '关键词' })"))
+      expect(readSnapshot).toHaveBeenLastCalledWith('search', { query: '关键词', limit: 8 })
+      await client.callTool(argumentsFor("return await tools.montree_read({ scope: 'search', query: '关键词', limit: 20 })"))
+      expect(readSnapshot).toHaveBeenLastCalledWith('search', { query: '关键词', limit: 20 })
     })
   }, 20_000)
 

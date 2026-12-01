@@ -43,7 +43,9 @@ async function handle(message) {
   if (!method) { permissions.get(id)?.(message.result ?? { __error: message.error }); permissions.delete(id); return }
   if (method === 'initialize') {
     formElicitation = params.clientCapabilities?.elicitation?.form != null
-    result(id, { protocolVersion: 1, agentInfo: { name: 'mock-window', version: '1' }, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true }, promptCapabilities: { image: true }, _meta: { toolsMode: { values: ['native', 'ptc'] } } }, authMethods: [] })
+    const agentCapabilities = { loadSession: true, mcpCapabilities: { http: true }, promptCapabilities: { image: true } }
+    if (process.env.E2E_ACP_NO_PTC !== '1') agentCapabilities._meta = { toolsMode: { values: ['native', 'ptc'] } }
+    result(id, { protocolVersion: 1, agentInfo: { name: 'mock-window', version: '1' }, agentCapabilities, authMethods: [] })
   } else if (method === 'session/new' || method === 'session/load' || method === 'session/resume') {
     const sessionId = params.sessionId || `mock-${process.pid}-${++sequence}`
     sessions.set(sessionId, { cwd: params.cwd, mcp: params.mcpServers?.[0], meta: params._meta, configOptions: config() })
@@ -225,8 +227,18 @@ async function handle(message) {
       output = `MCP_CALLED:${name}`
     } else if (command === 'tools') {
       const { mcp } = sessions.get(sessionId)
-      const rpc = await mcpRequest(mcp, 'tools/list')
-      output = `TOOLS:${sessionId}|${rpc.result.tools.map((tool) => tool.name).join(',')}`
+      const catalog = await mcpRequest(mcp, 'tools/list')
+      const names = catalog.result.tools.map((tool) => tool.name)
+      output = `TOOLS:${sessionId}|${names.join(',')}`
+      if (names.includes('montree_codemode')) {
+        const signature = await mcpRequest(mcp, 'tools/call', {
+          name: 'montree_codemode',
+          arguments: { code: "return await describeTool('montree_read')" },
+        })
+        output += !signature.result.isError && signature.result.content[0].text.includes('montree_read(args:')
+          ? '|SIGNATURE_OK'
+          : '|SIGNATURE_FAILED'
+      }
     } else if (command === 'read') {
       const { mcp, cwd } = sessions.get(sessionId)
       const rpc = await mcpRequest(mcp, 'tools/call', { name: 'montree_read', arguments: { scope: 'viewport' } })

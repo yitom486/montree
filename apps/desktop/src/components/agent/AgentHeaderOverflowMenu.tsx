@@ -36,6 +36,8 @@ export interface AgentHeaderOverflowMenuProps {
   /** Montree MCP 工具编排模式（off / read-only / full） */
   mcpCodeMode?: MontreeMcpCodeMode
   onChangeMcpCodeMode?: (mode: MontreeMcpCodeMode) => void
+  antigravityTrustMontreeMcp?: boolean
+  onChangeAntigravityMcpTrust?: (enabled: boolean) => void
   onNewThread: () => void
   onClearMessages: () => void
   onMinimizeToCapsule?: () => void
@@ -56,6 +58,8 @@ export function AgentHeaderOverflowMenu({
   onToggleCodeMode,
   mcpCodeMode = DEFAULT_MONTREE_MCP_CODE_MODE,
   onChangeMcpCodeMode,
+  antigravityTrustMontreeMcp = false,
+  onChangeAntigravityMcpTrust,
   onNewThread,
   onClearMessages,
   onMinimizeToCapsule,
@@ -101,6 +105,11 @@ export function AgentHeaderOverflowMenu({
             Code mode（PTC）
           </DropdownMenuCheckboxItem>
         ) : null}
+        {onChangeAntigravityMcpTrust && <DropdownMenuCheckboxItem
+          checked={antigravityTrustMontreeMcp}
+          onCheckedChange={checked => onChangeAntigravityMcpTrust(checked === true)}
+          title="只读内置工具默认免确认；开启 Full mode 后，Montree 编辑、保存、书签等写入工具也免弹窗（即时生效，不影响终端与外部 MCP 审批）。"
+        >Full mode</DropdownMenuCheckboxItem>}
         {onChangeMcpCodeMode ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>

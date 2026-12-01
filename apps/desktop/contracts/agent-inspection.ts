@@ -18,6 +18,15 @@ export interface InspectedSkill {
   modifiedAt: string
 }
 export interface SkillDetail extends InspectedSkill { content: string }
+export interface McpToolUsage {
+  name: string
+  directCalls: number
+  scriptCalls: number
+  failures: number
+  durationMs: number
+  returnedTextBytes: number
+  outputLimits: number
+}
 export interface InspectedMcp {
   id: string
   name: string
@@ -29,6 +38,8 @@ export interface InspectedMcp {
   discoveries: number
   disconnects: number
   lastDiscoveredAt: string | null
+  lastCatalogBytes: number | null
+  toolUsage: McpToolUsage[]
   tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>
 }
 export interface AgentInspection {

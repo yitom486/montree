@@ -187,6 +187,7 @@ export interface ImportBookMeta {
   pageCount: number
   pageOffset: number
   cleanVersion: string
+  importPlan?: string
 }
 
 /**
@@ -201,6 +202,9 @@ export function ensureImportBookRow(
   migrateBookDb(db)
   const existing = findBookId(db, meta.fingerprint)
   if (existing && existing.cleanVersion === meta.cleanVersion) {
+    if (meta.importPlan) {
+      db.prepare('UPDATE books SET import_plan = ? WHERE id = ? AND import_plan IS NULL').run(meta.importPlan, existing.id)
+    }
     return { bookId: existing.id, fresh: false }
   }
   const now = Date.now()
@@ -215,8 +219,8 @@ export function ensureImportBookRow(
     const bookResult = db
       .prepare(
         `INSERT INTO books
-          (fingerprint, title, source_path, format, page_count, page_offset, clean_version, completed_pages, toc_signature, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)`,
+          (fingerprint, title, source_path, format, page_count, page_offset, clean_version, completed_pages, toc_signature, import_plan, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)`,
       )
       .run(
         meta.fingerprint,
@@ -227,6 +231,7 @@ export function ensureImportBookRow(
         meta.pageOffset,
         meta.cleanVersion,
         tocSignature,
+        meta.importPlan ?? null,
         now,
         now,
       )
@@ -308,6 +313,8 @@ export interface ImportChunkInput {
   ocrPages?: ReadonlySet<number>
   /** P1.1：写入块的 extract_version（调用方传清洗管线版本；缺省 ''） */
   extractVersion?: string
+  /** 保存本次真实返回的页，包括空白页及保留既有 OCR 结果的页。 */
+  checkpoint?: boolean
 }
 
 /** 本页来源：显式路由集合优先，否则有可用 spans 即 ocr */
@@ -369,11 +376,15 @@ export function importBookChunk(
     )
   }
   const nativePages = validPages.filter((page) => incomingSource.get(page) === 'native')
-  const fenced = findProtectedPages(db, input.bookId, nativePages)
-  const writablePages = validPages.filter((page) => !fenced.has(page))
-  if (writablePages.length === 0) return { blocks: 0 }
   db.exec('BEGIN IMMEDIATE')
   try {
+    const fenced = findProtectedPages(db, input.bookId, nativePages)
+    const writablePages = validPages.filter((page) => !fenced.has(page))
+    if (writablePages.length === 0) {
+      if (input.checkpoint) markPagesCompleted(db, input.bookId, validPages)
+      db.exec('COMMIT')
+      return { blocks: 0 }
+    }
     const placeholders = writablePages.map(() => '?').join(',')
     db.prepare(
       `DELETE FROM blocks WHERE book_id = ? AND page_number IN (${placeholders})`,
@@ -431,6 +442,7 @@ export function importBookChunk(
         blocks += 1
       }
     }
+    if (input.checkpoint) markPagesCompleted(db, input.bookId, validPages)
     db.exec('COMMIT')
     return { blocks }
   } catch (error) {

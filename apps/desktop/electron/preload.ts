@@ -515,6 +515,7 @@ const acpV1API: AcpV1API = {
   setSessionMode: payload => ipcRenderer.invoke(ACP_V1_IPC.setMode, payload),
   listSessions: payload => ipcRenderer.invoke(ACP_V1_IPC.listSessions, payload),
   deleteSession: payload => ipcRenderer.invoke(ACP_V1_IPC.deleteSession, payload),
+  setAntigravityMcpWriteTrust: enabled => ipcRenderer.invoke(ACP_V1_IPC.setAntigravityMcpWriteTrust, enabled),
 }
 contextBridge.exposeInMainWorld('montreeAcpV1', acpV1API)
 const translationAPI: TranslationAPI = {

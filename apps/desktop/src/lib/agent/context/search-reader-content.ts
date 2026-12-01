@@ -62,7 +62,7 @@ export function searchUnit(unit: ReaderUnitText, query: string): ReaderSearchHit
   }
 }
 
-export async function searchReaderContent(rawQuery: string): Promise<ReaderSearchResult> {
+export async function searchReaderContent(rawQuery: string, limit = READER_SEARCH_MAX_HITS): Promise<ReaderSearchResult> {
   const query = rawQuery.trim()
   if (!query) throw new Error('检索词不能为空')
 
@@ -72,6 +72,7 @@ export async function searchReaderContent(rawQuery: string): Promise<ReaderSearc
   // 禁止触发任何 OCR（含已有缓存页的遍历都不开始），禁止返回空结果冒充
   if (provider.searchBlockedReason) throw new Error(provider.searchBlockedReason)
   if (!provider.iterateUnits) throw new Error('当前文档格式暂不支持全文检索')
+  const maxHits = Number.isInteger(limit) ? Math.max(1, Math.min(limit, READER_SEARCH_MAX_HITS)) : READER_SEARCH_MAX_HITS
 
   const hits: ReaderSearchHit[] = []
   let totalMatches = 0
@@ -82,7 +83,7 @@ export async function searchReaderContent(rawQuery: string): Promise<ReaderSearc
     if (!hit) continue
     hits.push(hit)
     totalMatches += hit.count
-    if (hits.length >= READER_SEARCH_MAX_HITS) {
+    if (hits.length >= maxHits) {
       truncated = true
       break
     }

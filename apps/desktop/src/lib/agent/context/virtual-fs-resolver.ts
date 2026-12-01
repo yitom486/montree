@@ -245,7 +245,7 @@ export async function resolveMontreeSnapshot(
       return await readViewportText(undefined, readOpts)
     }
     case 'search':
-      return JSON.stringify(await searchReaderContent(args?.query ?? ''), null, 2)
+      return JSON.stringify(await searchReaderContent(args?.query ?? '', args?.limit), null, 2)
     case 'content-audit':
       return inspectIndexedContentForAgent(args?.query ?? '', args?.limit)
     case 'selection':

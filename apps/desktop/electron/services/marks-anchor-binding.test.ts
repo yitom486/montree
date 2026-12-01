@@ -60,7 +60,7 @@ describe('marks anchor_key 绑定', () => {
     try {
       const result = migrateBookDb(db)
       expect(result.version).toBe(BOOK_DB_SCHEMA_VERSION)
-      expect(BOOK_DB_SCHEMA_VERSION).toBe(7)
+      expect(BOOK_DB_SCHEMA_VERSION).toBeGreaterThanOrEqual(7)
       const columns = db.prepare('PRAGMA table_info(marks)').all() as Array<{ name: string }>
       expect(columns.map((c) => c.name)).toContain('anchor_key')
       const indexes = db

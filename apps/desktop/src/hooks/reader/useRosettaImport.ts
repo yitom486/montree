@@ -5,11 +5,10 @@ import { rosettaApi } from '@/api/rosetta-api'
 import { queryKeys } from '@/api/query-keys'
 import { isOk } from '@yitom/contracts'
 import type {
-  RosettaBookInfo,
-  RosettaImportPhase,
-  RosettaImportState,
+  RosettaImportStatus,
   RosettaTocEntryInput,
 } from '@yitom/contracts'
+import type { RosettaBookInfoWithCheckpoint } from '../../../contracts/rosetta'
 
 export interface RosettaImportStartArgs {
   filePath: string
@@ -31,22 +30,25 @@ export interface RosettaImportStartArgs {
  */
 export function useRosettaImport(fileFingerprint: string) {
   const queryClient = useQueryClient()
-  const [state, setState] = useState<RosettaImportState>('idle')
-  const [phase, setPhase] = useState<RosettaImportPhase>('preparing')
-  const [donePages, setDonePages] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
+  const [progress, setProgress] = useState<RosettaImportStatus>()
+  const current = progress?.fingerprint === fileFingerprint ? progress : undefined
+  const state = current?.state ?? 'idle'
+  const phase = current?.phase ?? 'preparing'
+  const donePages = current?.donePages ?? 0
+  const totalPages = current?.totalPages ?? 0
   const startingRef = useRef(false)
 
   // 书索引信息：可缓存读（按 fingerprint），导入完成/目录重建后失效重取
   const infoQuery = useQuery({
     queryKey: queryKeys.rosettaBookInfo(fileFingerprint),
-    queryFn: async (): Promise<RosettaBookInfo | null> => {
+    queryFn: async (): Promise<RosettaBookInfoWithCheckpoint | null> => {
       const result = await rosettaApi.getBookInfo(fileFingerprint)
       return isOk(result) ? result.value : null
     },
     enabled: Boolean(fileFingerprint),
   })
-  const info = infoQuery.data ?? null
+  const pendingImport = infoQuery.data?.pendingImport
+  const info = pendingImport ? null : infoQuery.data ?? null
 
   const refreshInfo = useCallback((): Promise<void> => {
     if (!fileFingerprint) return Promise.resolve()
@@ -57,31 +59,27 @@ export function useRosettaImport(fileFingerprint: string) {
 
   useEffect(() => {
     if (!fileFingerprint) return
+    let active = true
     // 窗口重载时推送已错过：主动拉一次进行中的快照，恢复进度显示
     void rosettaApi.getActiveImport().then((result) => {
-      if (!isOk(result) || !result.value || result.value.fingerprint !== fileFingerprint) return
-      setState('running')
-      setPhase(result.value.phase)
-      setDonePages(result.value.donePages)
-      setTotalPages(result.value.totalPages)
+      if (!active || !isOk(result) || !result.value || result.value.fingerprint !== fileFingerprint) return
+      setProgress({ ...result.value, state: 'running' })
     })
+    return () => { active = false }
   }, [fileFingerprint])
 
   useEffect(() => {
     if (!fileFingerprint) return
     return rosettaApi.onImportStatus((status) => {
       if (status.fingerprint !== fileFingerprint) return
-      setState(status.state)
-      setPhase(status.phase ?? 'preparing')
-      setDonePages(status.donePages)
-      setTotalPages(status.totalPages)
+      setProgress(status)
+      if (status.state !== 'running') void refreshInfo()
       if (status.state === 'done') {
         toast.success(status.message ? `罗盘索引已就绪：${status.message}` : '罗盘索引已就绪，AI 可直接读库')
-        void refreshInfo()
       } else if (status.state === 'error') {
         toast.error(status.message || '罗盘导入失败')
       } else if (status.state === 'cancelled') {
-        toast.info('已取消罗盘导入')
+        toast.info(status.message || '已取消罗盘导入')
       }
     })
   }, [fileFingerprint, refreshInfo])
@@ -90,13 +88,11 @@ export function useRosettaImport(fileFingerprint: string) {
     (args: RosettaImportStartArgs) => {
       if (!fileFingerprint || startingRef.current || state === 'running') return
       startingRef.current = true
-      setState('running')
-      setDonePages(0)
-      setTotalPages(0)
+      setProgress({ fingerprint: fileFingerprint, state: 'running', donePages: 0, totalPages: 0, phase: 'preparing' })
       void rosettaApi
         .importBook({ fileFingerprint, ...args })
         .catch(() => {
-          setState('error')
+          setProgress(previous => previous?.fingerprint === fileFingerprint ? { ...previous, state: 'error' } : previous)
           toast.error('罗盘导入请求失败')
         })
         .finally(() => {
@@ -125,5 +121,5 @@ export function useRosettaImport(fileFingerprint: string) {
     [fileFingerprint, refreshInfo],
   )
 
-  return { state, phase, donePages, totalPages, info, startImport, cancelImport, refreshInfo, rebuildToc }
+  return { state, phase, donePages, totalPages, info, pendingImport, startImport, cancelImport, refreshInfo, rebuildToc }
 }

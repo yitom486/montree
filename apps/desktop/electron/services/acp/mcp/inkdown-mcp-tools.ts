@@ -441,7 +441,10 @@ async function callInkdownRead(
           isError: true,
         }
       }
-      const text = await context.readSnapshot('search', { query })
+      const text = await context.readSnapshot('search', {
+        query,
+        ...(typeof args?.limit === 'number' ? { limit: args.limit } : {}),
+      })
       return { content: [{ type: 'text', text }] }
     }
   }

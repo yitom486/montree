@@ -249,4 +249,20 @@ describe('useAcpSession shared turn controller', () => {
     await act(async () => { await session.connect('antigravity-cli') })
     expect(acpApi.connect).toHaveBeenLastCalledWith(expect.objectContaining({ mcpCodeMode: 'off' }))
   })
+
+  it('forwards antigravityTrustMontreeMcp write-approval preference on connect without restarting', async () => {
+    const state = useAcpUiStore.getState()
+    act(() => {
+      state.setSelectedRuntimeId('antigravity-cli')
+      useAcpUiStore.getState().setAntigravityTrustMontreeMcp(true)
+    })
+    vi.mocked(acpApi.connect).mockResolvedValue(ok({
+      phase: 'ready', runtimeId: 'antigravity-cli', protocolVersion: 1,
+      sessionId: 'agy-session',
+    }))
+    await act(async () => { await session.connect('antigravity-cli') })
+    expect(acpApi.connect).toHaveBeenCalledWith(expect.objectContaining({
+      runtimeId: 'antigravity-cli', antigravityTrustMontreeMcp: true,
+    }))
+  })
 })

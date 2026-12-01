@@ -28,9 +28,69 @@ const CONNECTION_STATUS: Record<string, string> = {
 }
 const errorText = (error: unknown) => error instanceof Error ? error.message : '读取失败，请重试'
 const dateText = (value: string | null) => value ? new Date(value).toLocaleString() : '尚无记录'
+const sizeText = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-1.5 text-xs"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 break-words whitespace-pre-wrap">{children}</dd></div>
+}
+
+function McpToolUsage({ tools }: { tools: InspectedMcp['toolUsage'] }) {
+  const totals = { direct: 0, script: 0, failures: 0, bytes: 0, limits: 0 }
+  let maxCalls = 1
+  for (const tool of tools) {
+    totals.direct += tool.directCalls
+    totals.script += tool.scriptCalls
+    totals.failures += tool.failures
+    totals.bytes += tool.returnedTextBytes
+    totals.limits += tool.outputLimits
+    maxCalls = Math.max(maxCalls, tool.directCalls + tool.scriptCalls)
+  }
+
+  return <section aria-label="工具用量" className="mb-5 space-y-3">
+    <h4 className="text-sm font-medium">工具用量</h4>
+    <p className="text-xs leading-relaxed text-muted-foreground">当前窗口此 MCP 服务启动以来的已完成调用。脚本子调用另计，返回量只统计发给 Agent 的文本字节。</p>
+    {!tools.length ? <p className="rounded-lg border px-3 py-2 text-xs text-muted-foreground">等待首次工具调用。</p> : <>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          { label: '顶层调用', value: totals.direct },
+          { label: '脚本子调用', value: totals.script },
+          { label: '失败调用', value: totals.failures },
+          { label: 'MCP 返回文本', value: sizeText(totals.bytes) },
+        ].map(({ label, value }) => <div key={label} className="rounded-lg border bg-muted/20 px-3 py-2">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="mt-1 text-lg font-semibold tabular-nums">{value}</dd>
+        </div>)}
+      </dl>
+      {!!totals.limits && <p className="text-xs text-muted-foreground">Code Mode 输出触顶 {totals.limits} 次</p>}
+      <details className="rounded-lg border px-3 py-2">
+        <summary className="cursor-pointer text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring">各工具调用统计</summary>
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full min-w-[27rem] text-xs tabular-nums" aria-label="各工具调用统计">
+            <thead className="text-muted-foreground"><tr className="border-b text-right">
+              <th scope="col" className="py-2 pr-3 text-left font-medium">工具</th>
+              <th scope="col" className="p-2 font-medium">顶层</th>
+              <th scope="col" className="p-2 font-medium">脚本</th>
+              <th scope="col" className="p-2 font-medium">失败</th>
+              <th scope="col" className="py-2 pl-2 font-medium">平均耗时</th>
+            </tr></thead>
+            <tbody>{tools.map(tool => {
+              const calls = tool.directCalls + tool.scriptCalls
+              return <tr key={tool.name} className="border-b text-right last:border-b-0">
+                <th scope="row" className="max-w-[16rem] break-all py-2 pr-3 text-left font-mono font-normal">
+                  {tool.name}
+                  <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${100 * calls / maxCalls}%` }} />
+                  </div>
+                </th>
+                <td className="p-2">{tool.directCalls}</td><td className="p-2">{tool.scriptCalls}</td><td className="p-2">{tool.failures}</td>
+                <td className="py-2 pl-2 whitespace-nowrap">{Math.round(tool.durationMs / calls)} ms</td>
+              </tr>
+            })}</tbody>
+          </table>
+        </div>
+      </details>
+    </>}
+  </section>
 }
 
 function McpDetail({ item }: { item: InspectedMcp }) {
@@ -45,7 +105,9 @@ function McpDetail({ item }: { item: InspectedMcp }) {
       <Fact label="工具发现次数">{item.discoveries}</Fact>
       <Fact label="断开次数">{item.disconnects}</Fact>
       <Fact label="最近工具发现">{dateText(item.lastDiscoveredAt)}</Fact>
+      <Fact label="最近目录体积">{item.lastCatalogBytes === null ? '尚无记录' : sizeText(item.lastCatalogBytes)}</Fact>
     </dl>
+    <McpToolUsage tools={item.toolUsage} />
     <h4 className="mb-2 text-sm font-medium">提供的工具 · {item.tools.length}</h4>
     <p className="mb-3 text-xs leading-relaxed text-muted-foreground">展开工具可查看用途和参数。工具发现表示客户端请求过工具列表；实际调用能力仍由 Agent 决定。</p>
     <div className="space-y-2">{item.tools.map((tool) => <details key={tool.name} className="rounded-lg border p-3">

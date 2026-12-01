@@ -29,7 +29,8 @@ const DIRECT_ONLY_UI_TOOLS = new Set([
 const DEFAULT_TIMEOUT_MS = 30_000
 const MIN_TIMEOUT_MS = 1_000
 const MAX_TIMEOUT_MS = 60_000
-const DEFAULT_MAX_OUTPUT_CHARS = 32_000
+const DEFAULT_MAX_OUTPUT_CHARS = 12_000
+const DEFAULT_SEARCH_HITS = 8
 const MIN_MAX_OUTPUT_CHARS = 1_000
 const MAX_MAX_OUTPUT_CHARS = 64_000
 const CODEMODE_MEMORY_LIMIT_BYTES = 128 * 1024 * 1024
@@ -81,18 +82,16 @@ export function createMontreeCodemodeDefinition(
   if (callable.length === 0) return null
 
   const modeLabel = mode === 'read-only' ? '只读编排' : '读写编排'
-  const toolList = callable.map((tool) => `tools.${toCodemodeIdentifier(tool.name)}`).join(', ')
-
   return {
     name: MONTREE_CODEMODE_TOOL_NAME,
     description: [
       `在隔离 QuickJS 沙箱中执行一段 JavaScript 异步函数体来编排 Montree 工具（当前模式：${modeLabel}）。支持顶层 await 与 return，无 Node / 文件系统 / 网络 / timer。`,
       '- 调用工具：`await tools.<name>(args)`（支持 `Promise.all` 并发），只返回摘要或结果给对话，减少中间上下文开销；',
-      '- 发现签名：`ALL_TOOLS` 列出可用工具名与简述，`await describeTool("<name>")` 获取完整 TypeScript 参数声明；',
+      '- 发现工具：`return ALL_TOOLS.map(tool => tool.name)` 列出名称，`return await describeTool("montree_read")` 获取说明和参数签名；',
+      `- 文本输出默认最多 ${DEFAULT_MAX_OUTPUT_CHARS} 字符。montree_read(scope=search) 默认最多返回 ${DEFAULT_SEARCH_HITS} 条命中，可传 limit 调整。先保留位置和短摘录，按需读取命中章节。`,
       '- 输出：`text(value)`、`image(img)`、`console.log(...)` 与 `return value`；`store(key, value)` / `load(key)` 可在同一连接内持久化 JSON；`exit()` 立即结束；',
       '- 可选首行：`// @options: {"max_output_tokens": 4000, "timeout_ms": 30000}`；',
       '- 注意：交互卡片与修改提议工具（`montree_present`、`montree_generate_diagram`、`montree_propose_mark`、`montree_suggest_chapters`、`montree_text_propose`）需直接调用，不可在脚本内调用；',
-      `- 当前可编排工具：${toolList}`,
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -113,6 +112,19 @@ export function createMontreeCodemodeDefinition(
         ? { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
         : { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   }
+}
+
+export function createMontreeToolCatalog(
+  definitions: readonly InkdownMcpToolDefinition[],
+  mode: MontreeMcpCodeMode,
+) {
+  const codemode = createMontreeCodemodeDefinition(definitions, mode)
+  if (!codemode) return { tools: definitions, codemode }
+
+  const deferred = new Set(selectCodemodeTools(definitions, 'read-only').map(tool => tool.name))
+  // Keep the image response directly accessible through the MCP client.
+  deferred.delete('montree_capture_viewport')
+  return { tools: [...definitions.filter(tool => !deferred.has(tool.name)), codemode], codemode }
 }
 
 function extractResultText(result: CallToolResult): string {
@@ -136,7 +148,7 @@ function appendBudgetedOutput(
   items: CodemodeOutputItem[],
   trailingText: string | undefined,
   maxChars: number,
-): CallToolResult['content'] {
+) {
   const content: CallToolResult['content'] = []
   let remaining = maxChars
   let truncated = false
@@ -148,7 +160,8 @@ function appendBudgetedOutput(
       return
     }
     if (raw.length > remaining) {
-      content.push({ type: 'text', text: raw.slice(0, remaining) })
+      const text = raw.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '')
+      content.push({ type: 'text', text })
       remaining = 0
       truncated = true
       return
@@ -171,19 +184,19 @@ function appendBudgetedOutput(
   if (content.length === 0) {
     content.push({ type: 'text', text: '' })
   }
-  return content
+  return { content, truncated }
 }
 
 export function createMontreeCodemodeExecutor(options: {
   mode: Exclude<MontreeMcpCodeMode, 'off'>
   definitions: readonly InkdownMcpToolDefinition[]
   invokeValidated: (name: string, args: Record<string, unknown>) => Promise<CallToolResult>
-}): (code: string, signal?: AbortSignal) => Promise<CallToolResult> {
+}) {
   const callable = selectCodemodeTools(options.definitions, options.mode)
   const store: Record<string, unknown> = {}
   let writeTail: Promise<unknown> = Promise.resolve()
 
-  return async (code: string, signal?: AbortSignal): Promise<CallToolResult> => {
+  return async (code: string, signal?: AbortSignal): Promise<{ result: CallToolResult; outputLimited: boolean }> => {
     const startedAt = Date.now()
     const [
       { CodemodeSandbox, loadQuickJSWasm },
@@ -210,7 +223,7 @@ export function createMontreeCodemodeExecutor(options: {
         durationMs: Date.now() - startedAt,
         errorKind: 'script',
       })
-      return { content: [{ type: 'text', text: message }], isError: true }
+      return { result: { content: [{ type: 'text', text: message }], isError: true }, outputLimited: false }
     }
 
     const timeoutMs = clamp(parsed.options.timeoutMs ?? DEFAULT_TIMEOUT_MS, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
@@ -236,6 +249,9 @@ export function createMontreeCodemodeExecutor(options: {
           throw new Error(`工具 ${tool.name} 的参数必须是对象`)
         }
         const toolArgs = (rawArgs as Record<string, unknown> | undefined) ?? {}
+        if (tool.name === 'montree_read' && toolArgs.scope === 'search' && toolArgs.limit === undefined) {
+          toolArgs.limit = DEFAULT_SEARCH_HITS
+        }
         const runCall = () => options.invokeValidated(tool.name, toolArgs)
         const result =
           tool.annotations?.readOnlyHint === true
@@ -283,6 +299,7 @@ export function createMontreeCodemodeExecutor(options: {
       },
     }
 
+    const workerExits: Promise<void>[] = []
     const sandbox = new CodemodeSandbox({
       tools,
       globals: [describeToolGlobal],
@@ -291,6 +308,9 @@ export function createMontreeCodemodeExecutor(options: {
       wasm: loadQuickJSWasm(resolveAsarSafePath('quickjs-wasi/quickjs.wasm')),
       workerUrl: pathToFileURL(resolveAsarSafePath('@earendil-works/pi-codemode/worker')),
       acquireWorker: acquireCodemodeWorker,
+      onWorkerStarted: (exited) => {
+        workerExits.push(exited)
+      },
     })
 
     try {
@@ -317,12 +337,26 @@ export function createMontreeCodemodeExecutor(options: {
         trailingText = `脚本执行失败（${result.error.kind}）：${result.error.stack ?? result.error.message}`
       }
 
-      return {
-        content: appendBudgetedOutput(result.output, trailingText, maxOutputChars),
-        ...(result.ok ? {} : { isError: true }),
-      }
+      const { content, truncated } = appendBudgetedOutput(result.output, trailingText, maxOutputChars)
+      return { result: { content, ...(result.ok ? {} : { isError: true }) }, outputLimited: truncated }
     } finally {
       await sandbox.close()
+      // pi-codemode 的 stop() 异步 terminate worker，不等待 exit；短暂等待正常退出的 worker 释放槽位，
+      // 避免连续调用误触发并发上限，同时卡死在 wasm 的异常 worker 仍占槽位保留安全边界。
+      if (workerExits.length > 0) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          await Promise.race([
+            Promise.allSettled(workerExits),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 500)
+              timer.unref?.()
+            }),
+          ])
+        } finally {
+          if (timer !== undefined) clearTimeout(timer)
+        }
+      }
     }
   }
 }

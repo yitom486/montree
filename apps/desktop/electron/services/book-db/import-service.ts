@@ -1,4 +1,5 @@
 import { readFile, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { basename, dirname } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { err, ok, type Result } from '@yitom/contracts'
@@ -24,12 +25,47 @@ import {
   ensureImportBookRow,
   getCompletedPages,
   importBookChunk,
-  markPagesCompleted,
 } from './import-book'
-import { countBookBlocks, countPagesWithBbox, listOcrSuggestedPages } from './queries'
+import { countBookBlocks, countPagesWithBbox, listOcrSuggestedPages, listTocEntries } from './queries'
 
 /** 罗盘入库清洗管线版本；ocr-watermark 语义变更时同步 +1 */
 export const ROSETTA_CLEAN_VERSION = 'ocr-watermark-v3'
+
+interface RosettaImportPlan {
+  source: string
+  pageCount: number
+  preferNative: boolean
+  scale: number
+}
+
+function parseStoredImportPlan(raw: unknown): RosettaImportPlan | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    if (
+      typeof parsed.source !== 'string' ||
+      !parsed.source ||
+      typeof parsed.pageCount !== 'number' ||
+      !Number.isInteger(parsed.pageCount) ||
+      parsed.pageCount < 1 ||
+      typeof parsed.preferNative !== 'boolean' ||
+      typeof parsed.scale !== 'number' ||
+      !Number.isFinite(parsed.scale) ||
+      parsed.scale <= 0
+    ) {
+      return null
+    }
+    return {
+      source: parsed.source,
+      pageCount: parsed.pageCount,
+      preferNative: parsed.preferNative,
+      scale: parsed.scale,
+    }
+  } catch {
+    return null
+  }
+}
 
 type InspectorModule = typeof import('@firecrawl/pdf-inspector')
 
@@ -63,6 +99,21 @@ export interface RosettaImportHooks {
 
 async function defaultLoadInspector(): Promise<InspectorModule> {
   return await import('@firecrawl/pdf-inspector')
+}
+
+async function prepareImportEngine(preferNative: boolean, deps: RosettaImportDeps | undefined): Promise<Result<{ mod: InspectorModule; modelDir?: string }, AppError>> {
+  let modelDir: string | undefined
+  if (!preferNative) {
+    const runtime = await (deps?.ensureRuntime ?? ensureInspectorOcrRuntime)()
+    if (!runtime.ok) return err({ code: 'OCR_FAILED', message: runtime.error.message })
+    modelDir = runtime.value.modelDir
+  }
+  try {
+    const mod = await (deps?.loadInspector ?? defaultLoadInspector)()
+    return ok({ mod, modelDir })
+  } catch (cause) {
+    return err({ code: 'OCR_FAILED', message: cause instanceof Error ? cause.message : 'OCR 引擎加载失败' })
+  }
 }
 
 // OCR 引擎 session 互斥串行：同一进程同时只允许一个导入任务
@@ -243,16 +294,9 @@ async function runImport(
   hooks: RosettaImportHooks | undefined,
   deps: RosettaImportDeps | undefined,
 ): Promise<Result<RosettaImportStats, AppError>> {
-  const ensureRuntime = deps?.ensureRuntime ?? ensureInspectorOcrRuntime
-  // P1.2：纯文字书直提，跳过 OCR 运行时（不下载/校验模型）；扫描/混合走旧行为
-  const preferNative = payload.preferNative === true
-  let modelDir: string | undefined
-  if (!preferNative) {
-    const runtime = await ensureRuntime()
-    if (!runtime.ok) {
-      return err({ code: 'OCR_FAILED', message: runtime.error.message })
-    }
-    modelDir = runtime.value.modelDir
+  const plannedTotal = payload.pageCount
+  if (!Number.isInteger(plannedTotal) || plannedTotal < 1) {
+    return err({ code: 'INVALID_ARGUMENT', message: '页数无效' })
   }
   let data: Buffer
   try {
@@ -260,18 +304,12 @@ async function runImport(
   } catch {
     return err({ code: 'FILE_NOT_FOUND', message: 'PDF 文件不存在或无法读取' })
   }
-  let mod: InspectorModule
-  try {
-    mod = await (deps?.loadInspector ? deps.loadInspector() : defaultLoadInspector())
-  } catch (cause) {
-    return err({
-      code: 'OCR_FAILED',
-      message: cause instanceof Error ? cause.message : 'OCR 引擎加载失败',
-    })
+  const requestedPlan: RosettaImportPlan = {
+    source: createHash('sha256').update(data).digest('hex'),
+    pageCount: plannedTotal,
+    preferNative: payload.preferNative === true,
+    scale: payload.scale ?? DEFAULT_PDF_OCR_SCALE,
   }
-
-  const scale = payload.scale ?? DEFAULT_PDF_OCR_SCALE
-  const dpi = Math.round(scale * 72)
   // classify 省掉：它本身就是一次全量解析（199MB 书 ≈ 数百 MB transient），
   // 页数由渲染端 pdf.js 直接给（同样准确），主进程不再为此解析一次。
   // 非法 PDF 的错误由 OCR 调用本身报出。
@@ -283,10 +321,6 @@ async function runImport(
   // 上限 4 块、目标每块 85 页（340 页书 4 步、每步约 2 分钟），
   // 既有进度/取消粒度，又把解析次数压到个位数。管线内部另按 chunk 限流渲染。
   // 代价：块内不可中断，取消在块边界生效。
-  const plannedTotal = payload.pageCount
-  if (!Number.isInteger(plannedTotal) || plannedTotal < 1) {
-    return err({ code: 'INVALID_ARGUMENT', message: '页数无效' })
-  }
   const title = payload.title.trim() || basename(payload.filePath)
   const t0 = Date.now()
   const log = (message: string): void => {
@@ -295,10 +329,13 @@ async function runImport(
   const track = (donePages: number, phase: RosettaImportPhase): void => {
     activeProgress = { fingerprint, donePages, totalPages: plannedTotal, phase }
     hooks?.onProgress?.(donePages, plannedTotal, phase)
-  };
+  }
   log(`import start: ${title} ${plannedTotal}页`)
   // U2：确认后重建先清旧库（失败直接中止，不进 OCR）；缺省走续跑
+  let preparedEngine: Awaited<ReturnType<typeof prepareImportEngine>> | undefined
   if (payload.forceRebuild === true) {
+    preparedEngine = await prepareImportEngine(requestedPlan.preferNative, deps)
+    if (!preparedEngine.ok) return preparedEngine
     log('rebuild: 清除本书旧罗盘库与 OCR 缓存后全量重建')
     const wiped = await wipeBookForRebuild(userDataDir, fingerprint, deps)
     if (!wiped.ok) {
@@ -312,7 +349,7 @@ async function runImport(
   const toc = payload.toc
     .filter((entry) => entry && Number.isInteger(entry.realPage) && entry.realPage >= 1 && entry.realPage <= plannedTotal)
     .map((entry) => ({ title: entry.title, realPage: entry.realPage, level: entry.level }))
-  const index = buildBookIndex({
+  let index = buildBookIndex({
     pageCount: plannedTotal,
     pageOffset: 0,
     printedToc: toc,
@@ -328,8 +365,9 @@ async function runImport(
     return err({ code: 'OCR_FAILED', message })
   }
   let bookId: number
+  let plan = requestedPlan
   try {
-    bookId = ensureImportBookRow(
+    const book = ensureImportBookRow(
       db,
       {
         fingerprint,
@@ -339,25 +377,42 @@ async function runImport(
         pageCount: plannedTotal,
         pageOffset: 0,
         cleanVersion: ROSETTA_CLEAN_VERSION,
+        importPlan: JSON.stringify(requestedPlan),
       },
       index,
-    ).bookId
+    )
+    bookId = book.bookId
+    if (!book.fresh) {
+      const row = db.prepare('SELECT import_plan AS stored FROM books WHERE id = ?').get(bookId) as { stored?: unknown } | undefined
+      const parsedPlan = parseStoredImportPlan(row?.stored)
+      if (!parsedPlan) {
+        throw new Error('原罗盘导入计划损坏，请重新建立罗盘索引')
+      }
+      plan = parsedPlan
+      if (plan.source !== requestedPlan.source || plan.pageCount !== plannedTotal) {
+        throw new Error('PDF 内容或页数已变化，无法继续原任务，请重新建立罗盘索引')
+      }
+      index = buildBookIndex({
+        pageCount: plannedTotal, pageOffset: 0, contents: [],
+        printedToc: listTocEntries(db, bookId).map(entry => ({ title: entry.title, realPage: entry.startPage, level: entry.level })),
+      })
+    }
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : '罗盘初始化失败'
     log(`import failed: ${message}`)
     return err({ code: 'OCR_FAILED', message })
   }
 
-  const done = getCompletedPages(db, bookId)
-  const isComplete = (): boolean => {
-    for (let page = 1; page <= plannedTotal; page += 1) {
-      if (!done.has(page)) return false
-    }
-    return true
-  }
-  if (isComplete()) {
+  const { preferNative, scale } = plan
+  const dpi = Math.round(scale * 72)
+
+  const done = new Set([...getCompletedPages(db, bookId)].filter(page => page <= plannedTotal))
+  if (done.size === plannedTotal) {
     const chapters = index.toc.filter((entry) => entry.level <= 1).length
     const blocks = countBookBlocks(db, bookId)
+    if (preferNative && blocks === 0) {
+      return err({ code: 'OCR_FAILED', message: '本书未提取到原生文字，请确认是否为文字版 PDF' })
+    }
     const ocrPages = countPagesWithBbox(db, bookId, Array.from(done))
     log(`import reuse: ${title} ${plannedTotal}页已入库，跳过`)
     track(plannedTotal, 'import')
@@ -378,21 +433,20 @@ async function runImport(
     log(`import cancelled at ${done.size}/${plannedTotal}`)
     return cancelledError(done.size, plannedTotal)
   }
+  const engine = preparedEngine ?? await prepareImportEngine(preferNative, deps)
+  if (!engine.ok) return engine
+  const { mod, modelDir } = engine.value
   const routedPages = new Set<number>()
-  const skippedPages: number[] = []
+  const skippedPages = [...done]
   let chunkNo = 0
-  // P1.2 直提空书判定：本轮是否实际提取过、是否见过非空文字
-  let ranExtraction = false
   let sawText = false
   const totalChunks = Math.ceil(plannedTotal / chunkSize)
   for (let start = 1; start <= plannedTotal; start += chunkSize) {
     const end = Math.min(plannedTotal, start + chunkSize - 1)
     const rangePages: number[] = []
-    for (let page = start; page <= end; page += 1) rangePages.push(page)
-    if (rangePages.every((page) => done.has(page))) {
+    for (let page = start; page <= end; page += 1) if (!done.has(page)) rangePages.push(page)
+    if (!rangePages.length) {
       log(`skip chunk ${start}-${end}（已入库）`)
-      skippedPages.push(...rangePages)
-      track(end, 'ocr')
       continue
     }
     if (hooks?.shouldCancel?.() || cancelRequested) {
@@ -421,16 +475,15 @@ async function runImport(
       log(`import failed: ${message}`)
       return err({ code: 'OCR_FAILED', message })
     }
-    const chunkPages = [...chunk.pages].sort((a, b) => a.pageNumber - b.pageNumber)
-    ranExtraction = true
-    if (!sawText) {
-      for (const page of chunkPages) {
-        if ((page.markdown ?? '').trim()) {
-          sawText = true
-          break
-        }
-      }
+    const requestedPages = new Set(rangePages)
+    const returnedPages = new Map(chunk.pages.filter(page => requestedPages.has(page.pageNumber)).map(page => [page.pageNumber, page]))
+    const chunkPages = [...returnedPages.values()].sort((a, b) => a.pageNumber - b.pageNumber)
+    sawText ||= chunkPages.some(page => Boolean(page.markdown?.trim()))
+    if (preferNative && !sawText && done.size + chunkPages.length === plannedTotal && countBookBlocks(db, bookId) === 0) {
+      return err({ code: 'OCR_FAILED', message: '本书未提取到原生文字，请确认是否为文字版 PDF' })
     }
+    const routed = (Array.isArray(chunk.pagesRoutedToOcr) ? chunk.pagesRoutedToOcr : [])
+      .filter(page => returnedPages.has(page))
     const chunkSpans = new Map<number, InspectorSpanLike[]>()
     for (const page of chunkPages) {
       chunkSpans.set(page.pageNumber, page.spans ?? [])
@@ -445,12 +498,9 @@ async function runImport(
           pages: chunkPages.map((page) => ({ page: page.pageNumber, markdown: page.markdown ?? '' })),
           spansByPage: chunkSpans,
           // P1.1：本轮路由集合决定来源；extract_version 记当前清洗管线版本
-          ocrPages: new Set(
-            (Array.isArray(chunk.pagesRoutedToOcr) ? chunk.pagesRoutedToOcr : []).filter(
-              (page): page is number => Number.isInteger(page),
-            ),
-          ),
+          ocrPages: new Set(routed),
           extractVersion: ROSETTA_CLEAN_VERSION,
+          checkpoint: true,
         },
       ).blocks
     } catch (cause) {
@@ -458,12 +508,8 @@ async function runImport(
       log(`import failed: ${message}`)
       return err({ code: 'OCR_FAILED', message })
     }
-    const routed = Array.isArray(chunk.pagesRoutedToOcr) ? chunk.pagesRoutedToOcr : []
-    for (const routedPage of routed) {
-      if (Number.isInteger(routedPage)) routedPages.add(routedPage)
-    }
-    markPagesCompleted(db, bookId, rangePages)
-    for (const page of rangePages) done.add(page)
+    for (const page of routed) routedPages.add(page)
+    for (const page of returnedPages.keys()) done.add(page)
     // U1：同一轮 spans → 页词缓存（SQLite 成功之后；失败只记日志，永不回滚/重跑 OCR）
     try {
       await persistOcrPageCaches({
@@ -471,7 +517,7 @@ async function runImport(
         scale,
         data,
         spansByPage: chunkSpans,
-        routed: routed.filter((page): page is number => Number.isInteger(page)),
+        routed,
         deps,
         log,
       })
@@ -480,11 +526,14 @@ async function runImport(
         `页词缓存跳过：${start}-${end} ${cause instanceof Error ? cause.message : '未知错误'}（已入库不受影响）`,
       )
     }
-    track(end, 'ocr')
+    track(done.size, 'ocr')
     log(
       `chunk ${chunkNo}/${totalChunks} ${start}-${end} ${Date.now() - chunkStart}ms ` +
         `路由OCR ${routed.length}页 入库 ${chunkBlocks}块`,
     )
+    if (returnedPages.size !== rangePages.length) {
+      return err({ code: 'OCR_FAILED', message: `引擎只返回 ${returnedPages.size}/${rangePages.length} 页，已保存成功页，可继续入库` })
+    }
   }
   if (hooks?.shouldCancel?.() || cancelRequested) {
     log(`import cancelled at ${done.size}/${plannedTotal}`)
@@ -495,13 +544,6 @@ async function runImport(
   const ocrPages = routedPages.size + countPagesWithBbox(db, bookId, skippedPages)
   const chapters = index.toc.filter((entry) => entry.level <= 1).length
   const blocks = countBookBlocks(db, bookId)
-  // P1.2：直提档本轮实际提取过、且库内仍零块、且全轮无字 → 明确报错，
-  // 禁止静默建成空索引；用户要 OCR 请走扫描书路径（或以后按页 OCR）。
-  // 续跑复用（库已有块）与扫描档不受此门限影响。
-  if (preferNative && ranExtraction && !sawText && blocks === 0) {
-    log('import failed: 本书未提取到原生文字')
-    return err({ code: 'OCR_FAILED', message: '本书未提取到原生文字，请确认是否为文字版 PDF' })
-  }
   log(
     `import done: ${title} ${chapters}章 ${blocks}块 ` +
       `原生${plannedTotal - ocrPages}/扫描${ocrPages} 总耗时${((Date.now() - t0) / 1000).toFixed(0)}s`,

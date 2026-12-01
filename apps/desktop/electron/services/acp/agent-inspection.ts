@@ -11,7 +11,7 @@ import { getSessionMcpBinding } from './mcp-session-recovery'
 import { adaptMontreeTools } from './mcp/montree-mcp-server'
 import { READER_VISUAL_TOOLS } from './mcp/reader-visual-tools'
 import { DOCUMENT_TOOLS } from './mcp/document-tools'
-import { createMontreeCodemodeDefinition } from './mcp/codemode-tool'
+import { createMontreeToolCatalog } from './mcp/codemode-tool'
 import { montreeAgentResourceDir } from './agent-resources'
 
 const MAX_SKILL_BYTES = 512 * 1024
@@ -94,9 +94,7 @@ export async function inspectAgentSession(sessionId: string | null, runtimeId: s
   const { skills, warnings } = includeSkills ? await discoverSkills(skillRoots(runtimeId, cwd)) : { skills: [], warnings: [] }
   const toc = binding?.name === 'montree-toc'
   const baseTools = toc ? INKDOWN_TOC_MCP_TOOLS : [...adaptMontreeTools(INKDOWN_MCP_TOOLS), ...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS]
-  const codemodeDef = !toc && acpState.mcpCodeMode !== 'off'
-    ? createMontreeCodemodeDefinition(baseTools, acpState.mcpCodeMode)
-    : null
+  const { tools } = createMontreeToolCatalog(baseTools, toc ? 'off' : acpState.mcpCodeMode)
   return {
     sessionId, runtimeId, workspace: cwd,
     connectionStatus: acpState.status,
@@ -109,7 +107,9 @@ export async function inspectAgentSession(sessionId: string | null, runtimeId: s
       attached, status: !connected ? 'inactive' : health?.hasDiscoveredClient ? 'connected' : health?.discoveries ? 'discovered' : 'waiting',
       activeClients: health?.activeClients ?? 0, discoveries: health?.discoveries ?? 0, disconnects: health?.disconnects ?? 0,
       lastDiscoveredAt: health?.lastDiscoveredAt ?? null,
-      tools: codemodeDef ? [...baseTools, codemodeDef] : baseTools,
+      lastCatalogBytes: health?.lastCatalogBytes ?? null,
+      toolUsage: health?.getToolUsage() ?? [],
+      tools: [...tools],
     }] : [],
   }
 }

@@ -7,7 +7,7 @@ import {
   setAcpPermissionBridge, setAcpSnapshotBridge,
   connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
-  setAcpSessionMode, listAcpSessions, deleteAcpSession,
+  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites,
 } from '../services/acp/acp-client'
 import { ACP_V1_IPC } from '../../contracts/acp'
 import { currentAcpContext, getAcpContext, listAcpContexts, runInAcpContext, forgetAcpContext, type AcpContext } from '../services/acp/acp-context'
@@ -231,6 +231,10 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(ACP_V1_IPC.setMode, (event, payload: { sessionId: string; modeId: string }) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? setAcpSessionMode(payload)))
   ipcMain.handle(ACP_V1_IPC.listSessions, (event, payload?: { cwd?: string; cursor?: string }) => withAcpWindow(event.sender, () => listAcpSessions(payload)))
   ipcMain.handle(ACP_V1_IPC.deleteSession, (event, payload: { sessionId: string }) => withAcpWindow(event.sender, () => foreignSessionError(payload?.sessionId) ?? deleteAcpSession(payload)))
+  ipcMain.handle(ACP_V1_IPC.setAntigravityMcpWriteTrust, (event, enabled: boolean) => withAcpWindow(event.sender, () => {
+    setAntigravityTrustMontreeWrites(enabled === true)
+    return ok(undefined)
+  }))
   const translation = <T>(event: IpcMainInvokeEvent, runtimeId: string, action: () => T) => {
     if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {
       return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口使用翻译' })

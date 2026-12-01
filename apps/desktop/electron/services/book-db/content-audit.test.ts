@@ -131,6 +131,21 @@ describe('inspectIndexedContentInDb', () => {
     const after = (db.prepare('SELECT COUNT(*) AS n FROM blocks').get() as { n: number }).n
     expect(after).toBe(before)
   })
+
+  it('存在未完成罗盘检查点时报 INVALID_STATE，不把半残库伪装成全书零命中', () => {
+    const db = new DatabaseSync(':memory:')
+    migrateBookDb(db)
+    const bookId = seedDb(db)
+    db.prepare(`UPDATE books SET import_plan = ?, completed_pages = '[1,2]' WHERE id = ?`).run(
+      JSON.stringify({ source: 'abc', pageCount: 4, preferNative: false, scale: 2 }),
+      bookId,
+    )
+    const result = inspectIndexedContentInDb(db, FINGERPRINT, '王道计', 10)
+    expect(isOk(result)).toBe(false)
+    if (isOk(result)) return
+    expect(result.error.code).toBe('INVALID_STATE')
+    expect(result.error.message).toContain('2/4')
+  })
 })
 
 describe('inspectIndexedContentFile 只读证明', () => {

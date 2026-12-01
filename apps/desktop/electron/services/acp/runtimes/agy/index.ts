@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
+import { matchTrustedMcpToolPermission } from '@yitom/acp-client'
 import {
   err,
   ok,
@@ -152,6 +153,19 @@ export function resolveAgySpawnCommand(
     command: bin,
     args: ['acp'],
   }
+}
+
+export function antigravityMontreeMcpApproval(
+  params: Record<string, unknown>,
+  hasListedTool: (name: string) => boolean,
+  registeredServers?: ReadonlySet<string>,
+) {
+  const match = matchTrustedMcpToolPermission(
+    params,
+    [{ serverName: 'montree', tools: hasListedTool }],
+    registeredServers ? { registeredServers } : undefined,
+  )
+  return match ? { tool: match.toolName, optionId: match.optionId } : null
 }
 
 /** 未安装时的用户可读指引（分 win/posix 话术） */

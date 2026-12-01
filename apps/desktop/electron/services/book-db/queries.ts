@@ -399,6 +399,31 @@ export function getBookRecord(db: DatabaseSync, fingerprint: string): BookRecord
 }
 
 /**
+ * 读取本书是否仍有未完成的罗盘入库检查点。
+ * 兼容只读打开的 v8 之前旧库（缺 import_plan 列时按 null 处理，仅依据 completed_pages）。
+ */
+export function readPendingImport(
+  db: DatabaseSync,
+  bookId: number,
+  pageCount: number,
+): { donePages: number; totalPages: number } | undefined {
+  if (!Number.isInteger(pageCount) || pageCount < 1) return undefined
+  let plan: string | null = null
+  try {
+    const row = db
+      .prepare('SELECT import_plan AS plan FROM books WHERE id = ?')
+      .get(bookId) as { plan?: unknown } | undefined
+    plan = typeof row?.plan === 'string' && row.plan.length > 0 ? row.plan : null
+  } catch (cause) {
+    if (!(cause instanceof Error && /no such column/i.test(cause.message))) throw cause
+  }
+  const donePages = [...getCompletedPages(db, bookId)].filter((page) => page <= pageCount).length
+  return (plan !== null || donePages > 0) && donePages < pageCount
+    ? { donePages, totalPages: pageCount }
+    : undefined
+}
+
+/**
  * P1.3：已入库且仅有原生/空文本的页中，质量差（空或乱码）者建议手动 OCR。
  * 已有 ocr 块的页永不列入；未完成入库的页不列入。只读，不触发 OCR。
  */

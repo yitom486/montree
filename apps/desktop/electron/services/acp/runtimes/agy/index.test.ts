@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   agyAdapter,
+  antigravityMontreeMcpApproval,
   buildAgyMissingCliMessage,
   probeAgyAuth,
   probeAgyCli,
@@ -10,6 +11,20 @@ import {
 } from './index'
 
 describe('agyAdapter & Antigravity CLI 路径探测自愈', () => {
+  it('only selects the offered single-use option for an actually listed Montree MCP tool', () => {
+    const listed = (name: string) => name === 'montree_read'
+    const options = [{ kind: 'reject_once', optionId: 'reject' }, { kind: 'allow_once', optionId: 'allow' }]
+    const params = { toolCall: { name: 'mcp_montree_montree_read' }, options }
+    expect(antigravityMontreeMcpApproval(params, listed)).toEqual({ tool: 'montree_read', optionId: 'allow' })
+    expect(antigravityMontreeMcpApproval({ toolCall: { name: 'mcp__montree__montree_read' }, options }, listed, new Set(['montree']))).toEqual({ tool: 'montree_read', optionId: 'allow' })
+    expect(antigravityMontreeMcpApproval(params, listed, new Set(['other']))).toBeNull()
+    for (const toolCall of [
+      { name: 'mcp_other_montree_read' }, { name: 'mcp_montree_montree_unknown' },
+      { name: 'run_command', title: 'Run mcp_montree_montree_read' },
+    ]) expect(antigravityMontreeMcpApproval({ toolCall, options }, listed)).toBeNull()
+    expect(antigravityMontreeMcpApproval({ ...params, options: [{ kind: 'allow_always', optionId: 'always' }] }, listed)).toBeNull()
+  })
+
   it('probe 中性空结果（authMethods 为 []，直连即可）', () => {
     const probed = probeAgyAuth()
     expect(probed.looksLoggedIn).toBe(false)
