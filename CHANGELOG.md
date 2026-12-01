@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.4.35] - 2026-12-01
+
 - **新增 MCP 工具编排（`montree_codemode`）**：基于 `@earendil-works/pi-codemode` QuickJS-WASM 隔离沙箱提供多步工具编排能力，默认开启「只读编排（`read-only`）」并在 Agent 头部菜单支持切换只读 / 读写 / 关闭；交互卡片与提议类工具继续保持直调，协议层 Code mode 能力解析与元数据合并统一收口至 `@yitom/acp-client`。
 
 - **修复阅读模式只读工具权限弹窗**：为 `montree_present`、`montree_diagram_guide`、`montree_capture_viewport`、`montree_table_read`、`montree_ppt_read` 等只读 MCP 工具补齐 `readOnlyHint` 注解，并记录脱敏权限审批诊断日志，减少自动审批模式下多余确认。
@@ -793,7 +797,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.4.34...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.4.35...HEAD
+[0.4.35]: https://github.com/yitom486/montree/compare/v0.4.34...v0.4.35
 [0.4.34]: https://github.com/yitom486/montree/compare/v0.4.33...v0.4.34
 [0.4.33]: https://github.com/yitom486/montree/compare/v0.4.32...v0.4.33
 [0.4.32]: https://github.com/yitom486/montree/compare/v0.4.31...v0.4.32
