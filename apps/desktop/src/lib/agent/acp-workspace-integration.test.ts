@@ -15,6 +15,7 @@ import {
   isSameWorkspace,
   ok,
 } from '@yitom/contracts'
+import { DEFAULT_MONTREE_MCP_CODE_MODE } from '../../../contracts/acp'
 
 const connectCalls: Array<{
   runtimeId: string
@@ -113,6 +114,7 @@ function resetStore(initialWorkspace?: string): string {
     status: 'disconnected',
     sessionId: null,
     prompting: false,
+    mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
     threads: store.threads.filter((t) => t.id === fresh),
     activeThreadId: fresh,
   })
@@ -148,6 +150,7 @@ describe('ACP 工作区绑定会话集成测试', () => {
       cwd: WS_A,
       resumeSessionId: undefined,
       hasLocalHistory: false,
+      mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
       recoverToolCallIds: [],
     })
 

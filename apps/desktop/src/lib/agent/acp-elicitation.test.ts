@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { validateElicitationContent as validate, validateElicitationSchema, type ElicitationSchema } from '../../../contracts/acp-elicitation'
+import { validateElicitationContent as validate, validateElicitationSchema, validateElicitationUrl, type ElicitationSchema } from '../../../contracts/acp-elicitation'
 
 const schema: ElicitationSchema = {
   properties: {
@@ -33,5 +33,16 @@ describe('ACP form schema and response validation', () => {
     expect(validateElicitationSchema({ required: ['missing'] })).toBeTruthy()
     expect(validateElicitationSchema({ properties: { x: { type: 'string', pattern: '[' } } })).toBeTruthy()
     expect(validateElicitationSchema({ properties: { x: { type: 'number', default: 'invalid' } } })).toBeTruthy()
+  })
+
+  it('validates url elicitation origins safely', () => {
+    expect(validateElicitationUrl('https://accounts.example.com/oauth')).toBeUndefined()
+    expect(validateElicitationUrl('http://localhost:8080/callback')).toBeUndefined()
+    expect(validateElicitationUrl('http://127.0.0.1:4321/cb')).toBeUndefined()
+    expect(validateElicitationUrl('javascript:alert(1)')).toBeTruthy()
+    expect(validateElicitationUrl('file:///etc/passwd')).toBeTruthy()
+    expect(validateElicitationUrl('http://example.com/auth')).toBeTruthy()
+    expect(validateElicitationUrl('https://user:pass@example.com/auth')).toBeTruthy()
+    expect(validateElicitationUrl('https://example.com/\n')).toBeTruthy()
   })
 })

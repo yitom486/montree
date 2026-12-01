@@ -19,6 +19,7 @@ import {
   broadcastSettleComplete,
   disarmSuppressSettle,
   slideSuppressSettle,
+  touchAcpSessionActivity,
   type AcpPermissionBridge,
   type AcpSnapshotBridge,
 } from './acp-state'
@@ -210,5 +211,10 @@ export async function handleSnapshotRequest(
     throw new Error('Montree 快照桥未就绪，请稍后重试')
   }
   acpState.snapshotRequestSeq += 1
-  return await acpState.snapshotBridge({ requestId: acpState.snapshotRequestSeq, resource, args })
+  touchAcpSessionActivity()
+  try {
+    return await acpState.snapshotBridge({ requestId: acpState.snapshotRequestSeq, resource, args })
+  } finally {
+    touchAcpSessionActivity()
+  }
 }

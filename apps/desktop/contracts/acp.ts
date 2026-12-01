@@ -1,3 +1,5 @@
+import type { AppError, Result } from '@yitom/contracts'
+
 /**
  * 主进程发给渲染端的合成 ACP 更新：一次 prompt 已终止。
  *
@@ -14,4 +16,40 @@ export const DEFAULT_MONTREE_MCP_CODE_MODE: MontreeMcpCodeMode = 'read-only'
 export function normalizeMontreeMcpCodeMode(raw: unknown): MontreeMcpCodeMode {
   if (raw === 'off' || raw === 'read-only' || raw === 'full') return raw
   return DEFAULT_MONTREE_MCP_CODE_MODE
+}
+
+export const ACP_V1_IPC = {
+  getCapabilities: 'acp:v1:capabilities',
+  logout: 'acp:v1:logout',
+  setMode: 'acp:v1:set-mode',
+  listSessions: 'acp:v1:list-sessions',
+  deleteSession: 'acp:v1:delete-session',
+} as const
+
+export interface AcpV1Capabilities {
+  logout: boolean
+  listSessions: boolean
+  deleteSession: boolean
+  closeSession: boolean
+  setMode: boolean
+}
+
+export interface AcpSessionListItem {
+  sessionId: string
+  cwd: string
+  title?: string | null
+  updatedAt?: string | null
+}
+
+export interface AcpSessionPage {
+  sessions: AcpSessionListItem[]
+  nextCursor?: string | null
+}
+
+export interface AcpV1API {
+  getCapabilities: () => Promise<Result<AcpV1Capabilities, AppError>>
+  logout: () => Promise<Result<void, AppError>>
+  setSessionMode: (payload: { sessionId: string; modeId: string }) => Promise<Result<void, AppError>>
+  listSessions: (payload?: { cwd?: string; cursor?: string }) => Promise<Result<AcpSessionPage, AppError>>
+  deleteSession: (payload: { sessionId: string }) => Promise<Result<void, AppError>>
 }

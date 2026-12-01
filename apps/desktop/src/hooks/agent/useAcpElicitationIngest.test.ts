@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ok, err } from '@yitom/contracts'
 import type { ElicitationEvent } from '../../../contracts/acp-elicitation'
-const mocks = vi.hoisted(() => ({ listener: undefined as ((event: ElicitationEvent) => void) | undefined, reply: vi.fn(), status: undefined as ((event: { status: string }) => void) | undefined }))
+const mocks = vi.hoisted(() => ({ listener: undefined as ((event: ElicitationEvent) => void) | undefined, reply: vi.fn(), openUrl: vi.fn(), status: undefined as ((event: { status: string }) => void) | undefined }))
 vi.mock('@/api/acp-elicitation-api', () => ({ acpElicitationApi: {
   subscribe: (listener: typeof mocks.listener) => { mocks.listener = listener; return () => { mocks.listener = undefined } },
   respond: mocks.reply,
+  openUrl: mocks.openUrl,
 } }))
 vi.mock('@/api/acp-api', () => ({ acpApi: { onStatusChanged: (listener: typeof mocks.status) => { mocks.status = listener; return () => { mocks.status = undefined } } } }))
 import { startAcpElicitationIngest, respondToElicitation } from './useAcpElicitationIngest'
@@ -15,6 +16,7 @@ let stop: (() => void) | undefined
 const request = (id = 'question-1', sessionId = 's1') => mocks.listener?.({ kind: 'request', request: { id, sessionId, message: '选择', schema: { properties: { value: { type: 'string' } } } } })
 beforeEach(() => {
   mocks.reply.mockReset().mockResolvedValue(ok(undefined))
+  mocks.openUrl.mockReset().mockResolvedValue(ok(undefined))
   useAcpUiStore.setState({ activeThreadId: 't1', selectedRuntimeId: 'opencode', sessionId: 's1' })
   useElicitationStore.setState({ pending: [], receipts: [] })
   stop = startAcpElicitationIngest()
@@ -53,5 +55,15 @@ describe('elicitation routing and response races', () => {
     request('teardown'); stop?.(); stop = undefined
     expect(useElicitationStore.getState().pending).toHaveLength(0)
     expect(mocks.listener).toBeUndefined()
+  })
+
+  it('marks matching url elicitation receipts completed on elicitation/complete event', () => {
+    mocks.listener?.({
+      kind: 'request',
+      request: { id: 'url-1', mode: 'url', elicitationId: 'oauth-1', url: 'https://example.com', sessionId: 's1', message: '登录' },
+    })
+    mocks.listener?.({ kind: 'closed', id: 'url-1' })
+    mocks.listener?.({ kind: 'completed', elicitationId: 'oauth-1' })
+    expect(useElicitationStore.getState().receipts[0]?.completed).toBe(true)
   })
 })

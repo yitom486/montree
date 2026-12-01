@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { ACP_ELICITATION_IPC, type AcpElicitationAPI, type ElicitationEvent } from '../contracts/acp-elicitation'
+import { ACP_V1_IPC, type AcpV1API } from '../contracts/acp'
 import { WEB_DOC_IMAGE_IPC, type WebDocImagesAPI } from '../contracts/web-doc'
 import { HN_FIND_DISCUSSION_IPC, type HnAPI } from '../contracts/hn'
 import {
@@ -505,8 +506,17 @@ const acpElicitationAPI: AcpElicitationAPI = {
     return () => { ipcRenderer.removeListener(ACP_ELICITATION_IPC.event, handler) }
   },
   respond: reply => ipcRenderer.invoke(ACP_ELICITATION_IPC.respond, reply),
+  openUrl: id => ipcRenderer.invoke(ACP_ELICITATION_IPC.openUrl, id),
 }
 contextBridge.exposeInMainWorld('montreeAcpElicitation', acpElicitationAPI)
+const acpV1API: AcpV1API = {
+  getCapabilities: () => ipcRenderer.invoke(ACP_V1_IPC.getCapabilities),
+  logout: () => ipcRenderer.invoke(ACP_V1_IPC.logout),
+  setSessionMode: payload => ipcRenderer.invoke(ACP_V1_IPC.setMode, payload),
+  listSessions: payload => ipcRenderer.invoke(ACP_V1_IPC.listSessions, payload),
+  deleteSession: payload => ipcRenderer.invoke(ACP_V1_IPC.deleteSession, payload),
+}
+contextBridge.exposeInMainWorld('montreeAcpV1', acpV1API)
 const translationAPI: TranslationAPI = {
   onOutput: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: Parameters<typeof callback>[0]) => callback(payload)

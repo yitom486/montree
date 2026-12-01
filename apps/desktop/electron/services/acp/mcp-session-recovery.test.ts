@@ -19,7 +19,13 @@ vi.mock('@yitom/acp-client/plugin', async (original) => {
     }),
   }
 })
-vi.mock('./sdk-client', () => ({ sdkRequest: (agent: unknown, ...args: unknown[]) => { mocks.agent(agent); return mocks.request(...args) } }))
+vi.mock('./sdk-client', () => ({
+  ACP_PROMPT_IDLE_TIMEOUT_MS: 300_000,
+  ACP_PROMPT_MAX_DURATION_MS: 0,
+  createSdkRequestActivityController: () => ({ touch: vi.fn(), pause: () => () => undefined }),
+  sdkRequest: (agent: unknown, ...args: unknown[]) => { mocks.agent(agent); return mocks.request(...args) },
+  sdkRequestWithActivity: (agent: unknown, method: unknown, params: unknown) => { mocks.agent(agent); return mocks.request(method, params) },
+}))
 vi.mock('./acp-connection', () => ({ detachSdkStreamNow: vi.fn(), disconnectAcp: vi.fn(), restartAcpForMcp: (...args: unknown[]) => mocks.restart(...args) }))
 vi.mock('electron', () => ({ app: { getPath: () => process.cwd() } }))
 import { promptAcp, cancelAcp } from './acp-session-ops'

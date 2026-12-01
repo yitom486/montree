@@ -10,7 +10,7 @@ import { acpReadTextFile, acpWriteTextFile } from './acp-fs'
 import type { HostTerminalPort } from '@yitom/acp-client/plugin'
 import type { TerminalApprovalPolicy } from './terminal-approval'
 import { bindAcpContext } from './acp-context'
-import { requestElicitation } from './elicitation'
+import { completeElicitation, requestElicitation } from './elicitation'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 
 const SAFE_DIAGNOSTIC_IDENT = /^[a-zA-Z][a-zA-Z0-9_.:-]{0,119}$/
@@ -78,6 +78,8 @@ export interface AcpClientHandlerDeps {
   }) => Promise<AcpPermissionOutcome>
   /** session/update 通知透传（回放压制由调用方做） */
   onSessionUpdate: (params: SessionNotification) => void
+  onActivity?: (sessionId?: string) => void
+  onPauseActivity?: (sessionId?: string) => () => void
 }
 
 function toInvalidParams(message: string): RequestError {
@@ -94,7 +96,21 @@ function toServerError(error: unknown, fallback: string): RequestError {
  * 无需手写 transport.respond/respondError。
  */
 export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandlerDeps): void {
-  app.onRequest(methods.client.elicitation.create, bindAcpContext(ctx => requestElicitation(ctx.params, ctx.signal)))
+  app.onRequest(methods.client.elicitation.create, bindAcpContext(async (ctx) => {
+    const sessionId = 'sessionId' in ctx.params && typeof ctx.params.sessionId === 'string' ? ctx.params.sessionId : undefined
+    deps.onActivity?.(sessionId)
+    const resume = deps.onPauseActivity?.(sessionId)
+    try {
+      return await requestElicitation(ctx.params, ctx.signal)
+    } finally {
+      resume?.()
+      deps.onActivity?.(sessionId)
+    }
+  }))
+  app.onNotification(methods.client.elicitation.complete, bindAcpContext(async (ctx) => {
+    deps.onActivity?.()
+    completeElicitation(ctx.params.elicitationId)
+  }))
   app.onRequest(methods.client.session.requestPermission, bindAcpContext(async (ctx) => {
     const params = ctx.params
     const toolCall = params.toolCall
@@ -117,6 +133,8 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
         : undefined
     const startedAt = Date.now()
     const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined
+    deps.onActivity?.(sessionId)
+    const resume = deps.onPauseActivity?.(sessionId)
     const tool = diagnosticToolName(toolCall)
     const optionCount = Array.isArray(params.options) ? params.options.length : 0
     const optionKinds = diagnosticOptionKinds(params.options)
@@ -162,10 +180,14 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
         durationMs: Date.now() - startedAt,
       })
       return { outcome: { outcome: 'cancelled' } as AcpPermissionOutcome }
+    } finally {
+      resume?.()
+      deps.onActivity?.(sessionId)
     }
   }))
 
   app.onRequest(methods.client.fs.readTextFile, bindAcpContext(async (ctx) => {
+    deps.onActivity?.()
     const workspaceRoot = deps.getWorkspaceRoot()
     const filePath = ctx.params.path
     if (!workspaceRoot || !filePath) {
@@ -179,6 +201,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
           resource: virtualResource,
           chars: content.length,
         })
+        deps.onActivity?.()
         return { content }
       } catch (error) {
         throw toServerError(error, '读取 Montree 快照失败')
@@ -197,6 +220,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
         limit: ctx.params.limit ?? undefined,
       })
       console.info('[acp] fs/read_text_file ok', { path: filePath })
+      deps.onActivity?.()
       return result
     } catch (error) {
       throw toServerError(error, '读取文件失败')
@@ -204,6 +228,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
   }))
 
   app.onRequest(methods.client.fs.writeTextFile, bindAcpContext(async (ctx) => {
+    deps.onActivity?.()
     const workspaceRoot = deps.getWorkspaceRoot()
     const filePath = ctx.params.path
     const content = ctx.params.content
@@ -217,7 +242,9 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
         path: filePath,
         bytes: content.length,
       })
-      return await acpWriteTextFile({ path: filePath, content, workspaceRoot })
+      const written = await acpWriteTextFile({ path: filePath, content, workspaceRoot })
+      deps.onActivity?.()
+      return written
     } catch (error) {
       throw toServerError(error, '写入文件失败')
     }
@@ -236,11 +263,16 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     const args = ctx.params.args ?? undefined
     const cwd = ctx.params.cwd ?? undefined
     const sessionSignal = deps.getTerminalSessionSignal?.(sessionId)
+    deps.onActivity?.(sessionId)
+    const resume = deps.onPauseActivity?.(sessionId)
     let approval: Awaited<ReturnType<TerminalApprovalPolicy['authorize']>>
     try {
       approval = await deps.terminalApproval.authorize({ sessionId, command, args, cwd, workspaceRoot })
     } catch (error) {
       throw toServerError(error, '终端审批失败')
+    } finally {
+      resume?.()
+      deps.onActivity?.(sessionId)
     }
     if (!approval.allowed) {
       throw new RequestError(-32000, approval.decision === 'cancelled' ? '用户未确认，命令未执行' : '用户拒绝执行该命令')
@@ -266,6 +298,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     if (!terminalId) {
       throw toInvalidParams('terminal/output 需要 terminalId')
     }
+    deps.onActivity?.()
     try {
       return deps.terminals.getOutput(terminalId)
     } catch (error) {
@@ -278,8 +311,11 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     if (!terminalId) {
       throw toInvalidParams('terminal/wait_for_exit 需要 terminalId')
     }
+    deps.onActivity?.()
     try {
-      return await deps.terminals.waitForExit(terminalId)
+      const exited = await deps.terminals.waitForExit(terminalId)
+      deps.onActivity?.()
+      return exited
     } catch (error) {
       throw toServerError(error, '等待终端退出失败')
     }
@@ -290,6 +326,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     if (!terminalId) {
       throw toInvalidParams('terminal/kill 需要 terminalId')
     }
+    deps.onActivity?.()
     try {
       return deps.terminals.kill(terminalId)
     } catch (error) {
@@ -302,6 +339,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     if (!terminalId) {
       throw toInvalidParams('terminal/release 需要 terminalId')
     }
+    deps.onActivity?.()
     try {
       return deps.terminals.release(terminalId)
     } catch (error) {
@@ -310,6 +348,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
   }))
 
   app.onNotification(methods.client.session.update, bindAcpContext(async (ctx) => {
+    deps.onActivity?.(ctx.params.sessionId)
     deps.onSessionUpdate({
       sessionId: ctx.params.sessionId,
       update: ctx.params.update,

@@ -53,6 +53,9 @@ vi.mock('./session-open', async (original) => ({
   restoreOrCreateAcpSession: (...args: unknown[]) => mocks.restore(...args),
 }))
 vi.mock('./sdk-client', () => ({
+  ACP_PROMPT_IDLE_TIMEOUT_MS: 300_000,
+  ACP_PROMPT_MAX_DURATION_MS: 0,
+  createSdkRequestActivityController: () => ({ touch: vi.fn(), pause: () => () => undefined }),
   connectSdkClient: (child: { label: string }) => {
     mocks.maximum = Math.max(mocks.maximum, ++mocks.active)
     let closed = false
@@ -62,10 +65,15 @@ vi.mock('./sdk-client', () => ({
     if (method === 'initialize') return mocks.initialize(agent.label)
     return mocks.sessionRequest(method,params)
   },
+  sdkRequestWithActivity: (agent: { label: string }, method: string, params: unknown) => {
+    if (method === 'initialize') return mocks.initialize(agent.label)
+    return mocks.sessionRequest(method, params)
+  },
 }))
 
-import { connectAcp, disconnectAcp, restartAcpForMcp } from './acp-connection'
-import { createAcpSession, loadAcpSession } from './acp-session-ops'
+import { connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp } from './acp-connection'
+import { createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode } from './acp-session-ops'
+import { releaseAcpSession } from './acp-state'
 
 function processHandle(label: string): SpawnedAcpProcess {
   const child = Object.assign(new EventEmitter(), { label, stdout: {}, stdin: {} })
@@ -421,6 +429,73 @@ describe('ACP reconnect', () => {
     const rDefault = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
     expect(rDefault.ok).toBe(true)
     expect(getAcpState(scope).mcpCodeMode).toBe('read-only')
+  })
+
+  it('解析 ACP v1 能力并支持 logout、set_mode、session/list 与 session/delete', async () => {
+    mocks.initialize.mockResolvedValue({
+      ...initialized,
+      agentCapabilities: {
+        loadSession: true,
+        auth: { logout: {} },
+        sessionCapabilities: { resume: {}, list: {}, delete: {}, close: {} },
+      },
+    })
+    mocks.restore.mockResolvedValue({ sessionId: 'v1-session', restoreMethod: 'new', sessionRestored: false, restoreAttempts: [], configOptions: [] })
+    const connected = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(connected.ok).toBe(true)
+    if (!connected.ok) return
+    expect(connected.value.logoutSupported).toBe(true)
+    expect(connected.value.listSessionsSupported).toBe(true)
+    expect(connected.value.deleteSessionSupported).toBe(true)
+
+    mocks.sessionRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'session/list') {
+        expect(params).toEqual({ cwd: '/home/user/book' })
+        return { sessions: [{ sessionId: 'remote-1', cwd: '/home/user/book', title: 'Remote' }], cursor: 'next-1' }
+      }
+      return {}
+    })
+
+    const listed = await runInAcpContext(scope, () => listAcpSessions({ cwd: '\\\\wsl.localhost\\Ubuntu\\home\\user\\book' }))
+    expect(listed.ok).toBe(true)
+    if (listed.ok) {
+      expect(listed.value.sessions[0]?.sessionId).toBe('remote-1')
+      expect(listed.value.nextCursor).toBe('next-1')
+    }
+
+    const modeRes = await runInAcpContext(scope, () => setAcpSessionMode({ sessionId: 'v1-session', modeId: 'plan' }))
+    expect(modeRes.ok).toBe(true)
+    expect(mocks.sessionRequest).toHaveBeenCalledWith('session/set_mode', { sessionId: 'v1-session', modeId: 'plan' })
+
+    const releaseSpy = vi.spyOn(getAcpState(scope).terminalManager, 'releaseSession')
+    const delRes = await runInAcpContext(scope, () => deleteAcpSession({ sessionId: 'v1-session' }))
+    expect(delRes.ok).toBe(true)
+    expect(releaseSpy).toHaveBeenCalledWith('v1-session')
+    expect(getAcpState(scope).sessionId).toBeNull()
+
+    const proc = getAcpState(scope).processHandle!
+    const logoutRes = await runInAcpContext(scope, () => logoutAcp())
+    expect(logoutRes.ok).toBe(true)
+    expect(mocks.sessionRequest).toHaveBeenCalledWith('logout', {})
+    expect(proc.kill).toHaveBeenCalled()
+    expect(getAcpState(scope).status).toBe('disconnected')
+
+    // Recreate clean capability check for NOT_SUPPORTED when disconnected/unsupported
+    await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
+    releaseAcpSession('v1-session')
+  })
+
+  it('未声明 logout 或 session/list 能力时直接返回 NOT_SUPPORTED', async () => {
+    mocks.initialize.mockResolvedValue({ ...initialized })
+    mocks.restore.mockResolvedValue({ sessionId: 'basic-session', restoreMethod: 'new', sessionRestored: false, restoreAttempts: [], configOptions: [] })
+    const connected = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(connected.ok).toBe(true)
+    const logoutRes = await runInAcpContext(scope, () => logoutAcp())
+    expect(!logoutRes.ok && logoutRes.error.code).toBe('NOT_SUPPORTED')
+    const listRes = await runInAcpContext(scope, () => listAcpSessions())
+    expect(!listRes.ok && listRes.error.code).toBe('NOT_SUPPORTED')
+    const delRes = await runInAcpContext(scope, () => deleteAcpSession({ sessionId: 'basic-session' }))
+    expect(!delRes.ok && delRes.error.code).toBe('NOT_SUPPORTED')
   })
 
 })

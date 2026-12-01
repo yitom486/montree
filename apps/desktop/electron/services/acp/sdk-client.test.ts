@@ -1,7 +1,15 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { PassThrough } from 'node:stream'
-import { describe, expect, it } from 'vitest'
-import { createSdkStreamHandle } from './sdk-client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('electron', () => ({ shell: { openExternal: vi.fn(async () => undefined) } }))
+import { agent, client, methods } from '@agentclientprotocol/sdk'
+import {
+  SdkRequestTimeoutError,
+  createSdkRequestActivityController,
+  createSdkStreamHandle,
+  sdkRequestWithActivity,
+} from './sdk-client'
+import { registerAcpClientHandlers } from './client-handlers'
 
 /** 退出期真实顺序的回归：先摘桥（dispose），再 end stdin（kill）。
  * 旧顺序（kill 先 end stdin，桥还连着）下，SDK 收尾写入经 pipe 直达
@@ -50,4 +58,106 @@ describe('sdk-client 退出竞态（关应用弹窗回归）', () => {
     ;(child.stdout as PassThrough).end('late-bytes')
     await new Promise((r) => setTimeout(r, 200))
   }, 10000)
+})
+
+describe('sdkRequestWithActivity 与 client-handlers 活动计时', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('touch() 重置空闲超时，pause() 期间暂停计时并恢复后继续', async () => {
+    vi.useFakeTimers()
+    const activity = createSdkRequestActivityController()
+    let resolveRpc!: (value: { stopReason: string }) => void
+    const mockAgent = {
+      request: vi.fn(() => new Promise<{ stopReason: string }>((resolve) => {
+        resolveRpc = resolve
+      })),
+    }
+
+    const pending = sdkRequestWithActivity(
+      mockAgent as never,
+      'session/prompt',
+      { sessionId: 's1', prompt: [] },
+      { idleTimeoutMs: 1000, maxDurationMs: 0, activity },
+    )
+
+    await vi.advanceTimersByTimeAsync(700)
+    activity.touch()
+    await vi.advanceTimersByTimeAsync(700)
+
+    const resume = activity.pause()
+    await vi.advanceTimersByTimeAsync(5000)
+    resume()
+
+    resolveRpc({ stopReason: 'end_turn' })
+    expect(await pending).toEqual({ stopReason: 'end_turn' })
+  })
+
+  it('无活动超过 idleTimeoutMs 时触发 SdkRequestTimeoutError', async () => {
+    vi.useFakeTimers()
+    const activity = createSdkRequestActivityController()
+    const mockAgent = {
+      request: vi.fn(() => new Promise(() => {})),
+    }
+
+    const pending = sdkRequestWithActivity(
+      mockAgent as never,
+      'session/prompt',
+      { sessionId: 's1', prompt: [] },
+      { idleTimeoutMs: 500, maxDurationMs: 0, activity },
+    )
+    const caught = pending.catch((error) => error)
+    await vi.advanceTimersByTimeAsync(500)
+    const err = await caught
+    expect(err).toBeInstanceOf(SdkRequestTimeoutError)
+  })
+
+  it('registerAcpClientHandlers 在审批期间调用 onPauseActivity，在 session/update 触发 onActivity', async () => {
+    const app = client({ name: 'activity-handler-test' })
+    const onActivity = vi.fn()
+    const onResume = vi.fn()
+    const onPauseActivity = vi.fn(() => onResume)
+    const onSessionUpdate = vi.fn()
+    let finishPerm!: () => void
+
+    registerAcpClientHandlers(app, {
+      getWorkspaceRoot: () => '/tmp',
+      terminals: {} as never,
+      readSnapshot: async () => '',
+      onPermission: () => new Promise((resolve) => {
+        finishPerm = () => resolve({ outcome: 'cancelled' })
+      }),
+      onSessionUpdate,
+      onActivity,
+      onPauseActivity,
+    })
+
+    const conn = agent({ name: 'activity-agent-test' }).connect(app)
+    try {
+      const permPromise = conn.client.request(methods.client.session.requestPermission, {
+        sessionId: 's1',
+        toolCall: { toolCallId: 't1', title: 'test' },
+        options: [{ optionId: 'allow', kind: 'allow_once', name: 'Allow' }],
+      })
+      await new Promise((r) => setTimeout(r, 0))
+      expect(onActivity).toHaveBeenCalledWith('s1')
+      expect(onPauseActivity).toHaveBeenCalledWith('s1')
+      expect(onResume).not.toHaveBeenCalled()
+
+      finishPerm()
+      await permPromise
+      expect(onResume).toHaveBeenCalledTimes(1)
+
+      await conn.client.notify(methods.client.session.update, {
+        sessionId: 's1',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } },
+      })
+      await new Promise((r) => setTimeout(r, 0))
+      expect(onSessionUpdate).toHaveBeenCalled()
+      expect(onActivity.mock.calls.length).toBeGreaterThanOrEqual(3)
+    } finally {
+      conn.close()
+    }
+  })
 })

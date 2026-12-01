@@ -33,6 +33,9 @@ export interface SessionSlice {
   promptCapabilities: AcpPromptCapabilities
   /** 当前连接 Agent 是否声明会话级 code mode（PTC）；disconnect/切换清空。 */
   codeModeSupported: boolean
+  logoutSupported: boolean
+  listSessionsSupported: boolean
+  deleteSessionSupported: boolean
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
   mcpCodeMode: MontreeMcpCodeMode
   preferredConfigByRuntime: AcpPreferredConfigMap
@@ -58,6 +61,7 @@ export interface SessionSlice {
   setConfigOptions: (options: AcpConfigOption[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
+  setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
@@ -92,6 +96,9 @@ export const createSessionSlice: StateCreator<
   prompting: false,
   promptCapabilities: {},
   codeModeSupported: false,
+  logoutSupported: false,
+  listSessionsSupported: false,
+  deleteSessionSupported: false,
   mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
   preferredConfigByRuntime: {},
   modelCatalogByRuntime: {},
@@ -137,6 +144,9 @@ export const createSessionSlice: StateCreator<
         configOptions: [],
         promptCapabilities: {},
         codeModeSupported: false,
+        logoutSupported: false,
+        listSessionsSupported: false,
+        deleteSessionSupported: false,
         modelCatalogByRuntime: {},
         // 连接模式随新连接重裁，未确认前回落兼容（防旧 native 标记串到新会话）
         sessionPromptMode: 'compatibility',
@@ -160,6 +170,9 @@ export const createSessionSlice: StateCreator<
             pendingPermission: null,
             promptCapabilities: {},
             codeModeSupported: false,
+            logoutSupported: false,
+            listSessionsSupported: false,
+            deleteSessionSupported: false,
             configOptions: [],
             modelCatalogByRuntime: {},
             sessionPromptMode: 'compatibility' as AcpPromptMode,
@@ -193,6 +206,12 @@ export const createSessionSlice: StateCreator<
     }),
   setPromptCapabilities: (caps) => set({ promptCapabilities: caps }),
   setCodeModeSupported: (supported) => set({ codeModeSupported: supported === true }),
+  setV1Capabilities: (caps) =>
+    set({
+      logoutSupported: caps.logout === true,
+      listSessionsSupported: caps.listSessions === true,
+      deleteSessionSupported: caps.deleteSession === true,
+    }),
   setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),
   setPrompting: (prompting) => set({ prompting }),
   setModelCatalog: (runtimeId, catalog) =>

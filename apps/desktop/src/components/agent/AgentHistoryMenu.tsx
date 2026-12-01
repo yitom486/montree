@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react'
 import { History, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -8,13 +9,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { acpApi } from '@/api/acp-api'
 import { cn } from '@/lib/utils'
 import { findMontreeAcpRuntime as findBuiltinAcpRuntime } from '@/lib/agent/acp-runtimes'
 import {
   useAcpUiStore,
   selectThreadsForWorkspaceAndRuntime,
+  threadAgentSessionForRuntime,
   type AcpChatThread,
 } from '@/stores/acp-ui-store'
+import { isOk } from '@yitom/contracts'
+import type { AcpSessionListItem } from '../../../contracts/acp'
 
 function formatThreadTime(ts: number): string {
   const d = new Date(ts)
@@ -44,9 +49,15 @@ export function AgentHistoryMenu({
   const selectedRuntimeId = useAcpUiStore((s) => s.selectedRuntimeId)
   const activeThreadId = useAcpUiStore((s) => s.activeThreadId)
   const prompting = useAcpUiStore((s) => s.prompting)
+  const status = useAcpUiStore((s) => s.status)
+  const listSessionsSupported = useAcpUiStore((s) => s.listSessionsSupported)
+  const deleteSessionSupported = useAcpUiStore((s) => s.deleteSessionSupported)
   const createThread = useAcpUiStore((s) => s.createThread)
   const switchThread = useAcpUiStore((s) => s.switchThread)
   const deleteThread = useAcpUiStore((s) => s.deleteThread)
+
+  const [remoteSessions, setRemoteSessions] = useState<AcpSessionListItem[]>([])
+  const [loadingRemote, setLoadingRemote] = useState(false)
 
   // 按 runtime 与工作区双维隔离：保证只列出当前工作区名下的对话历史
   const runtimeThreads = selectThreadsForWorkspaceAndRuntime(
@@ -57,8 +68,35 @@ export function AgentHistoryMenu({
   const runtimeName = findBuiltinAcpRuntime(selectedRuntimeId)?.name ?? selectedRuntimeId
   const folderName = workspaceRoot?.split(/[/\\]/).filter(Boolean).pop()
 
+  const localSessionIds = new Set(
+    runtimeThreads
+      .map((t) => threadAgentSessionForRuntime(t, selectedRuntimeId))
+      .filter((id): id is string => Boolean(id)),
+  )
+  const unlinkedRemoteSessions = remoteSessions.filter((s) => !localSessionIds.has(s.sessionId))
+
+  const refreshRemoteSessions = useCallback(async () => {
+    if (status !== 'connected' || !listSessionsSupported || typeof acpApi.listSessions !== 'function') {
+      setRemoteSessions([])
+      return
+    }
+    setLoadingRemote(true)
+    try {
+      const result = await acpApi.listSessions({ cwd: workspaceRoot })
+      if (isOk(result)) {
+        setRemoteSessions(result.value.sessions)
+      }
+    } finally {
+      setLoadingRemote(false)
+    }
+  }, [listSessionsSupported, status, workspaceRoot])
+
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) void refreshRemoteSessions()
+      }}
+    >
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -102,10 +140,83 @@ export function AgentHistoryMenu({
                 switchThread(thread.id)
                 onAfterSwitchThread?.()
               }}
-              onDelete={() => deleteThread(thread.id)}
+              onDelete={() => {
+                const sid = threadAgentSessionForRuntime(thread, selectedRuntimeId)
+                deleteThread(thread.id)
+                if (
+                  status === 'connected' &&
+                  deleteSessionSupported &&
+                  sid &&
+                  typeof acpApi.deleteSession === 'function'
+                ) {
+                  void acpApi.deleteSession({ sessionId: sid })
+                }
+              }}
             />
           ))}
         </div>
+        {status === 'connected' && listSessionsSupported && (loadingRemote || unlinkedRemoteSessions.length > 0) ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>Agent 远端会话</span>
+              {loadingRemote ? <span className="font-normal">加载中…</span> : null}
+            </DropdownMenuLabel>
+            <div className="max-h-36 overflow-y-auto">
+              {unlinkedRemoteSessions.map((remote) => (
+                <div key={remote.sessionId} className="group flex items-start gap-1 rounded-md px-1 py-0.5">
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left disabled:opacity-50"
+                    disabled={prompting}
+                    onClick={() => {
+                      const threadId = createThread(workspaceRoot)
+                      useAcpUiStore.setState((s) => ({
+                        threads: s.threads.map((t) =>
+                          t.id === threadId
+                            ? {
+                                ...t,
+                                title: remote.title?.trim() || t.title,
+                                agentSessionIds: {
+                                  ...(t.agentSessionIds ?? {}),
+                                  [selectedRuntimeId]: remote.sessionId,
+                                },
+                              }
+                            : t,
+                        ),
+                      }))
+                      onAfterSwitchThread?.()
+                    }}
+                  >
+                    <div className="truncate text-xs font-medium">
+                      {remote.title?.trim() || `会话 ${remote.sessionId.slice(0, 8)}…`}
+                    </div>
+                    <div className="truncate text-[10px] text-muted-foreground">
+                      {remote.updatedAt ? formatThreadTime(Date.parse(remote.updatedAt) || Date.now()) : remote.sessionId.slice(0, 12)}
+                    </div>
+                  </button>
+                  {deleteSessionSupported ? (
+                    <button
+                      type="button"
+                      className="mt-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                      title="从 Agent 删除该会话"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void acpApi.deleteSession?.({ sessionId: remote.sessionId }).then((res) => {
+                          if (isOk(res)) {
+                            setRemoteSessions((prev) => prev.filter((item) => item.sessionId !== remote.sessionId))
+                          }
+                        })
+                      }}
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
         <DropdownMenuSeparator />
         <p className="px-2 py-1.5 text-[10px] leading-relaxed text-muted-foreground">
           切换历史会自动连接并尝试恢复该对话的 Agent 会话；失败时仍可查看本地气泡。

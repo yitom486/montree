@@ -22,6 +22,7 @@ import {
 } from '@agentclientprotocol/sdk'
 import {
   getAcpRuntime,
+  hasSessionCapability,
   mergeSessionMeta,
   parseAcpConfigOptions,
   parseLoadSessionSupported,
@@ -60,7 +61,8 @@ import {
 import { buildAgyMissingCliMessage } from './runtimes/agy'
 import {
   acpState, armSuppressSettle, claimAcpSession, disarmSuppressSettle, getTerminalSessionSignal,
-  PROTOCOL_VERSION, releaseAcpSessionTerminals, releaseAllAcpTerminals, setActiveAcpSession, setStatus,
+  pauseAcpSessionActivity, PROTOCOL_VERSION, releaseAcpSessionTerminals, releaseAllAcpTerminals,
+  setActiveAcpSession, setStatus, touchAcpSessionActivity,
 } from './acp-state'
 import { cancelElicitations } from './elicitation'
 import {
@@ -317,6 +319,9 @@ async function openSessionAfterAuth(
       resumeSessionSupported: acpState.resumeSessionSupported,
       promptCapabilities: acpState.cachedPromptCapabilities,
       codeModeSupported: acpState.codeModeSupported,
+      logoutSupported: acpState.logoutSupported,
+      listSessionsSupported: acpState.listSessionsSupported,
+      deleteSessionSupported: acpState.deleteSessionSupported,
       sessionRestored: opened.sessionRestored,
       recoveredToolOutputs: opened.sessionRestored ? opened.recoveredToolOutputs : undefined,
       restoreMethod: opened.restoreMethod,
@@ -354,11 +359,16 @@ type ConnectPayload = {
   mcpCodeMode?: MontreeMcpCodeMode
 }
 
-type AcpConnectReadyResultWithCodeMode = Extract<AcpConnectResult, { phase: 'ready' }> & {
+type AcpConnectExtraFields = {
   codeModeSupported?: boolean
+  logoutSupported?: boolean
+  listSessionsSupported?: boolean
+  deleteSessionSupported?: boolean
 }
 
-type AcpConnectResultWithCodeMode = AcpConnectResult & { codeModeSupported?: boolean }
+type AcpConnectReadyResultWithCodeMode = Extract<AcpConnectResult, { phase: 'ready' }> & AcpConnectExtraFields
+
+type AcpConnectResultWithCodeMode = AcpConnectResult & AcpConnectExtraFields
 
 const connectionQueues = new WeakMap<AcpContext, Promise<unknown>>()
 const pendingConnections = new WeakMap<AcpContext, { key: string; promise: Promise<Result<AcpConnectResultWithCodeMode, AppError>> }>()
@@ -682,6 +692,8 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
           onPermission: ({ sessionId: permSessionId, params }) =>
             handlePermissionRequest(permSessionId, params),
           onSessionUpdate: (params) => emitSessionUpdate(params),
+          onActivity: touchAcpSessionActivity,
+          onPauseActivity: pauseAcpSessionActivity,
         })
       },
       runtime.id,
@@ -707,7 +719,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
             writeTextFile: true,
           },
           terminal: true,
-          elicitation: { form: {} },
+          elicitation: { form: {}, url: {} },
           session: { configOptions: { boolean: {} } },
           _meta: { parameterizedModelPicker: true },
         },
@@ -789,9 +801,15 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     }
 
     const caps = (initResult.agentCapabilities ?? {}) as unknown as Record<string, unknown>
-    acpState.closeSessionSupported = Boolean((caps.sessionCapabilities as Record<string, unknown> | undefined)?.close)
+    const authCaps = caps.auth && typeof caps.auth === 'object' ? (caps.auth as Record<string, unknown>) : null
+    acpState.logoutSupported =
+      authCaps?.logout === true ||
+      (authCaps?.logout !== null && typeof authCaps?.logout === 'object' && !Array.isArray(authCaps?.logout))
+    acpState.closeSessionSupported = hasSessionCapability(caps, 'close')
     acpState.loadSessionSupported = parseLoadSessionSupported(caps)
     acpState.resumeSessionSupported = parseResumeSessionSupported(caps)
+    acpState.listSessionsSupported = hasSessionCapability(caps, 'list')
+    acpState.deleteSessionSupported = hasSessionCapability(caps, 'delete')
     // 多模态图片能力裁决：服务端显式声明优先；未显式禁用时默认开启并自动检测大模型/多模态证据
     acpState.cachedPromptCapabilities = resolveAcpPromptCapabilities(caps, initResult, runtime)
     // 会话级 code mode（PTC）只认 initialize 的显式声明，不从运行时名推断。
@@ -864,6 +882,9 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
         resumeSessionSupported: acpState.resumeSessionSupported,
         promptCapabilities: acpState.cachedPromptCapabilities,
         codeModeSupported: acpState.codeModeSupported,
+        logoutSupported: acpState.logoutSupported,
+        listSessionsSupported: acpState.listSessionsSupported,
+        deleteSessionSupported: acpState.deleteSessionSupported,
       })
     }
 
@@ -923,6 +944,25 @@ export async function authenticateAcp(payload: {
   } catch (error) {
     return err(toProtocolError(error, '认证失败'))
   }
+}
+
+export async function logoutAcp(): Promise<Result<void, AppError>> {
+  const a = requireAgent(true)
+  if (!a.ok) return err(a.error)
+  if (!acpState.logoutSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未声明 logout 能力，请在对应 CLI 退出登录' })
+  }
+  try {
+    await sdkRequest(a.value, methods.agent.logout, {})
+  } catch (error) {
+    const rpcCode = typeof (error as { code?: unknown })?.code === 'number' ? (error as { code: number }).code : undefined
+    if (rpcCode === -32601) {
+      return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未实现 logout 方法' })
+    }
+    return err(toProtocolError(error, '退出登录失败'))
+  }
+  await disconnectAcp('已退出登录', { killProcess: true })
+  return ok(undefined)
 }
 
 /**
@@ -1000,6 +1040,10 @@ async function disconnectAcpNow(
   acpState.closeSessionSupported = false
   acpState.loadSessionSupported = false
   acpState.resumeSessionSupported = false
+  acpState.logoutSupported = false
+  acpState.listSessionsSupported = false
+  acpState.deleteSessionSupported = false
+  acpState.promptActivityTrackers.clear()
   acpState.cachedPromptCapabilities = {}
   acpState.codeModeSupported = false
   acpState.pendingCodeMode = false

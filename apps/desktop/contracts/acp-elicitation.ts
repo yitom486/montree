@@ -3,6 +3,7 @@ import type { AppError, Result } from '@yitom/contracts'
 export const ACP_ELICITATION_IPC = {
   event: 'acp:elicitation-event',
   respond: 'acp:elicitation-respond',
+  openUrl: 'acp:elicitation-open-url',
 } as const
 
 export interface ElicitationOption { const: string; title: string; description?: string | null }
@@ -31,20 +32,57 @@ export interface ElicitationSchema {
   required?: string[] | null
 }
 export type ElicitationContent = Record<string, string | number | boolean | string[]>
-export type ElicitationResponse = { action: 'accept'; content: ElicitationContent } | { action: 'decline' | 'cancel' }
-export interface ElicitationRequest {
+export type ElicitationResponse = { action: 'accept'; content?: ElicitationContent } | { action: 'decline' | 'cancel' }
+export interface ElicitationRequestBase {
   id: string
   sessionId?: string
   toolCallId?: string
   parentRequestId?: string | number
   message: string
+}
+export interface FormElicitationRequest extends ElicitationRequestBase {
+  mode?: 'form'
   schema: ElicitationSchema
 }
-export type ElicitationEvent = { kind: 'request'; request: ElicitationRequest } | { kind: 'closed'; id: string }
+export interface UrlElicitationRequest extends ElicitationRequestBase {
+  mode: 'url'
+  elicitationId: string
+  url: string
+}
+export type ElicitationRequest = FormElicitationRequest | UrlElicitationRequest
+export type ElicitationEvent =
+  | { kind: 'request'; request: ElicitationRequest }
+  | { kind: 'closed'; id: string }
+  | { kind: 'completed'; elicitationId: string }
 export interface ElicitationReply { id: string; response: ElicitationResponse }
 export interface AcpElicitationAPI {
   subscribe: (callback: (event: ElicitationEvent) => void) => () => void
   respond: (reply: ElicitationReply) => Promise<Result<void, AppError>>
+  openUrl: (id: string) => Promise<Result<void, AppError>>
+}
+
+const MAX_ELICITATION_URL_LENGTH = 2048
+
+export function validateElicitationUrl(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '链接地址不能为空'
+  if (rawUrl.length > MAX_ELICITATION_URL_LENGTH) return '链接地址过长'
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\s]/.test(rawUrl)) return '链接地址包含无效空白或控制字符'
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return '链接地址格式无效'
+  }
+  if (parsed.username || parsed.password) return '禁止在链接中嵌入用户名或密码'
+  if (parsed.protocol === 'https:') return undefined
+  if (
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+  ) {
+    return undefined
+  }
+  return '仅允许打开 HTTPS 或本机回环 HTTP 认证链接'
 }
 
 export function elicitationOptions(field: ElicitationField): ElicitationOption[] | undefined {
@@ -78,7 +116,7 @@ export function validateElicitationSchema(schema: ElicitationSchema): string | u
   }
 }
 
-export function validateElicitationContent(schema: ElicitationSchema, content: ElicitationContent): string | undefined {
+export function validateElicitationContent(schema: ElicitationSchema, content: ElicitationContent | undefined): string | undefined {
   if (!content || typeof content !== 'object' || Array.isArray(content)) return '答案格式无效'
   const fields = schema.properties ?? {}
   if (Object.keys(content).some(key => !Object.hasOwn(fields, key))) return '答案含未知字段'

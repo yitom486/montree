@@ -105,6 +105,7 @@ export function useAcpSession(workspaceRoot?: string) {
   const setPrompting = useAcpUiStore((s) => s.setPrompting)
   const setPromptCapabilities = useAcpUiStore((s) => s.setPromptCapabilities)
   const setCodeModeSupported = useAcpUiStore((s) => s.setCodeModeSupported)
+  const setV1Capabilities = useAcpUiStore((s) => s.setV1Capabilities)
   const setPromptMode = useAcpUiStore((s) => s.setPromptMode)
   const clearMessagesInStore = useAcpUiStore((s) => s.clearMessages)
   const sessionId = useAcpUiStore((s) => s.sessionId)
@@ -319,6 +320,11 @@ export function useAcpSession(workspaceRoot?: string) {
     }
 
     setCodeModeSupported(result.value.codeModeSupported === true)
+    setV1Capabilities({
+      logout: result.value.logoutSupported,
+      listSessions: result.value.listSessionsSupported,
+      deleteSession: result.value.deleteSessionSupported,
+    })
     if (result.value.phase === 'needs_auth') {
       // 防串 runtime：只接受归属当前选中运行时的认证请求
       if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) return
@@ -335,6 +341,8 @@ export function useAcpSession(workspaceRoot?: string) {
     appendSystemMessage,
     bumpConnectionEpoch,
     finalizeConnected,
+    setCodeModeSupported,
+    setV1Capabilities,
     setStatus,
     workspaceRoot,
   ])
@@ -373,10 +381,21 @@ export function useAcpSession(workspaceRoot?: string) {
       setAuthOpen(false)
       setAuthMethods([])
       setAuthRuntimeId(null)
-      setCodeModeSupported((result.value as { codeModeSupported?: boolean }).codeModeSupported === true)
+      const typed = result.value as {
+        codeModeSupported?: boolean
+        logoutSupported?: boolean
+        listSessionsSupported?: boolean
+        deleteSessionSupported?: boolean
+      }
+      setCodeModeSupported(typed.codeModeSupported === true)
+      setV1Capabilities({
+        logout: typed.logoutSupported,
+        listSessions: typed.listSessionsSupported,
+        deleteSession: typed.deleteSessionSupported,
+      })
       await finalizeConnected(result.value, '已认证并连接')
     },
-    [authRuntimeId, finalizeConnected, setCodeModeSupported],
+    [authRuntimeId, finalizeConnected, setCodeModeSupported, setV1Capabilities],
   )
 
   const cancelAuth = useCallback(async () => {
@@ -404,6 +423,22 @@ export function useAcpSession(workspaceRoot?: string) {
     finishStreaming()
     setAuthOpen(false)
     appendSystemMessage('已断开连接（本对话会话 id 已保留，重连时可恢复）')
+  }, [appendSystemMessage, bumpConnectionEpoch, finishStreaming, flushBufferedChunks, setSession, setStatus])
+
+  const logout = useCallback(async () => {
+    const result = await acpApi.logout()
+    if (!isOk(result)) {
+      reportAppError(result.error)
+      return
+    }
+    bumpConnectionEpoch()
+    setSession(null)
+    setStatus('disconnected')
+    flushBufferedChunks()
+    finishStreaming()
+    setAuthOpen(false)
+    appendSystemMessage('已退出当前 Agent 登录，下次连接需重新认证')
+    toast.message('已退出 Agent 登录')
   }, [appendSystemMessage, bumpConnectionEpoch, finishStreaming, flushBufferedChunks, setSession, setStatus])
 
   /**
@@ -457,6 +492,11 @@ export function useAcpSession(workspaceRoot?: string) {
         }
 
         setCodeModeSupported(result.value.codeModeSupported === true)
+        setV1Capabilities({
+          logout: result.value.logoutSupported,
+          listSessions: result.value.listSessionsSupported,
+          deleteSession: result.value.deleteSessionSupported,
+        })
         if (result.value.phase === 'needs_auth') {
           // 防串 runtime：旧流程滞后返回的 needs_auth 直接丢弃
           if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) return
@@ -579,6 +619,11 @@ export function useAcpSession(workspaceRoot?: string) {
     }
 
     setCodeModeSupported(result.value.codeModeSupported === true)
+    setV1Capabilities({
+      logout: result.value.logoutSupported,
+      listSessions: result.value.listSessionsSupported,
+      deleteSession: result.value.deleteSessionSupported,
+    })
     if (result.value.phase === 'needs_auth') {
       if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) {
         // 滞后于切换的旧响应：静默丢弃
@@ -785,6 +830,7 @@ export function useAcpSession(workspaceRoot?: string) {
   return {
     connect,
     disconnect,
+    logout,
     switchRuntime,
     syncAgentSessionToActiveThread,
     sendPrompt,

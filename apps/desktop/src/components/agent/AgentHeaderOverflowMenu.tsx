@@ -1,4 +1,4 @@
-import { BookOpen, Code2, Columns2, Ellipsis, ExternalLink, Minimize2, Plus, Plug, Trash2 } from 'lucide-react'
+import { BookOpen, Code2, Columns2, Ellipsis, ExternalLink, LogOut, Minimize2, Plus, Plug, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -43,6 +43,9 @@ export interface AgentHeaderOverflowMenuProps {
   onFloatPanel?: () => void
   onInspectMcp?: () => void
   onInspectSkills?: () => void
+  /** Agent 是否声明 logout 能力（已连接且声明时展示退出登录入口） */
+  logoutSupported?: boolean
+  onLogout?: () => void
 }
 
 export function AgentHeaderOverflowMenu({
@@ -60,6 +63,8 @@ export function AgentHeaderOverflowMenu({
   onFloatPanel,
   onInspectMcp,
   onInspectSkills,
+  logoutSupported = false,
+  onLogout,
 }: AgentHeaderOverflowMenuProps) {
   return (
     <DropdownMenu>
@@ -136,6 +141,12 @@ export function AgentHeaderOverflowMenu({
           <DropdownMenuItem onClick={onFloatPanel}>
             <ExternalLink className="size-4" />
             切换为悬浮伴读小窗
+          </DropdownMenuItem>
+        ) : null}
+        {logoutSupported && onLogout ? (
+          <DropdownMenuItem disabled={actionDisabled} onClick={onLogout}>
+            <LogOut className="size-4" />
+            退出 Agent 登录
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

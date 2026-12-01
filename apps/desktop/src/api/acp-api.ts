@@ -1,7 +1,7 @@
 import type { AppError } from '@yitom/contracts'
 import { err, ok, type Result } from '@yitom/contracts'
 import type { ElectronAPI } from '@yitom/contracts'
-import type { MontreeMcpCodeMode } from '../../contracts/acp'
+import type { AcpSessionPage, AcpV1Capabilities, MontreeMcpCodeMode } from '../../contracts/acp'
 import type {
   AcpAuthPreflightPayload,
   AcpAuthPreflightResult,
@@ -44,7 +44,12 @@ export type AcpConnectPayloadWithCodeMode = AcpConnectPayload & {
   codeMode?: boolean
   mcpCodeMode?: MontreeMcpCodeMode
 }
-export type AcpConnectResultWithCodeMode = AcpConnectResult & { codeModeSupported?: boolean }
+export type AcpConnectResultWithCodeMode = AcpConnectResult & {
+  codeModeSupported?: boolean
+  logoutSupported?: boolean
+  listSessionsSupported?: boolean
+  deleteSessionSupported?: boolean
+}
 
 /** preload 未热更新时，旧 electronAPI 缺少 ACP 方法；避免 TypeError 炸整页 */
 function hasAcpBridge(api: ElectronAPI): boolean {
@@ -278,5 +283,40 @@ export const acpApi = {
       })
     }
     return api.value.installAgyCli()
+  },
+
+  async getV1Capabilities(): Promise<Result<AcpV1Capabilities, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP v1 能力桥接未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.getCapabilities()
+  },
+
+  async logout(): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP logout 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.logout()
+  },
+
+  async setSessionMode(payload: { sessionId: string; modeId: string }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP set_mode 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.setSessionMode(payload)
+  },
+
+  async listSessions(payload?: { cwd?: string; cursor?: string }): Promise<Result<AcpSessionPage, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/list 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.listSessions(payload)
+  },
+
+  async deleteSession(payload: { sessionId: string }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/delete 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.deleteSession(payload)
   },
 }

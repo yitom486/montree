@@ -74,6 +74,9 @@ export interface AcpUiStore {
   promptCapabilities: AcpPromptCapabilities
   /** 当前连接 Agent 是否声明会话级 code mode（PTC）；内存态，断线/切换清空 */
   codeModeSupported: boolean
+  logoutSupported: boolean
+  listSessionsSupported: boolean
+  deleteSessionSupported: boolean
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
   mcpCodeMode: MontreeMcpCodeMode
   /**
@@ -151,6 +154,7 @@ export interface AcpUiStore {
   setConfigOptions: (options: AcpConfigOption[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
+  setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void

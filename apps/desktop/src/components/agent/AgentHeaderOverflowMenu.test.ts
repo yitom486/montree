@@ -116,4 +116,20 @@ describe('AgentHeaderOverflowMenu', () => {
     await clickItem('Skills 技能详情')
     expect(onInspectSkills).toHaveBeenCalledOnce()
   })
+
+  it('仅在支持 logout 且已提供回调时展示退出 Agent 登录并透传触发与禁用态', async () => {
+    const onLogout = vi.fn()
+    await renderMenu({ ...handlers(), floating: false, logoutSupported: false, onLogout })
+    await ensureOpen()
+    expect(menuItems().some((el) => (el.textContent ?? '').includes('退出 Agent 登录'))).toBe(false)
+
+    await renderMenu({ ...handlers(), floating: false, logoutSupported: true, actionDisabled: true, onLogout })
+    await ensureOpen()
+    const disabledItem = menuItems().find((el) => (el.textContent ?? '').includes('退出 Agent 登录'))!
+    expect(disabledItem.getAttribute('aria-disabled')).toBe('true')
+
+    await renderMenu({ ...handlers(), floating: false, logoutSupported: true, actionDisabled: false, onLogout })
+    await clickItem('退出 Agent 登录')
+    expect(onLogout).toHaveBeenCalledTimes(1)
+  })
 })

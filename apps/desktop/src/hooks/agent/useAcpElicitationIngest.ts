@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { acpElicitationApi } from '@/api/acp-elicitation-api'
 import { acpApi } from '@/api/acp-api'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
-import { closeElicitation, useElicitationStore, type PendingElicitation } from '@/stores/acp/elicitation-store'
+import { closeElicitation, markElicitationCompleted, useElicitationStore, type PendingElicitation } from '@/stores/acp/elicitation-store'
 import { onThreadLifecycle } from '@/lib/agent/thread-lifecycle'
 import type { ElicitationResponse } from '../../../contracts/acp-elicitation'
 
@@ -29,6 +29,14 @@ export async function respondToElicitation(id: string, response: ElicitationResp
   useElicitationStore.setState(state => ({ receipts: state.receipts.map(item => item.request.id === id ? { ...item, response } : item) }))
 }
 
+export async function openElicitationUrl(id: string): Promise<void> {
+  const request = useElicitationStore.getState().pending.find(item => item.id === id)
+  if (!request || request.mode !== 'url') return
+  if (!routeCurrent(request)) throw new Error('该提问所属会话已切换')
+  const result = await acpElicitationApi.openUrl(id)
+  if (!result.ok) throw new Error(result.error.message)
+}
+
 export function startAcpElicitationIngest(): () => void {
   const cancel = (request: PendingElicitation) => {
     closeElicitation(request.id)
@@ -36,6 +44,7 @@ export function startAcpElicitationIngest(): () => void {
   }
   const off = acpElicitationApi.subscribe(event => {
     if (event.kind === 'closed') { closeElicitation(event.id); return }
+    if (event.kind === 'completed') { markElicitationCompleted(event.elicitationId); return }
     const host = useAcpUiStore.getState()
     const request: PendingElicitation = { ...event.request, threadId: host.activeThreadId, runtimeId: host.selectedRuntimeId, submitting: false }
     if (event.request.sessionId && event.request.sessionId !== host.sessionId) {

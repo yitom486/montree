@@ -15,6 +15,7 @@ export const queryKeys = {
     ['agent-inspection', threadId, sessionId, runtimeId, kind] as const,
   agentSkill: (threadId: string, sessionId: string | null, runtimeId: string, skillId: string | null) =>
     ['agent-skill', threadId, sessionId, runtimeId, skillId] as const,
+  acpRuntimes: ['acp', 'runtimes'] as const,
   appMeta: ['app', 'meta'] as const,
   /** 历史本机槽（单窗口单工作区时代）；A1 起写入侧改走 workspaceOf。 */
   workspace: ['workspace'] as const,

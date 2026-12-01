@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ok, err } from '@yitom/contracts'
+import { DEFAULT_MONTREE_MCP_CODE_MODE } from '../../../contracts/acp'
 
 vi.mock('@/api/acp-api', () => ({ acpApi: {
   prompt: vi.fn(), cancel: vi.fn(), connect: vi.fn(), disconnect: vi.fn(),
@@ -48,7 +49,7 @@ beforeEach(async () => {
   await act(async () => { root.render(createElement(Probe)) })
   act(() => {
     useAcpUiStore.getState().createThread()
-    useAcpUiStore.setState({ prompting: false, sessionId: 'session-a', selectedRuntimeId: 'codex-acp', status: 'connected', connectRequestedAt: 0, runtimeSwitchRequestedAt: 0 })
+    useAcpUiStore.setState({ prompting: false, sessionId: 'session-a', selectedRuntimeId: 'codex-acp', status: 'connected', connectRequestedAt: 0, runtimeSwitchRequestedAt: 0, mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE, logoutSupported: false, listSessionsSupported: false, deleteSessionSupported: false })
   })
   vi.mocked(acpApi.prompt).mockResolvedValue(ok({ stopReason: 'end_turn' }))
   vi.mocked(acpApi.cancel).mockResolvedValue(ok(undefined))

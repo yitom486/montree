@@ -1,20 +1,22 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { TRANSLATION_IPC, type TranslationAPI } from '../../contracts/translation'
-import { IPC, err, resolveSnapshotTimeoutMs, type AcpPermissionResponsePayload, type AcpSnapshotResponsePayload } from '@yitom/contracts'
+import { IPC, err, ok, resolveSnapshotTimeoutMs, type AcpPermissionResponsePayload, type AcpSnapshotResponsePayload } from '@yitom/contracts'
 import type { AcpConnectPayload, AcpAuthenticatePayload, AcpLoadSessionPayload, AcpSessionNewPayload, AcpPromptPayload, AcpCancelPayload, AcpSetConfigOptionPayload, Result, AppError } from '@yitom/contracts'
 import {
-  acpState, ownsAcpSession, claimAcpSession, releaseAcpSession, onAcpSessionUpdate, onAcpStatusChanged,
+  acpState, ownsAcpSession, claimAcpSession, releaseAcpSession, getAcpV1Capabilities, onAcpSessionUpdate, onAcpStatusChanged,
   setAcpPermissionBridge, setAcpSnapshotBridge,
-  connectAcp, authenticateAcp, loadAcpSession, createAcpSession,
+  connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
+  setAcpSessionMode, listAcpSessions, deleteAcpSession,
 } from '../services/acp/acp-client'
+import { ACP_V1_IPC } from '../../contracts/acp'
 import { currentAcpContext, getAcpContext, listAcpContexts, runInAcpContext, forgetAcpContext, type AcpContext } from '../services/acp/acp-context'
 import { disposeContextAcpProcesses } from '../services/acp/process-manager'
 import { captureReaderViewport } from '../services/reader-screenshot-service'
 import { startWindowMcpServer, stopWindowMcpServers } from '../services/acp/mcp/stdio-server'
 import { handleSnapshotRequest } from '../services/acp/acp-bridges'
 import { ACP_ELICITATION_IPC, type ElicitationReply } from '../../contracts/acp-elicitation'
-import { cancelElicitations, respondElicitation, setElicitationBridge } from '../services/acp/elicitation'
+import { cancelElicitations, openElicitationUrl, respondElicitation, setElicitationBridge } from '../services/acp/elicitation'
 import { onTranslationOutput, openTranslationOutput, isTranslationOutputPermission } from '../services/acp/mcp/translation-tools'
 
 const registered = new WeakSet<AcpContext>()
@@ -181,6 +183,17 @@ function sessionError(sessionId: string | undefined, restoring = false, runtimeI
   return undefined
 }
 
+function foreignSessionError(sessionId: string | undefined, runtimeId = acpState.runtimeId): Result<never, AppError> | undefined {
+  if (!sessionId) return undefined
+  const context = currentAcpContext()
+  const foreign = listAcpContexts().some((other) => other !== context && !other.closed
+    && (other.purpose ?? 'chat') === (context.purpose ?? 'chat') && ownsAcpSession(sessionId, runtimeId, other))
+  if (foreign) {
+    return err({ code: 'ACP_PROTOCOL_ERROR', message: '该 Agent 会话正在其他窗口使用，无法在此删除' })
+  }
+  return undefined
+}
+
 /** 恢复前同步占用，避免两个窗口同时恢复同一历史会话的竞态。 */
 async function restoreOwnedSession<T>(sessionId: string | undefined, runtimeId: string | null, callback: () => Promise<Result<T, AppError>>): Promise<Result<T, AppError>> {
   const invalid = sessionError(sessionId, true, runtimeId)
@@ -199,6 +212,12 @@ async function restoreOwnedSession<T>(sessionId: string | undefined, runtimeId: 
 
 export function registerAcpWindowHandlers(): void {
   ipcMain.handle(ACP_ELICITATION_IPC.respond, (event, reply: ElicitationReply) => withAcpWindow(event.sender, () => respondElicitation(reply)))
+  ipcMain.handle(ACP_ELICITATION_IPC.openUrl, (event, id: string) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {
+      return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口打开认证链接' })
+    }
+    return withAcpWindow(event.sender, () => openElicitationUrl(id))
+  })
   ipcMain.handle(IPC.ACP_CONNECT, (event, payload: AcpConnectPayload) => withAcpWindow(event.sender, () => restoreOwnedSession(payload.resumeSessionId, payload.runtimeId, () => connectAcp(payload))))
   ipcMain.handle(IPC.ACP_AUTHENTICATE, (event, payload: AcpAuthenticatePayload) => withAcpWindow(event.sender, () => authenticateAcp(payload)))
   ipcMain.handle(IPC.ACP_LOAD_SESSION, (event, payload: AcpLoadSessionPayload) => withAcpWindow(event.sender, () => restoreOwnedSession(payload.sessionId, acpState.runtimeId, () => loadAcpSession(payload))))
@@ -207,6 +226,11 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(IPC.ACP_PROMPT, (event, payload: AcpPromptPayload) => withAcpWindow(event.sender, () => sessionError(payload.sessionId) ?? promptAcp(payload)))
   ipcMain.handle(IPC.ACP_CANCEL, (event, payload: AcpCancelPayload) => withAcpWindow(event.sender, () => sessionError(payload.sessionId) ?? cancelAcp(payload)))
   ipcMain.handle(IPC.ACP_SET_CONFIG_OPTION, (event, payload: AcpSetConfigOptionPayload) => withAcpWindow(event.sender, () => sessionError(payload.sessionId) ?? setAcpConfigOption(payload)))
+  ipcMain.handle(ACP_V1_IPC.getCapabilities, (event) => withAcpWindow(event.sender, () => ok(getAcpV1Capabilities())))
+  ipcMain.handle(ACP_V1_IPC.logout, (event) => withAcpWindow(event.sender, () => logoutAcp()))
+  ipcMain.handle(ACP_V1_IPC.setMode, (event, payload: { sessionId: string; modeId: string }) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? setAcpSessionMode(payload)))
+  ipcMain.handle(ACP_V1_IPC.listSessions, (event, payload?: { cwd?: string; cursor?: string }) => withAcpWindow(event.sender, () => listAcpSessions(payload)))
+  ipcMain.handle(ACP_V1_IPC.deleteSession, (event, payload: { sessionId: string }) => withAcpWindow(event.sender, () => foreignSessionError(payload?.sessionId) ?? deleteAcpSession(payload)))
   const translation = <T>(event: IpcMainInvokeEvent, runtimeId: string, action: () => T) => {
     if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {
       return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口使用翻译' })

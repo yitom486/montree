@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import type { ElicitationRequest, ElicitationResponse } from '../../../contracts/acp-elicitation'
 
-export interface PendingElicitation extends ElicitationRequest { threadId: string; runtimeId: string; submitting: boolean }
-export interface ElicitationReceipt { request: PendingElicitation; response?: ElicitationResponse }
+export type PendingElicitation = ElicitationRequest & { threadId: string; runtimeId: string; submitting: boolean }
+export interface ElicitationReceipt { request: PendingElicitation; response?: ElicitationResponse; completed?: boolean }
 interface ElicitationState {
   pending: PendingElicitation[]
   receipts: ElicitationReceipt[]
@@ -19,4 +19,16 @@ export function closeElicitation(id: string, response?: ElicitationResponse): vo
       receipts: [...state.receipts, { request, response }].slice(-40),
     }
   })
+}
+
+export function markElicitationCompleted(elicitationId: string): void {
+  const id = elicitationId.trim()
+  if (!id) return
+  useElicitationStore.setState(state => ({
+    receipts: state.receipts.map(item =>
+      item.request.mode === 'url' && item.request.elicitationId === id
+        ? { ...item, completed: true }
+        : item,
+    ),
+  }))
 }

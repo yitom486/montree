@@ -18,16 +18,30 @@ import { startWindowMcpServer, stopWindowMcpServers } from './mcp/stdio-server'
 import { windowMcpEntry } from './mcp/session-config'
 import { bindSessionMcp, cancelMcpRecovery, ensureSessionMcp, McpRecoveryCancelledError } from './mcp-session-recovery'
 import { logAcpDiagnostic } from './mcp/diagnostics'
-import { sdkRequest } from './sdk-client'
+import {
+  ACP_PROMPT_IDLE_TIMEOUT_MS,
+  ACP_PROMPT_MAX_DURATION_MS,
+  createSdkRequestActivityController,
+  sdkRequest,
+  sdkRequestWithActivity,
+} from './sdk-client'
 import { disposeAllAcpProcesses } from './process-manager'
-import { acpState, claimAcpSession, disarmSuppressSettle, releaseAcpSessionTerminals, setActiveAcpSession, setStatus } from './acp-state'
+import {
+  acpState,
+  claimAcpSession,
+  disarmSuppressSettle,
+  releaseAcpSession,
+  releaseAcpSessionTerminals,
+  setActiveAcpSession,
+  setStatus,
+} from './acp-state'
 import {
   emitSessionUpdate,
   handleSnapshotRequest,
   requireAgent,
   toProtocolError,
 } from './acp-bridges'
-import { MONTREE_PROMPT_COMPLETE_KIND } from '../../../contracts/acp'
+import { MONTREE_PROMPT_COMPLETE_KIND, type AcpSessionPage } from '../../../contracts/acp'
 import { detachSdkStreamNow, disconnectAcp, restartAcpForMcp } from './acp-connection'
 import { cancelElicitations } from './elicitation'
 import { currentAcpContext, listAcpContexts, runInAcpContext } from './acp-context'
@@ -216,6 +230,8 @@ export async function promptAcp(payload: {
   let generation = acpState.connectGeneration
   let agent = a.value
   let sent = false
+  const activity = createSdkRequestActivityController()
+  acpState.promptActivityTrackers.set(payload.sessionId, activity)
   try {
     await ensureSessionMcp(payload.sessionId, (method, params) => sdkRequest<unknown, unknown>(agent, method, params),
       async (input) => {
@@ -234,14 +250,18 @@ export async function promptAcp(payload: {
     // 恢复及 load 历史回放结束后才放行本轮真实增量。
     disarmSuppressSettle()
     sent = true
-    const result = await sdkRequest<typeof methods.agent.session.prompt>(
+    const result = await sdkRequestWithActivity<typeof methods.agent.session.prompt>(
       agent,
       methods.agent.session.prompt,
       {
         sessionId: payload.sessionId,
         prompt,
       } satisfies PromptRequest,
-      600_000, // prompt 涉及多步工具调用或视觉大模型解析，超时放宽至 600s（10分钟），避免大部头教材密集目录解析时前端过早判超时
+      {
+        idleTimeoutMs: ACP_PROMPT_IDLE_TIMEOUT_MS,
+        maxDurationMs: ACP_PROMPT_MAX_DURATION_MS,
+        activity,
+      },
     )
     const stopReason = typeof result.stopReason === 'string' ? result.stopReason : 'end_turn'
     logAcpDiagnostic('acp.prompt.completed', { sessionId: payload.sessionId })
@@ -272,7 +292,117 @@ export async function promptAcp(payload: {
       ? { code: 'CANCELLED', message: error.message }
       : toProtocolError(error, '发送 prompt 失败'))
   } finally {
+    if (acpState.promptActivityTrackers.get(payload.sessionId) === activity) {
+      acpState.promptActivityTrackers.delete(payload.sessionId)
+    }
     if (sent && acpState.connectGeneration === generation) acpState.activePromptSessionId = prevActiveSessionId
+  }
+}
+
+export async function setAcpSessionMode(payload: {
+  sessionId: string
+  modeId: string
+}): Promise<Result<void, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  const modeId = typeof payload?.modeId === 'string' ? payload.modeId.trim() : ''
+  if (!sessionId || !modeId) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'set_mode 需要 sessionId 与 modeId' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  try {
+    await sdkRequest(a.value, methods.agent.session.setMode, { sessionId, modeId })
+    return ok(undefined)
+  } catch (error) {
+    if ((error as { code?: unknown })?.code === -32601) {
+      return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未实现 session/set_mode 方法' })
+    }
+    return err(toProtocolError(error, '切换会话模式失败'))
+  }
+}
+
+export async function listAcpSessions(payload?: {
+  cwd?: string
+  cursor?: string
+}): Promise<Result<AcpSessionPage, AppError>> {
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (!acpState.listSessionsSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未声明 session/list 能力' })
+  }
+  const rawCwd = typeof payload?.cwd === 'string' && payload.cwd.trim() ? payload.cwd.trim() : undefined
+  const cwd = rawCwd ? (isWslPath(rawCwd) ? windowsToLinuxPath(rawCwd) : rawCwd) : undefined
+  const cursor = typeof payload?.cursor === 'string' ? payload.cursor : undefined
+  try {
+    const result = await sdkRequest<Record<string, unknown>, Record<string, unknown>>(
+      a.value,
+      methods.agent.session.list,
+      {
+        ...(cwd ? { cwd } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
+    )
+    const rawSessions = Array.isArray(result?.sessions) ? result.sessions : null
+    if (!rawSessions) {
+      return err({ code: 'ACP_PROTOCOL_ERROR', message: 'Agent 返回的会话列表格式无效' })
+    }
+    const sessions = rawSessions
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .filter((item) => typeof item.sessionId === 'string' && typeof item.cwd === 'string')
+      .map((item) => ({
+        sessionId: item.sessionId as string,
+        cwd: item.cwd as string,
+        ...(typeof item.title === 'string' ? { title: item.title } : {}),
+        ...(typeof item.updatedAt === 'string' ? { updatedAt: item.updatedAt } : {}),
+      }))
+    const nextCursor = typeof result.nextCursor === 'string'
+      ? result.nextCursor
+      : typeof result.cursor === 'string'
+        ? result.cursor
+        : null
+    return ok({ sessions, nextCursor })
+  } catch (error) {
+    if ((error as { code?: unknown })?.code === -32601) {
+      return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未实现 session/list 方法' })
+    }
+    return err(toProtocolError(error, '列出会话失败'))
+  }
+}
+
+export async function deleteAcpSession(payload: {
+  sessionId: string
+}): Promise<Result<void, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  if (!sessionId) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'delete_session 需要 sessionId' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (!acpState.deleteSessionSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未声明 session/delete 能力' })
+  }
+  if (acpState.activePromptSessionId === sessionId) {
+    return err({ code: 'INVALID_STATE', message: '该会话正在处理消息，请先停止或等待完成' })
+  }
+  const generation = acpState.connectGeneration
+  try {
+    await sdkRequest(a.value, methods.agent.session.delete, { sessionId })
+    if (currentAcpContext().closed || acpState.connectGeneration !== generation) {
+      return err({ code: 'CANCELLED', message: 'Agent 连接已变更，会话删除已取消' })
+    }
+    releaseAcpSessionTerminals(sessionId)
+    cancelElicitations(sessionId)
+    cancelMcpRecovery(sessionId)
+    releaseAcpSession(sessionId)
+    if (acpState.sessionId === sessionId) {
+      acpState.sessionId = null
+    }
+    return ok(undefined)
+  } catch (error) {
+    if ((error as { code?: unknown })?.code === -32601) {
+      return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未实现 session/delete 方法' })
+    }
+    return err(toProtocolError(error, '删除会话失败'))
   }
 }
 

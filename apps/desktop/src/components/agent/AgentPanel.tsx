@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { AgentComposer } from '@/components/agent/AgentComposer'
 import { AgentMark } from '@/components/agent/AgentMark'
 import { AgentAuthDialog } from '@/components/agent/AgentAuthDialog'
@@ -52,12 +53,16 @@ import { useAcpChatShell, useAcpUiStore } from '@/stores/acp-ui-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { acpApi } from '@/api/acp-api'
+import { queryKeys } from '@/api/query-keys'
 import { DEFAULT_ACP_RUNTIME_ID, isOk } from '@yitom/contracts'
 import type { AcpConfigOption, AcpProviderStatus, AcpProxySettings } from '@yitom/contracts'
 import {
   ANTIGRAVITY_RUNTIME_ID,
   MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
   findMontreeAcpRuntime as findBuiltinAcpRuntime,
+  formatAcpRuntimeTitle,
+  formatAcpSupportTierLabel,
+  mergeAcpRuntimeMetadata,
 } from '@/lib/agent/acp-runtimes'
 
 interface AgentPanelProps {
@@ -101,6 +106,7 @@ export const AgentPanel = memo(function AgentPanel({
   const createThread = useAcpUiStore((s) => s.createThread)
   const setThreadCodeMode = useAcpUiStore((s) => s.setThreadCodeMode)
   const codeModeSupported = useAcpUiStore((s) => s.codeModeSupported)
+  const logoutSupported = useAcpUiStore((s) => s.logoutSupported)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
   const codeMode = useAcpUiStore(
@@ -109,6 +115,7 @@ export const AgentPanel = memo(function AgentPanel({
   const {
     connect,
     disconnect,
+    logout,
     switchRuntime,
     syncAgentSessionToActiveThread,
     sendPrompt,
@@ -223,6 +230,19 @@ export const AgentPanel = memo(function AgentPanel({
       }) != null
     )
   }, [suffixFast, suffixFastTarget, modelListedValues, modelCurrentValue, modelCatalog])
+
+  const { data: liveRuntimes } = useQuery({
+    queryKey: queryKeys.acpRuntimes,
+    queryFn: async () => {
+      const result = await acpApi.listRuntimes()
+      return isOk(result) ? result.value : []
+    },
+    staleTime: Infinity,
+  })
+  const runtimeOptions = useMemo(
+    () => mergeAcpRuntimeMetadata(BUILTIN_ACP_RUNTIMES, liveRuntimes),
+    [liveRuntimes],
+  )
 
   // 思考档与 fast 切换只发 listed id：无目标即不发起
   const runtimeName =
@@ -439,20 +459,30 @@ export const AgentPanel = memo(function AgentPanel({
                   value={view.selectedRuntimeId}
                   onValueChange={(val) => void switchRuntime(val)}
                 >
-                  {/* 运行时切换器：全量读 BUILTIN_ACP_RUNTIMES（下游 8 项落地后零改动展示 8 项） */}
-                  {BUILTIN_ACP_RUNTIMES.map((rt) => (
-                    <DropdownMenuRadioItem
-                      key={rt.id}
-                      value={rt.id}
-                      title={rt.description}
-                      className="text-xs flex items-center justify-between"
-                    >
-                      <span>{rt.name}</span>
-                      {rt.id === view.selectedRuntimeId && view.status === 'connected' ? (
-                        <span className="size-1.5 rounded-full bg-emerald-500" />
-                      ) : null}
-                    </DropdownMenuRadioItem>
-                  ))}
+                  {/* 运行时切换器：全量读 runtimeOptions（8 项合入 SDK tier 与版本元数据） */}
+                  {runtimeOptions.map((rt) => {
+                    const tierLabel = formatAcpSupportTierLabel(rt.supportTier)
+                    return (
+                      <DropdownMenuRadioItem
+                        key={rt.id}
+                        value={rt.id}
+                        title={formatAcpRuntimeTitle(rt)}
+                        className="text-xs flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate">{rt.name}</span>
+                        <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                          {tierLabel ? (
+                            <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
+                              {tierLabel}
+                            </span>
+                          ) : null}
+                          {rt.id === view.selectedRuntimeId && view.status === 'connected' ? (
+                            <span className="size-1.5 rounded-full bg-emerald-500" />
+                          ) : null}
+                        </span>
+                      </DropdownMenuRadioItem>
+                    )
+                  })}
                 </DropdownMenuRadioGroup>
 
                 {isCodexRuntime ? (
@@ -552,6 +582,8 @@ export const AgentPanel = memo(function AgentPanel({
             codeModeSupported={codeModeSupported}
             codeMode={codeMode}
             mcpCodeMode={mcpCodeMode}
+            logoutSupported={view.status === 'connected' && logoutSupported}
+            onLogout={() => void logout()}
             onChangeMcpCodeMode={(mode) => {
               setMcpCodeMode(mode)
               const label =
@@ -713,17 +745,25 @@ export const AgentPanel = memo(function AgentPanel({
                     value={view.selectedRuntimeId}
                     onValueChange={(val) => void switchRuntime(val)}
                   >
-                    {/* 底部设置内同源切换器：同样全量读 BUILTIN_ACP_RUNTIMES */}
-                    {BUILTIN_ACP_RUNTIMES.map((rt) => (
-                      <DropdownMenuRadioItem
-                        key={rt.id}
-                        value={rt.id}
-                        title={rt.description}
-                        className="text-xs"
-                      >
-                        {rt.name}
-                      </DropdownMenuRadioItem>
-                    ))}
+                    {/* 底部设置内同源切换器：同样全量读 runtimeOptions */}
+                    {runtimeOptions.map((rt) => {
+                      const tierLabel = formatAcpSupportTierLabel(rt.supportTier)
+                      return (
+                        <DropdownMenuRadioItem
+                          key={rt.id}
+                          value={rt.id}
+                          title={formatAcpRuntimeTitle(rt)}
+                          className="text-xs flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate">{rt.name}</span>
+                          {tierLabel ? (
+                            <span className="ml-auto rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
+                              {tierLabel}
+                            </span>
+                          ) : null}
+                        </DropdownMenuRadioItem>
+                      )
+                    })}
                   </DropdownMenuRadioGroup>
 
                   <DropdownMenuSeparator />

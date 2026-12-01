@@ -3,6 +3,7 @@
 import type { AppError, ElectronAPI, Result, TypstExportPayload, TypstExportResult } from '@yitom/contracts'
 import type { TerminalAPI } from '../contracts/terminal'
 import type { AcpElicitationAPI } from '../contracts/acp-elicitation'
+import type { AcpV1API } from '../contracts/acp'
 import type { TranslationAPI } from '../contracts/translation'
 import type { WebDocImagesAPI } from '../contracts/web-doc'
 import type { HnAPI } from '../contracts/hn'
@@ -31,6 +32,7 @@ declare global {
     electronAPI?: MontreeElectronAPI
     montreeTerminal?: TerminalAPI
     montreeAcpElicitation?: AcpElicitationAPI
+    montreeAcpV1?: AcpV1API
     montreeTranslation?: TranslationAPI
     montreeWebDocImages?: WebDocImagesAPI
     montreeHn?: HnAPI

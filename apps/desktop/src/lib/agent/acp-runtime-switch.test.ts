@@ -16,6 +16,9 @@ import {
 } from '@yitom/contracts'
 import {
   MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
+  formatAcpRuntimeTitle,
+  formatAcpSupportTierLabel,
+  mergeAcpRuntimeMetadata,
   normalizeAcpRuntimeId,
 } from './acp-runtimes'
 import {
@@ -342,6 +345,29 @@ describe('ACP 运行时切换：状态联动语义', () => {
     expect(
       annotationOwnsSessionId(useAnnotationAgentStore.getState(), 'ann-legacy-codex'),
     ).toBe(true)
+  })
+
+  it('合入 live SDK 运行时的 supportTier 与 verifiedVersions，同时保持 8 个策展运行时且不注入历史条目', () => {
+    const live = [
+      { id: 'codex-acp', name: 'ChatGPT', description: 'codex', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier1-verified', verifiedVersions: ['2.2.2'] },
+      { id: 'claude', name: 'Claude', description: 'claude', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier2-contract', verifiedVersions: ['0.91.0'] },
+      { id: 'gemini', name: 'Gemini', description: 'gemini', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
+      { id: 'agy', name: 'Legacy', description: 'legacy', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier1-verified', verifiedVersions: ['0.1.26'] },
+      { id: 'antigravity-cli', name: 'Antigravity', description: 'native', command: 'agy', args: ['acp'], requiredEnvKeys: [], supportTier: 'tier2-contract' },
+      { id: 'opencode-v2', name: 'OpenCode v2', description: 'v2', command: 'opencode', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
+    ]
+    const merged = mergeAcpRuntimeMetadata(BUILTIN_ACP_RUNTIMES, live as never)
+    expect(merged).toHaveLength(BUILTIN_ACP_RUNTIMES.length)
+    expect(merged.some((r) => r.id === 'opencode-v2' || r.id === 'agy')).toBe(false)
+    const codex = merged.find((r) => r.id === 'codex-acp')!
+    expect(codex.supportTier).toBe('tier1-verified')
+    expect(codex.verifiedVersions).toEqual(['2.2.2'])
+    expect(formatAcpSupportTierLabel(codex.supportTier)).toBe('已验证')
+    expect(formatAcpRuntimeTitle(codex)).toContain('2.2.2')
+    const agy = merged.find((r) => r.id === 'antigravity-cli')!
+    expect(agy.supportTier).toBe('tier2-contract')
+    expect(formatAcpSupportTierLabel(agy.supportTier)).toBeNull()
+    expect(formatAcpSupportTierLabel('experimental')).toBe('实验')
   })
 })
 

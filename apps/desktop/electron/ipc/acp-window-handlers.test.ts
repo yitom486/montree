@@ -3,18 +3,36 @@ import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { IPC, ok } from '@yitom/contracts'
+import { ACP_ELICITATION_IPC } from '../../contracts/acp-elicitation'
+import { ACP_V1_IPC } from '../../contracts/acp'
 import { TRANSLATION_IPC } from '../../contracts/translation'
 
-const mocks = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => any>(), connect: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: any[]) => any>(),
+  connect: vi.fn(),
+  logout: vi.fn(async () => ok(undefined)),
+  openExternal: vi.fn(async () => undefined),
+}))
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events')
   const ipc = new EventEmitter() as EventEmitter & { handle: (name: string, fn: (...args: any[]) => any) => void }
   ipc.handle = (name, fn) => mocks.handlers.set(name, fn)
-  return { ipcMain: ipc, BrowserWindow: { fromWebContents: (sender: unknown) => sender }, app: { getPath: () => process.cwd(), getVersion: () => 'test' } }
+  return {
+    ipcMain: ipc,
+    BrowserWindow: { fromWebContents: (sender: unknown) => sender },
+    shell: { openExternal: mocks.openExternal },
+    app: { getPath: () => process.cwd(), getVersion: () => 'test' },
+  }
 })
 vi.mock('../services/acp/acp-connection', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/acp/acp-connection')>()
-  return { connectAcp: mocks.connect, disconnectAcp: vi.fn(async () => ok(undefined)), authenticateAcp: vi.fn(), detachSdkStreamNow: actual.detachSdkStreamNow }
+  return {
+    connectAcp: mocks.connect,
+    disconnectAcp: vi.fn(async () => ok(undefined)),
+    authenticateAcp: vi.fn(),
+    logoutAcp: mocks.logout,
+    detachSdkStreamNow: actual.detachSdkStreamNow,
+  }
 })
 vi.mock('../services/acp/process-manager', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/acp/process-manager')>(),
@@ -28,7 +46,6 @@ import { handleSnapshotRequest, handlePermissionRequest, emitSessionUpdate } fro
 import { currentAcpContext, getAcpContext, forgetAcpContext } from '../services/acp/acp-context'
 import { disposeContextAcpProcesses } from '../services/acp/process-manager'
 import { createSdkStreamHandle } from '../services/acp/sdk-client'
-import { ACP_ELICITATION_IPC } from '../../contracts/acp-elicitation'
 import { requestElicitation } from '../services/acp/elicitation'
 
 let nextId = 800
@@ -50,6 +67,8 @@ afterEach(async () => {
   windows.splice(0).forEach((window) => { window.destroy(); forgetAcpContext(getAcpContext(`window-${window.id}`)) })
   await Promise.resolve()
   mocks.connect.mockReset()
+  mocks.logout.mockReset().mockResolvedValue(ok(undefined))
+  mocks.openExternal.mockReset().mockResolvedValue(undefined)
   vi.mocked(disposeContextAcpProcesses).mockReset()
 })
 
@@ -237,5 +256,42 @@ describe('window-owned ACP IPC', () => {
     for (const sender of [a, b]) withAcpWindow(sender.webContents, () => { acpState.runtimeId = 'opencode'; claimAcpSession('session-1') })
     // The ownership guard permits both; the unconnected test SDK returns the next-layer error.
     for (const sender of [a, b]) expect((await invoke(sender, IPC.ACP_CANCEL, { sessionId: 'session-1' })).error.code).toBe('ACP_NOT_CONNECTED')
+  })
+
+  it('url elicitation openUrl honors main-frame and window isolation', async () => {
+    const a = window(), b = window()
+    const urlReq = { mode: 'url' as const, sessionId: 's1', elicitationId: 'e1', url: 'https://auth.example.com', message: '请登录' }
+    const pending = withAcpWindow(a.webContents, () => requestElicitation(urlReq, new AbortController().signal))
+    const event = a.sent.find((item) => item.channel === ACP_ELICITATION_IPC.event && item.payload.kind === 'request')!.payload
+    expect((await mocks.handlers.get(ACP_ELICITATION_IPC.openUrl)!({ sender: a.webContents, senderFrame: {} }, event.request.id)).error.code).toBe('FORBIDDEN')
+    expect((await invoke(b, ACP_ELICITATION_IPC.openUrl, event.request.id)).ok).toBe(false)
+    expect((await invoke(a, ACP_ELICITATION_IPC.openUrl, event.request.id)).ok).toBe(true)
+    expect(mocks.openExternal).toHaveBeenCalledWith('https://auth.example.com')
+    await invoke(a, ACP_ELICITATION_IPC.respond, { id: event.request.id, response: { action: 'accept' } })
+    expect(await pending).toEqual({ action: 'accept' })
+  })
+
+  it('ACP v1 IPC exposes capabilities, routes logout, and protects foreign window sessions on delete', async () => {
+    const a = window(), b = window()
+    withAcpWindow(a.webContents, () => {
+      acpState.runtimeId = 'codex-acp'
+      acpState.status = 'connected'
+      acpState.logoutSupported = true
+      acpState.listSessionsSupported = true
+      acpState.deleteSessionSupported = true
+    })
+    withAcpWindow(b.webContents, () => {
+      acpState.runtimeId = 'codex-acp'
+      acpState.status = 'connected'
+      acpState.deleteSessionSupported = true
+      claimAcpSession('foreign-session')
+    })
+    const caps = await invoke(a, ACP_V1_IPC.getCapabilities)
+    expect(caps).toEqual(ok({ logout: true, listSessions: true, deleteSession: true, closeSession: false, setMode: true }))
+    expect((await invoke(a, ACP_V1_IPC.logout)).ok).toBe(true)
+    expect(mocks.logout).toHaveBeenCalledTimes(1)
+    const blockedDelete = await invoke(a, ACP_V1_IPC.deleteSession, { sessionId: 'foreign-session' })
+    expect(blockedDelete.ok).toBe(false)
+    expect(blockedDelete.error.message).toContain('其他窗口')
   })
 })

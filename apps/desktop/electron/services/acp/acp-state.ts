@@ -16,8 +16,9 @@ import type { SdkStreamHandle } from './sdk-client'
 import type { SpawnedAcpProcess } from './process-manager'
 import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
+import type { SdkRequestActivityController } from '@yitom/acp-client/plugin'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
-import { DEFAULT_MONTREE_MCP_CODE_MODE, type MontreeMcpCodeMode } from '../../../contracts/acp'
+import { DEFAULT_MONTREE_MCP_CODE_MODE, type AcpV1Capabilities, type MontreeMcpCodeMode } from '../../../contracts/acp'
 
 /** 协议版本（与 Agent initialize 握手协商一致，单点定义供 connection 读写） */
 export const PROTOCOL_VERSION = 1
@@ -58,6 +59,9 @@ export interface AcpState {
   closeSessionSupported: boolean
   loadSessionSupported: boolean
   resumeSessionSupported: boolean
+  logoutSupported: boolean
+  listSessionsSupported: boolean
+  deleteSessionSupported: boolean
   cachedPromptCapabilities: AcpPromptCapabilities
   /** 本次连接声明的会话级 code mode（PTC）能力；disconnect 清除。 */
   codeModeSupported: boolean
@@ -112,6 +116,7 @@ export interface AcpState {
   sessionUpdateListeners: Set<AcpSessionUpdateListener>
   statusListeners: Set<AcpStatusListener>
   activePromptSessionId: string | null
+  promptActivityTrackers: Map<string, SdkRequestActivityController>
   ownedSessionIds: Map<string, Set<string>>
   /**
    * 本次连接周期的原生规则绑定裁决（握手后写入，disconnect 清除）：
@@ -130,7 +135,7 @@ export interface AcpState {
   } | null
 }
 
-function createAcpState(): AcpState {
+function createAcpState(context: AcpContext): AcpState {
   return {
     sdkApp: null,
     sdkConn: null,
@@ -143,6 +148,7 @@ function createAcpState(): AcpState {
           'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
         ],
       },
+      onActivity: (sessionId) => touchAcpSessionActivity(sessionId, context),
     }),
     terminalSessionControllers: new Map(),
     processHandle: null,
@@ -152,6 +158,9 @@ function createAcpState(): AcpState {
     closeSessionSupported: false,
     loadSessionSupported: false,
     resumeSessionSupported: false,
+    logoutSupported: false,
+    listSessionsSupported: false,
+    deleteSessionSupported: false,
     cachedPromptCapabilities: {},
     codeModeSupported: false,
     pendingCodeMode: false,
@@ -179,6 +188,7 @@ function createAcpState(): AcpState {
     sessionUpdateListeners: new Set<AcpSessionUpdateListener>(),
     statusListeners: new Set<AcpStatusListener>(),
     activePromptSessionId: null,
+    promptActivityTrackers: new Map(),
     ownedSessionIds: new Map<string, Set<string>>(),
     connectionBinding: null,
   }
@@ -189,7 +199,7 @@ const states = new WeakMap<AcpContext, AcpState>()
 export function getAcpState(context = currentAcpContext()): AcpState {
   let state = states.get(context)
   if (!state) {
-    state = createAcpState()
+    state = createAcpState(context)
     states.set(context, state)
   }
   return state
@@ -244,6 +254,46 @@ export function setActiveAcpSession(sessionId: string): void {
 
 export function releaseAcpSession(sessionId: string, runtimeId = acpState.runtimeId): void {
   acpState.ownedSessionIds.get(runtimeId?.trim() ?? '')?.delete(sessionId.trim())
+}
+
+export function touchAcpSessionActivity(sessionId?: string, context = currentAcpContext()): void {
+  const trackers = getAcpState(context).promptActivityTrackers
+  if (sessionId) {
+    const direct = trackers.get(sessionId)
+    if (direct) {
+      direct.touch()
+      return
+    }
+  }
+  for (const tracker of trackers.values()) {
+    tracker.touch()
+  }
+}
+
+export function pauseAcpSessionActivity(sessionId?: string, context = currentAcpContext()): () => void {
+  const trackers = getAcpState(context).promptActivityTrackers
+  if (sessionId) {
+    const direct = trackers.get(sessionId)
+    if (direct) return direct.pause()
+  }
+  const resumes = [...trackers.values()].map((tracker) => tracker.pause())
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    for (const resume of resumes) resume()
+  }
+}
+
+export function getAcpV1Capabilities(context = currentAcpContext()): AcpV1Capabilities {
+  const state = getAcpState(context)
+  return {
+    logout: state.logoutSupported,
+    listSessions: state.listSessionsSupported,
+    deleteSession: state.deleteSessionSupported,
+    closeSession: state.closeSessionSupported,
+    setMode: state.status === 'connected',
+  }
 }
 
 export function setStatus(next: AcpConnectionStatus, errorMessage?: string): void {

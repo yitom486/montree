@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+- **升级至 `@yitom/acp-client@0.3.1` 与活动超时机制**：prompt 回合切换为基于活动的空闲超时（`sdkRequestWithActivity`），在权限审批、提问表单与终端确认期间自动暂停计时，由 `session/update`、fs/terminal I/O、终端子进程输出与 MCP 快照自动续期；MCP 连接健康监视器直接复用 SDK 实现。
+
+- **安全 URL Elicitation 与 `elicitation/complete` 闭环**：完整支持 `elicitation.url` 模式，严格校验 `https:` 或本机环回 `http:` 链接（禁止嵌入凭据与危险协议）；渲染端展示域名确认卡，仅凭窗口不透明请求 ID 由主进程触发系统浏览器打开，并支持 Agent 推送 `elicitation/complete` 自动收敛状态。
+
+- **补齐 ACP v1 控制面与运行时分级展示**：新增 `logout`（退出登录并清理温进程）、`session/set_mode`、`session/list`（对话历史菜单支持按需拉取并挂载 Agent 远端会话）与 `session/delete`（同步清理远端会话与关联终端）；运行时选择器合并 SDK 实时清单，展示「已验证 / 实验」徽标与已验证版本提示。
+
+- **修复单测回归**：补齐 `mcpCodeMode` 默认值断言与 Store 用例隔离。`v0.4.35` 因该单测回归未发布安装包，本版随完整 CI 与三平台打包一并发布上述更新及 `0.4.35` 全部能力。
+
 ---
 
 ## [0.4.35] - 2026-12-01

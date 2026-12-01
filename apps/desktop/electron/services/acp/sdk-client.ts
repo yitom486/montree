@@ -1,16 +1,58 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import type { ClientApp, ClientContext, AgentRequestMethod, AgentRequestParamsByMethod, AgentRequestResponsesByMethod } from '@agentclientprotocol/sdk'
-import { connectSdkClient as connect, createSdkStreamHandle, sdkRequest as request, type SdkStreamHandle } from '@yitom/acp-client/internal'
-import { ACP_SDK_REQUEST_TIMEOUT_MS } from '@yitom/acp-client/plugin'
+import type {
+  AgentRequestMethod,
+  AgentRequestParamsByMethod,
+  AgentRequestResponsesByMethod,
+  ClientApp,
+  ClientContext,
+} from '@agentclientprotocol/sdk'
+import {
+  ACP_PROMPT_IDLE_TIMEOUT_MS,
+  ACP_PROMPT_MAX_DURATION_MS,
+  ACP_SDK_REQUEST_TIMEOUT_MS,
+  SdkRequestTimeoutError,
+  connectSdkClient as connect,
+  createSdkRequestActivityController,
+  createSdkStreamHandle,
+  sdkRequest as request,
+  sdkRequestWithActivity as requestWithActivity,
+  type SdkRequestActivityController,
+  type SdkRequestActivityOptions,
+  type SdkRequestTimeoutKind,
+  type SdkStreamHandle,
+} from '@yitom/acp-client/internal'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 
-export { ACP_SDK_REQUEST_TIMEOUT_MS }
-export { createSdkStreamHandle }
-export type { SdkStreamHandle }
+export {
+  ACP_PROMPT_IDLE_TIMEOUT_MS,
+  ACP_PROMPT_MAX_DURATION_MS,
+  ACP_SDK_REQUEST_TIMEOUT_MS,
+  SdkRequestTimeoutError,
+  createSdkRequestActivityController,
+  createSdkStreamHandle,
+}
+export type {
+  SdkRequestActivityController,
+  SdkRequestActivityOptions,
+  SdkRequestTimeoutKind,
+  SdkStreamHandle,
+}
 
 /** Transport ownership, client identity and teardown live in the headless SDK. */
 export function connectSdkClient(child: ChildProcessWithoutNullStreams, configure: (app: ClientApp) => void, runtimeId?: string) {
   return connect(child, configure, runtimeId)
+}
+
+function logRequestFailed(method: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : ''
+  const code = typeof (error as { code?: unknown })?.code === 'number' ? (error as { code: number }).code : undefined
+  logAcpDiagnostic('acp.request.failed', {
+    method,
+    code,
+    timedOut: error instanceof SdkRequestTimeoutError || message.startsWith('请求超时'),
+    authRequired: /authentication required/i.test(message),
+    pathFailure: /cwd|directory|path|ENOENT/i.test(message),
+  })
 }
 
 export function sdkRequest<Method extends AgentRequestMethod>(agent: ClientContext, method: Method, params: AgentRequestParamsByMethod[Method], timeoutMs?: number): Promise<AgentRequestResponsesByMethod[Method]>
@@ -20,9 +62,19 @@ export async function sdkRequest<Response, Params>(agent: ClientContext, method:
   try {
     return await request<Response, Params>(agent, method, params, timeoutMs)
   } catch (error) {
-    const message = error instanceof Error ? error.message : ''
-    const code = typeof (error as { code?: unknown })?.code === 'number' ? (error as { code: number }).code : undefined
-    logAcpDiagnostic('acp.request.failed', { method, code, timedOut: message.startsWith('请求超时:'), authRequired: /authentication required/i.test(message), pathFailure: /cwd|directory|path|ENOENT/i.test(message) })
+    logRequestFailed(method, error)
+    throw error
+  }
+}
+
+export function sdkRequestWithActivity<Method extends AgentRequestMethod>(agent: ClientContext, method: Method, params: AgentRequestParamsByMethod[Method], options?: SdkRequestActivityOptions): Promise<AgentRequestResponsesByMethod[Method]>
+export function sdkRequestWithActivity<Response, Params>(agent: ClientContext, method: string, params: Params, options?: SdkRequestActivityOptions): Promise<Response>
+/** Activity-resetting request wrapper for long-running prompt turns with approval pause support. */
+export async function sdkRequestWithActivity<Response, Params>(agent: ClientContext, method: string, params: Params, options?: SdkRequestActivityOptions): Promise<Response> {
+  try {
+    return await requestWithActivity<Response, Params>(agent, method, params, options)
+  } catch (error) {
+    logRequestFailed(method, error)
     throw error
   }
 }
