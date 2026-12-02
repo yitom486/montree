@@ -86,6 +86,8 @@ test('windows without a workspace still mount MCP tools and use independent sand
       const tools = JSON.stringify((await diagnostics(page)).updates)
       expect(tools).toContain('montree_codemode')
       expect(tools).toContain('SIGNATURE_OK')
+      expect(tools).toContain('montree_read')
+      expect(tools).toContain('montree_get_selection')
       expect(tools).toContain('montree_capture_viewport')
     }
   } finally {
