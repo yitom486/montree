@@ -28,7 +28,7 @@ test('行内补全可以单独配置 provider 并恢复跟随 Agent', async () =
     await settings.getByRole('button', { name: '配置', exact: true }).click()
     await dialog.getByRole('button', { name: '清除补全配置' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(settings.getByText('未配置')).toBeVisible()
+    await expect(settings.getByText('未配置', { exact: true })).toBeVisible()
 
     await settings.getByRole('button', { name: '配置', exact: true }).click()
     await dialog.locator('select').first().selectOption('chatgpt')
