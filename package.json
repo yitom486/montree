@@ -78,6 +78,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@mozilla/readability": "^0.6.0",
     "@radix-ui/react-use-controllable-state": "^1.2.6",
+    "@silurus/ooxml": "0.91.0",
     "@streamdown/cjk": "^1.0.4",
     "@streamdown/code": "2.0.0",
     "@streamdown/math": "^1.0.3",

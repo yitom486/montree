@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isOk } from '@yitom/contracts'
 import { fileApi } from '@/api/file-api'
 import { PresentationDocument } from '@/lib/data/presentation-document'
@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { PresentationSlide } from './PresentationSlide'
 import { PptxElementInspector } from './PptxElementInspector'
 import { PresentationSlideshow } from './PresentationSlideshow'
+import { SilurusPptxPreview } from './SilurusPptxPreview'
 
 export function PptxViewer({ filePath, className }: { filePath: string; className?: string }) {
   const model = useRef<PresentationDocument | null>(null)
@@ -28,6 +29,8 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
   const [showInspector, setShowInspector] = useState(false)
   const [presenting, setPresenting] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  const [previewEngine, setPreviewEngine] = useState<'silurus' | 'legacy'>('silurus')
+  const [previewError, setPreviewError] = useState('')
   const finishPresentation = useCallback(() => {
     setPresenting(false)
     restoreAfterPresentation.current = true
@@ -68,7 +71,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
   useEffect(() => {
     let cancelled = false
     let dispose: (() => void) | undefined
-    model.current = null; setError(''); setShowInspector(false); setPresenting(false)
+    model.current = null; setError(''); setShowInspector(false); setPresenting(false); setPreviewEngine('silurus'); setPreviewError('')
     restoreAfterPresentation.current = false
     if (document.fullscreenElement === root.current) void document.exitFullscreen().catch(() => {})
     void (async () => {
@@ -97,6 +100,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
     text: () => { if (!model.current) throw new Error('PPT 正在加载'); return unitText(model.current.activeSlide) },
     units: () => model.current?.slidePaths.map((_, i) => ({ label: `幻灯片 ${i + 1}`, text: unitText(i + 1) })) ?? [], currentIndex: () => (model.current?.activeSlide ?? 1) - 1 })
   const doc = model.current
+  const previewBytes = useMemo(() => doc?.serialize(), [doc, doc?.revision])
   useEffect(() => {
     const host = viewport.current
     if (!host || !doc || presenting) return
@@ -164,8 +168,10 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
     {error ? <p className="p-4 text-destructive">{error}</p> : !doc ? <p className="p-4">正在读取幻灯片…</p> : <div className="flex min-h-0 flex-1">
       <aside className="w-40 shrink-0 overflow-auto border-r p-2">{doc.slidePaths.map((_, i) => <Button key={i} size="xs" variant={doc.activeSlide === i + 1 ? 'secondary' : 'ghost'} className="mb-1 w-full justify-start" onClick={() => navigateTo(i + 1)}>第 {i + 1} 页</Button>)}</aside>
       <div ref={viewport} data-ppt-viewport className="min-w-0 flex-1 overflow-auto bg-muted/30 p-4">
-        <p className="mb-3 text-xs text-muted-foreground">点击元素可加入 AI 选区，Ctrl 多选。支持组合与基础图表预览，基础动画在放映时播放；复杂效果暂未完整呈现。</p>
-        {doc.slidePaths.map((_, i) => i + 1).filter((number) => !single || number === doc.activeSlide).map((number) => <section key={`${number}:${doc.revision}`} data-slide={number} className="mb-5">
+        <p className="mb-3 text-xs text-muted-foreground">浏览预览使用高保真画布（表格、形状与图表）。点击元素可加入 AI 选区，Ctrl 多选。全屏放映仍使用可播放基础动画的原稿渲染；复杂效果暂未完整呈现。</p>
+        {previewEngine === 'legacy' && previewError ? <p className="mb-3 text-xs text-muted-foreground">高保真预览不可用（{previewError}），已切换为基础预览。</p> : null}
+        {previewEngine === 'silurus' && previewBytes ? <SilurusPptxPreview doc={doc} bytes={previewBytes} zoom={zoom} single={single} select={(slide, id, additive) => select(slide, id, additive)} onError={(message) => { setPreviewError(message); setPreviewEngine('legacy') }} />
+          : doc.slidePaths.map((_, i) => i + 1).filter((number) => !single || number === doc.activeSlide).map((number) => <section key={`${number}:${doc.revision}`} data-slide={number} className="mb-5">
           <h3 className="mb-2 text-sm">幻灯片 {number}</h3>
           <PresentationSlide doc={doc} slide={number} zoom={zoom} select={select} />
         </section>)}

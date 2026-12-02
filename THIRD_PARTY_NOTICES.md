@@ -63,6 +63,7 @@ original copyright notice.
 | `@yitom/*` packages | Yitom contributors |
 | `@earendil-works/pi-codemode` | Earendil Works |
 | `quickjs-wasi` | quickjs-wasi contributors |
+| `@silurus/ooxml` | Yuki Yokotani / silurus（打包内第三方说明见 `node_modules/@silurus/ooxml/THIRD_PARTY_NOTICES.md`） |
 
 Other MIT-licensed transitive dependencies are listed in `bun.lock` and keep
 their license metadata in their published packages.

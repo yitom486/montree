@@ -17,9 +17,20 @@ import {
   ExternalLink,
   AlertCircle,
   Loader2,
+  Search,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Input } from '@/components/ui/input'
 import { useDocumentReader } from '@/hooks/agent/useDocumentReader'
+import {
+  activateHtmlFindMatch,
+  applyHtmlFind,
+  clearHtmlFind,
+  officePreviewZoomFromWheel,
+  officePreviewZoomStyle,
+} from '@/lib/data/office-preview'
 
 interface DocxViewerProps {
   filePath: string
@@ -36,6 +47,10 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
   const [zoom, setZoom] = useState(100)
   const [paperTheme, setPaperTheme] = useState<DocxPaperTheme>('auto')
   const [pageCount, setPageCount] = useState<number | null>(null)
+  const [findQuery, setFindQuery] = useState('')
+  const [findIndex, setFindIndex] = useState(0)
+  const [findCount, setFindCount] = useState(0)
+  const scrollerRef = useRef<HTMLDivElement>(null)
   useDocumentReader({ filePath, root: () => loading || error ? null : containerRef.current,
     units: () => Array.from(containerRef.current?.querySelectorAll('.docx-document-wrapper > section, .docx-document-wrapper > article') ?? [])
       .map((page, i) => ({ label: `第 ${i + 1} 页`, text: (page as HTMLElement).innerText ?? page.textContent ?? '' })) })
@@ -123,6 +138,35 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
     return ''
   }, [effectiveTheme])
 
+  useEffect(() => {
+    const host = scrollerRef.current
+    if (!host) return
+    const onWheel = (event: WheelEvent): void => {
+      if (!(event.ctrlKey || event.metaKey)) return
+      event.preventDefault()
+      setZoom((value) => officePreviewZoomFromWheel(value, event.deltaY))
+    }
+    host.addEventListener('wheel', onWheel, { passive: false })
+    return () => host.removeEventListener('wheel', onWheel)
+  }, [])
+
+  useEffect(() => {
+    if (loading || error) {
+      setFindCount(0)
+      return
+    }
+    const root = containerRef.current
+    const matches = applyHtmlFind(root, findQuery)
+    setFindCount(matches.length)
+    setFindIndex((index) => matches.length ? Math.min(index, matches.length - 1) : 0)
+    if (!findQuery.trim()) clearHtmlFind(root)
+  }, [findQuery, loading, error, filePath])
+
+  useEffect(() => {
+    if (loading || error || !findCount) return
+    activateHtmlFindMatch(containerRef.current, findIndex)
+  }, [findIndex, findCount, loading, error, findQuery])
+
   const getThemeLabel = () => {
     if (paperTheme === 'auto') {
       return `跟随主题 (${effectiveTheme === 'dark' ? '暗黑护眼' : effectiveTheme === 'sepia' ? '麦香暖色' : '纸张白'})`
@@ -207,6 +251,33 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
             <span>{getThemeLabel()}</span>
           </Button>
 
+          <div className="flex items-center gap-1">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1.5 left-2 size-3 text-muted-foreground" />
+              <Input
+                value={findQuery}
+                onChange={(event) => setFindQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    setFindIndex((index) => findCount ? (event.shiftKey ? (index - 1 + findCount) % findCount : (index + 1) % findCount) : 0)
+                  }
+                }}
+                placeholder="查找"
+                className="h-7 w-36 pl-6 text-[11px]"
+              />
+            </div>
+            <span className="min-w-10 text-center font-mono text-[10px] text-muted-foreground">
+              {findQuery.trim() ? `${findCount ? findIndex + 1 : 0}/${findCount}` : ''}
+            </span>
+            <Button variant="ghost" size="icon-xs" title="上一个" disabled={!findCount} onClick={() => setFindIndex((index) => findCount ? (index - 1 + findCount) % findCount : 0)} className="size-6">
+              <ChevronUp className="size-3" />
+            </Button>
+            <Button variant="ghost" size="icon-xs" title="下一个" disabled={!findCount} onClick={() => setFindIndex((index) => findCount ? (index + 1) % findCount : 0)} className="size-6">
+              <ChevronDown className="size-3" />
+            </Button>
+          </div>
+
           {/* 系统应用打开（无损深度编辑） */}
           <Button
             variant="ghost"
@@ -233,7 +304,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
       </div>
 
       {/* 核心渲染主区域 */}
-      <div className="relative flex-1 overflow-auto bg-muted/20 p-4 md:p-8 montree-sheet-scroll">
+      <div ref={scrollerRef} className="relative flex-1 overflow-auto bg-muted/20 p-4 md:p-8 montree-sheet-scroll">
         {loading && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-xs">
             <Loader2 className="size-6 animate-spin text-primary" />
@@ -254,11 +325,8 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
 
         {/* 文档外层缩放与自适应滤镜容器 */}
         <div
-          className="flex min-h-full items-start justify-center transition-all duration-150"
-          style={{
-            transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-            transformOrigin: 'top center',
-          }}
+          className="flex min-h-full items-start justify-center"
+          style={officePreviewZoomStyle(zoom)}
         >
           <div
             ref={containerRef}
