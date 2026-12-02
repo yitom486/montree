@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isOk } from '@yitom/contracts'
 import { fileApi } from '@/api/file-api'
+import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { PresentationDocument } from '@/lib/data/presentation-document'
 import { notifyDocumentTools, registerDocumentTools } from '@/lib/agent/context/document-tool-registry'
 import { clearReaderSelection, commitDocumentSelection } from '@/lib/agent/context/reader-selection-registry'
@@ -21,6 +23,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
   const restoreAfterPresentation = useRef(false)
   const hash = useRef('')
   const [, refresh] = useState(0)
+  const binaryOpen = useBinaryDocumentOpen(filePath)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [single, setSingle] = useState(false)
@@ -71,13 +74,13 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
     model.current = null; setError(''); setShowInspector(false); setPresenting(false)
     restoreAfterPresentation.current = false
     if (document.fullscreenElement === root.current) void document.exitFullscreen().catch(() => {})
+    const opened = binaryOpen.data
+    if (binaryOpen.status !== 'ready' || !opened) return
     void (async () => {
       try {
-        const result = await fileApi.readBinaryFile(filePath)
-        if (!isOk(result)) throw new Error(result.error.message)
         if (cancelled) return
-        hash.current = result.value.hash ?? ''
-        model.current = new PresentationDocument(filePath, result.value.data)
+        hash.current = opened.hash ?? ''
+        model.current = new PresentationDocument(filePath, opened.data)
         dispose = registerDocumentTools({ filePath, kind: 'slide', isDirty: () => Boolean(model.current?.dirty), read: (args) => model.current!.read(args), edit, save,
           undo: () => { model.current!.undo(); update() }, getSlideView: () => model.current!.context() })
         update()
@@ -88,7 +91,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
       cancelled = true; dispose?.(); clearReaderSelection()
       if (document.fullscreenElement === host) void document.exitFullscreen().catch(() => {})
     }
-  }, [filePath, edit, save, update])
+  }, [filePath, binaryOpen.status, binaryOpen.data, edit, save, update])
   const unitText = (slide: number): string => {
     const doc = model.current!
     return `幻灯片 ${slide}；revision=${doc.revision}\n${doc.allElements(slide).map((element) => `[${element.id} ${element.type} ${element.name}] ${element.text}`).join('\n')}\n[元素、图表、母版和动画属性请用 montree_ppt_read 查询能力范围。]`
@@ -161,7 +164,9 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
       <Button size="xs" disabled={!doc?.selection} onClick={() => setShowInspector(!showInspector)}>{showInspector ? '收起元素详情' : '元素详情'}</Button>
       <Button size="xs" onClick={() => void navigator.clipboard.writeText(doc?.slidePaths.map((_, i) => unitText(i + 1)).join('\n\n') ?? '')}>复制大纲</Button>
     </div>
-    {error ? <p className="p-4 text-destructive">{error}</p> : !doc ? <p className="p-4">正在读取幻灯片…</p> : <div className="flex min-h-0 flex-1">
+    {binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+      <BinaryDocumentOpenStatus label=" 幻灯片" open={binaryOpen} />
+    ) : error ? <p className="p-4 text-destructive">{error}</p> : !doc ? <p className="p-4">正在解析幻灯片…</p> : <div className="flex min-h-0 flex-1">
       <aside className="w-40 shrink-0 overflow-auto border-r p-2">{doc.slidePaths.map((_, i) => <Button key={i} size="xs" variant={doc.activeSlide === i + 1 ? 'secondary' : 'ghost'} className="mb-1 w-full justify-start" onClick={() => navigateTo(i + 1)}>第 {i + 1} 页</Button>)}</aside>
       <div ref={viewport} data-ppt-viewport className="min-w-0 flex-1 overflow-auto bg-muted/30 p-4">
         <p className="mb-3 text-xs text-muted-foreground">点击元素可加入 AI 选区，Ctrl 多选。支持组合与基础图表预览，基础动画在放映时播放；复杂效果暂未完整呈现。</p>

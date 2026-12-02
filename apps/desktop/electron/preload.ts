@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { FILE_DROP_IPC, type FileDropAPI } from '../contracts/file-drop'
+import {
+  BINARY_DOCUMENT_OPEN_IPC,
+  type BinaryDocumentOpenAPI,
+  type BinaryDocumentOpenProgress,
+} from '../contracts/binary-document-open'
 import { ACP_ELICITATION_IPC, type AcpElicitationAPI, type ElicitationEvent } from '../contracts/acp-elicitation'
 import {
   ACP_V1_IPC,
@@ -568,3 +573,13 @@ const fileDropAPI: FileDropAPI = {
   classifyPath: (targetPath) => ipcRenderer.invoke(FILE_DROP_IPC.classifyPath, targetPath),
 }
 contextBridge.exposeInMainWorld('montreeFileDrop', fileDropAPI)
+
+const binaryDocumentOpenAPI: BinaryDocumentOpenAPI = {
+  stat: (filePath) => ipcRenderer.invoke(BINARY_DOCUMENT_OPEN_IPC.stat, filePath),
+  onProgress: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: BinaryDocumentOpenProgress) => callback(progress)
+    ipcRenderer.on(BINARY_DOCUMENT_OPEN_IPC.progress, handler)
+    return () => { ipcRenderer.removeListener(BINARY_DOCUMENT_OPEN_IPC.progress, handler) }
+  },
+}
+contextBridge.exposeInMainWorld('montreeBinaryDocumentOpen', binaryDocumentOpenAPI)

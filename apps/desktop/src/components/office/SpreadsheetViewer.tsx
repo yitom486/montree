@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, Suspense, lazy } from 'react'
 import * as XLSX from 'xlsx'
 import { isOk, type CellInput } from '@yitom/contracts'
 import { fileApi } from '@/api/file-api'
+import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { SpreadsheetDocument, tableRange } from '@/lib/data/spreadsheet-document'
 import { commitDocumentSelection, clearReaderSelection } from '@/lib/agent/context/reader-selection-registry'
 import { registerDocumentTools, notifyDocumentTools } from '@/lib/agent/context/document-tool-registry'
@@ -35,6 +37,7 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
   const [origin, setOrigin] = useState({ r: 0, c: 0 })
   const anchor = useRef<{ r: number; c: number } | null>(null)
   const binary = /\.xlsx$/i.test(filePath)
+  const binaryOpen = useBinaryDocumentOpen(filePath, binary)
   const update = useCallback(() => {
     if (!model.current) return
     if (!binary) { emitted.current = model.current.serializeText(); callbacks.current.onChange?.(emitted.current) }
@@ -70,9 +73,8 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
       try {
         let data: string | Uint8Array = emitted.current
         if (binary) {
-          const result = await fileApi.readBinaryFile(filePath)
-          if (!isOk(result)) throw new Error(result.error.message)
-          data = result.value.data; hash.current = result.value.hash ?? ''
+          if (binaryOpen.status !== 'ready' || !binaryOpen.data) return
+          data = binaryOpen.data.data; hash.current = binaryOpen.data.hash ?? ''
         }
         if (cancelled) return
         model.current = new SpreadsheetDocument(filePath, data)
@@ -83,7 +85,7 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
     }
     void load()
     return () => { cancelled = true; dispose?.(); clearReaderSelection() }
-  }, [filePath, binary, edit, save, update])
+  }, [filePath, binary, binaryOpen.status, binaryOpen.data, edit, save, update])
   useEffect(() => {
     if (binary) return
     if (content !== emitted.current) {
@@ -207,7 +209,9 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
       </div>
     )}
 
-    {error ? (
+    {binary && binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+      <BinaryDocumentOpenStatus label=" 表格" open={binaryOpen} />
+    ) : error ? (
       <p className="p-4 text-destructive">{error}</p>
     ) : !doc ? (
       <p className="p-4">正在读取表格…</p>

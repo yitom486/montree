@@ -14,6 +14,7 @@ import { SelectionToolbar } from '@/components/reader/SelectionToolbar'
 import { TranslationCard } from '@/components/reader/TranslationCard'
 import { DeepAnswerDialog } from '@/components/reader/DeepAnswerDialog'
 import { useReaderBinary } from '@/hooks/reader/useReaderBinary'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { useReadingMarkInspector } from '@/hooks/reader/useReadingMarkInspector'
 import { useReadingMarks } from '@/hooks/reader/useReadingMarks'
 import { usePdfPageOcr } from '@/hooks/reader/usePdfPageOcr'
@@ -60,7 +61,8 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
     tocLifecycleRef.current = new TocDocLifecycle()
   }
 
-  const { data, isLoading } = useReaderBinary(filePath)
+  const binaryOpen = useReaderBinary(filePath)
+  const { data, isLoading } = binaryOpen
   const fileFingerprint = useMemo(
     () => (data ? buildReadingFileFingerprint(filePath, data.data.byteLength) : ''),
     [data, filePath],
@@ -559,7 +561,9 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
             onMouseLeave={handlePdfMarkHoverLeave}
           >
             <PaneErrorBoundary name="PDF 阅读" filePath={filePath}>
-              {isLoading || !session.pdfDoc ? (
+              {binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+                <BinaryDocumentOpenStatus label=" PDF" open={binaryOpen} />
+              ) : !session.pdfDoc ? (
                 <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" />
                   正在加载 PDF…
