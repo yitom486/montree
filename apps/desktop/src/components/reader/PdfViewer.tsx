@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { PaneErrorBoundary } from '@/components/shared/PaneErrorBoundary'
 import { AnnotationNoteDialog } from '@/components/reader/AnnotationNoteDialog'
 import { EpubMarkTooltip } from '@/components/reader/EpubMarkTooltip'
+import { PdfLoadFallback } from '@/components/reader/PdfLoadFallback'
 import { PdfPageView } from '@/components/reader/PdfPageView'
 import { ReaderContentShell } from '@/components/reader/ReaderContentShell'
 import { ReaderFooterNav } from '@/components/reader/ReaderFooterNav'
@@ -22,6 +23,7 @@ import { useTtsStore } from '@/stores/tts-store'
 import { buildReadingFileFingerprint } from '@/lib/reader/adapter/reading-file-fingerprint'
 import { resolvePdfChapter } from '@yitom/reader-core'
 import { shouldRenderPdfPage } from '@/lib/reader/pdf/pdf-render'
+import { resolvePdfViewerPhase } from '@/lib/reader/pdf/pdf-load-error'
 import { TocDocLifecycle } from '@/lib/reader/pdf-ocr/ocr-toc-op'
 import type { OcrTocNotice } from '@/lib/reader/pdf-ocr/ocr-toc-notice'
 import { PdfOcrBanner } from '@/components/reader/PdfOcrBanner'
@@ -60,7 +62,8 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
     tocLifecycleRef.current = new TocDocLifecycle()
   }
 
-  const { data, isLoading } = useReaderBinary(filePath)
+  const { data, isLoading, isFetching, error, refetch } = useReaderBinary(filePath)
+  const isBinaryLoading = isLoading || (isFetching && !data)
   const fileFingerprint = useMemo(
     () => (data ? buildReadingFileFingerprint(filePath, data.data.byteLength) : ''),
     [data, filePath],
@@ -102,6 +105,8 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
     filePath,
     fileFingerprint,
     data,
+    readError: error,
+    isBinaryLoading,
     containerRef,
     pageAnchorRefs,
     tocLifecycleRef,
@@ -112,6 +117,18 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
   })
 
   pdfDocHolderRef.current = session.pdfDoc
+
+  const pdfPhase = resolvePdfViewerPhase({
+    isBinaryLoading,
+    hasDocument: Boolean(session.pdfDoc),
+    loadError: session.loadError,
+  })
+
+  const handleRetryPdfLoad = useCallback(() => {
+    const shouldRefetchBinary = session.loadError?.kind === 'read' || !data
+    session.retryLoad()
+    if (shouldRefetchBinary) void refetch()
+  }, [data, refetch, session])
 
   // 3. OCR 目录管理器
   const ocrTocManager = usePdfOcrTocManager({
@@ -477,7 +494,7 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
                 onJumpToPage={(page) => session.jumpToPage(page)}
               />
             ) : null}
-            {isLoading ? (
+            {isBinaryLoading ? (
               <Loader2 className="size-4 animate-spin text-muted-foreground" />
             ) : session.isScannedPdf ? (
               <span className="text-xs text-muted-foreground">
@@ -559,11 +576,13 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
             onMouseLeave={handlePdfMarkHoverLeave}
           >
             <PaneErrorBoundary name="PDF 阅读" filePath={filePath}>
-              {isLoading || !session.pdfDoc ? (
-                <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" />
-                  正在加载 PDF…
-                </div>
+              {pdfPhase !== 'ready' ? (
+                <PdfLoadFallback
+                  phase={pdfPhase}
+                  message={session.loadError?.message}
+                  onRetry={handleRetryPdfLoad}
+                  onSubmitPassword={session.submitPassword}
+                />
               ) : (
                 <div className="mx-auto flex w-full max-w-full flex-col items-center gap-4 px-4 py-4">
                   {session.pageNumbers.map((page) => {
