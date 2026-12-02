@@ -4,7 +4,8 @@
 
 | 文件 | 功能 |
 |------|------|
-| `SettingsDialog` / `AboutDialog` / `UpdatePromptHost` | 设置、关于、更新提示；AI 阅读复用 DropdownMenu 独立选择翻译 Agent/模型/思考档，离线主聊天也可读取模型；认证复用 AgentAuthDialog，默认最低可用思考档 |
+| `SettingsDialog` / `.test.ts` / `AboutDialog` / `UpdatePromptHost` | 左侧分类栏 + 右侧内容区两栏设置弹窗（`initialTab` 直达指定分类：通用与外观、编辑器、阅读与 OCR、语音朗读、AI 与 Agent、云同步、诊断与调试；仅在对应分类打开时按需探测 AI/OCR）；关于、更新提示 |
+| `AgentSettingsSection` / `SettingsPrimitives` | `AI 与 Agent` 分类中的 Agent 默认运行时（含 supportTier/verifiedVersions）、MCP 编排模式、Codex 自定义 API 入口与子进程代理配置及通用设置行/开关原语 |
 | `InlineCompletionProviderSettings` | 行内补全专用 provider：API Key/OpenAI 兼容接口或 ChatGPT OAuth 登录、预设/Base URL/模型/Key、按接口动态获取模型 id，支持清除配置恢复跟随 Agent 与本地空 Key |
 | `SyncSettingsSection` | WebDAV 云同步配置与状态管理面板 |
 | `TtsSettingsSection` | 语音朗读（TTS）配置：Google Gemini / 微软 Azure Speech / Local OpenAI / 服务默认切换、双 Key 容灾、Region/音色选择、试听与本地缓存管理 |

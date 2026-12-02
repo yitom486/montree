@@ -940,6 +940,36 @@ describe('SDK 联合分发（plan_removed/新成员/未知兼容）', () => {
     store.applySessionUpdate({ sessionUpdate: 'future_kind_xyz', content: 't' })
     expect(activeThread().messages.some((m) => m.role === 'agent' && m.text.includes('t'))).toBe(true)
   })
+
+  it('available_commands_update 与 current_mode_update 更新会话状态，断线或切换运行时清空', () => {
+    const store = useAcpUiStore.getState()
+    store.setSessionModes({
+      currentModeId: 'default',
+      availableModes: [
+        { id: 'default', name: 'Default' },
+        { id: 'plan', name: 'Plan' },
+      ],
+    })
+    store.applySessionUpdate({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' })
+    expect(useAcpUiStore.getState().sessionModes?.currentModeId).toBe('plan')
+
+    store.applySessionUpdate({
+      sessionUpdate: 'available_commands_update',
+      availableCommands: [
+        { name: 'compact', description: '压缩当前对话上下文', input: { hint: 'optional note' } },
+        { name: 'review', description: '审阅当前修改' },
+        { name: 'compact', description: 'duplicate' },
+      ],
+    })
+    expect(useAcpUiStore.getState().availableCommands).toEqual([
+      { name: 'compact', description: '压缩当前对话上下文', input: { hint: 'optional note' } },
+      { name: 'review', description: '审阅当前修改' },
+    ])
+
+    store.setStatus('disconnected')
+    expect(useAcpUiStore.getState().sessionModes).toBeNull()
+    expect(useAcpUiStore.getState().availableCommands).toEqual([])
+  })
 })
 
 describe('会话 prompt 模式（native/compatibility）', () => {

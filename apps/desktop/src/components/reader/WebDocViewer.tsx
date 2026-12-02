@@ -285,8 +285,6 @@ export const WebDocViewer = forwardRef<WebDocViewerHandle, WebDocViewerProps>(
         <ReaderToolbarShell
           ready={ready}
           tocDisabled={units.length === 0}
-          readAloudDisabled={true}
-          readAloudDisabledReason="网页版语音朗读优化中，暂未开放"
           onTocToggle={toggleToc}
           onAddBookmark={() => void addPageBookmark()}
           menuItems={[

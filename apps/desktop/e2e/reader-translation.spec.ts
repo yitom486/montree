@@ -346,6 +346,7 @@ test('主聊天未连接也能配置并翻译，随后主聊天保持 Max 且断
     await page.getByRole('button', { name: '更多操作', exact: true }).click()
     await page.getByRole('menuitem', { name: /设置/ }).click()
     const settings = page.getByRole('dialog', { name: '设置', exact: true })
+    await settings.getByRole('tab', { name: 'AI 与 Agent', exact: true }).click()
     const model = settings.getByRole('button', { name: '翻译模型', exact: true })
     const thought = settings.getByRole('button', { name: '翻译思考档', exact: true })
     await expect(model).toBeEnabled()
@@ -391,6 +392,7 @@ test('主聊天未连接也能配置并翻译，随后主聊天保持 Max 且断
 
     await page.getByRole('button', { name: '更多操作', exact: true }).click()
     await page.getByRole('menuitem', { name: /设置/ }).click()
+    await settings.getByRole('tab', { name: 'AI 与 Agent', exact: true }).click()
     await page.setViewportSize({ width: 600, height: 800 })
     await model.scrollIntoViewIfNeeded()
     await expect(model).toBeInViewport({ ratio: 1 })

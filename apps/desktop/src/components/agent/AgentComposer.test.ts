@@ -39,4 +39,48 @@ describe('community composer keyboard', () => {
     expect(cancel).toHaveBeenCalledTimes(1)
     expect(send).not.toHaveBeenCalled()
   })
+
+  it('shows slash command autocomplete when typing / and selects via Enter without submitting', async () => {
+    const send = vi.fn(), cancel = vi.fn(), change = vi.fn()
+    const commands = [
+      { name: 'compact', description: '压缩会话上下文', input: { hint: 'scope' } },
+      { name: 'review', description: '审阅变更' },
+    ]
+    await act(async () => {
+      root.render(
+        createElement(AgentComposer, {
+          draft: '/',
+          onDraftChange: change,
+          disabled: false,
+          prompting: false,
+          promptCapabilities: { image: false, audio: false, embeddedContext: false },
+          availableCommands: commands,
+          toolbarStart: null,
+          onSubmit: send,
+          onCancel: cancel,
+        }),
+      )
+    })
+
+    const listbox = host.querySelector('[role="listbox"]')
+    expect(listbox).not.toBeNull()
+    expect(listbox?.textContent).toContain('/compact')
+    expect(listbox?.textContent).toContain('/review')
+
+    const textarea = host.querySelector('textarea')!
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+
+    expect(send).not.toHaveBeenCalled()
+    expect(change).toHaveBeenCalledWith('/review ')
+
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(host.querySelector('[role="listbox"]')).toBeNull()
+  })
 })

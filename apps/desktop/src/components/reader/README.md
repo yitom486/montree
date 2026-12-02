@@ -4,14 +4,14 @@
 
 | 文件 | 功能 |
 |------|------|
-| `WebDocViewer` | 在线文档阅读（iframe 阅读模式、划词批注、卡片流与导出、本页标题大纲；拆量子目录 `web-doc/`：`useWebDocNavigation`、`useWebDocInteractions`、`useWebDocSession`：含图片 error/已失败图片的受限恢复，离开文档后忽略迟到资源） |
+| `WebDocViewer` | 在线文档阅读（iframe 阅读模式、整页语音朗读、划词批注、卡片流与导出、本页标题大纲；拆量子目录 `web-doc/`：`useWebDocNavigation`、`useWebDocInteractions`、`useWebDocSession`：含图片 error/已失败图片的受限恢复，离开文档后忽略迟到资源） |
 | `FoliateReaderViewer` | EPUB / MOBI / AZW3 统一阅读（foliate 后端：章节导航、划词批注、卡片流与导出；拆量子目录 `foliate/`：`foliate-theme`、`useFoliateHighlights`、`useFoliateInteractions`、`useFoliateBookSession`） |
 | `PdfViewer` | PDF 主 Viewer（Agent 正文走 WASM 结构化阅读顺序，失败回退 pdf.js；UI/选区坐标系不动；已入库 Agent 正文只读库，缺文抛错不回退 OCR；拆量子目录 `pdf/`：`usePdfDocumentSession`、`usePdfRosettaIndex`、`usePdfAgentRegistry`、`usePdfOcrTocManager`、`usePdfInteractions`） |
 | `PdfPageView` | PDF 单页（渲染 + text layer + 批注 overlay；原生文字层含替换字符、异常控制字符或私用字形编码时自动 OCR 并切换词层） |
 | `PdfOcrBanner` / `PdfOcrTocEditor` | 扫描版 OCR 提示与目录校正（含偏移自动推算、AI 整理槽位） |
 | `TocAiPolishControl` | 目录 AI 整理：独立副会话 + 运行时/模型/思考档三级级联选择 + 专属提示词与 montree-toc 工具隔离 + JSON 解析回填草稿 |
 | `TocAiLiveDashboard` | 目录 AI 整理实时动态面板：4 阶段进度条、脉冲指示灯、流式思考与工具调用终端卡片、计时器与取消控制 |
-| `ReaderContentShell` / `ReaderToolbarShell` / `ReaderFooterNav` | 阅读区壳（卡片通过 WorkspaceCardRail 进入外壳共享辅助区；companionOnly 复用于 Markdown，保留测验/复习/导出；引用待确认提示由调用方提供）、精简工具栏（目录、翻页/缩放、搜索与单一更多菜单；书签/朗读/沉浸等低频操作收进菜单）、底栏翻页 |
+| `ReaderContentShell` / `ReaderToolbarShell` / `ReaderFooterNav` | 阅读区壳（卡片通过 WorkspaceCardRail 进入外壳共享辅助区；companionOnly 复用于 Markdown，保留测验/复习/导出；引用待确认提示由调用方提供）、精简工具栏（目录、翻页/缩放、搜索、快捷「朗读本章」图标按钮与单一更多菜单；书签/沉浸等收进菜单，禁用状态保留 Tooltip 原因说明）、底栏翻页 |
 | `ReaderUnitOutline` / `EpubChapterOutline` | 目录大纲（支持层级树折叠、双轨目录切换、目录校正与 Markmap 全景思维导图视图） |
 | `FloatingTtsPlayer` | 自由拖拽微晶悬浮球与轻量展开控制面板（主体小球稳固锚定、紧凑卡片智能停靠侧翼展开收起、本章第0秒从头完整合成与自由拉动进度条、快退快进15秒与从头重播、无冗余文字干扰、纯净沉浸听书） |
 | `ReaderTypographyControls` | 阅读排版控件（字号 / 行距） |
@@ -22,7 +22,7 @@
 | `TranslationSurface` | 复用 Dialog 的非模态翻译浮窗，D3 拖动/方向键移动；关闭位置过渡，按帧写入 transform，尺寸变化时更新边界缓存；最大高度与固定操作区；浮窗位置写回 Zustand，焦点移出/窗口状态变化不关闭，仅 × 或正文空白点击关闭 |
 | `TranslationCard` | 划词翻译非模态锚定卡：assistant-ui 流式译文、语言方向、关键短语/专有名词说明、复制/重试/存为批注；译文字段按真实文本增量持续显示，短语/术语工具事件逐项显示，ScrollArea 限高滚动；不展示普通消息/思考/JSON；三阅读器锁定原选区新增批注，PDF OCR 换层保留原页几何；`foliate/translation-note-anchors.test` 覆盖 EPUB/MOBI 的 CFI/章节与已有笔记保护 |
 | `DeepAnswerDialog` | 一键深度问答对话框（同会话直答选段、不进右侧时间线，可存为卡片批注） |
-| `MarginaliaBar` | 右侧知识卡片轨（统一管理批注/划线/书签；单一类型筛选菜单、全部/单项折叠、AI 智能制卡；测验/闪卡/导出集中在卡片操作菜单、时序图联动） |
+| `MarginaliaBar` | 右侧知识卡片轨（统一管理批注/划线/书签；顶栏快捷「制卡 / 闪卡 / 智考」入口 + 单一类型筛选菜单、全部/单项折叠；更多范围测验/闪卡/导出集中在卡片操作菜单、时序图联动） |
 | `KnowledgeCardItem` | 知识卡片单项（批注/概念/引用/方法/图谱/思考微晶卡片、单行与多功能态切换、考考我/闪卡抽认/AI润色） |
 | `LibraryDrawer` | 馆藏书卷与在线规范侧拉抽屉（旧版抽屉组件，保留兼容） |
 | `LibraryWorkspaceMain` | 阅读馆主工作区完整页面：发现（通用资讯流：Hacker News / Lobsters / 精选 RSS / arXiv / AI 前沿 / Linux.do，来源切换、频道、搜索与未读筛选、稍后读/书架快捷操作）、书架、稍后阅读、最近阅读；列表数据由主进程适配器拉取，点击条目才抓取正文 || `library/` | 阅读馆子组件：`FeedStream`（来源/频道切换、需要登录来源的登录/退出入口、自定义 RSS 订阅与删除、加载更多分页、加载/错误/空态与刷新）、`FeedRow`（条目行与快捷操作）、`ShelfView` / `ReadLaterView` / `RecentView`（书架、待读与足迹视图）、`format`（相对时间/域名/文件名） |

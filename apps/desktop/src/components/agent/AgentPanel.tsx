@@ -28,6 +28,10 @@ import { Button } from '@/components/ui/button'
 import { appendSelectionChatMarker } from '@/lib/agent/context/selection-chat-marker'
 import { splitConfigOptions, rankPrimary } from '@/lib/agent/acp-config-menu'
 import {
+  ACP_FALLBACK_MODE_CONFIG_ID,
+  mergeFallbackSessionMode,
+} from '@/lib/agent/acp-session-mode-fallback'
+import {
   findListedVariantId,
   listedModelOptionValues,
   pickDashCounterpart,
@@ -123,6 +127,7 @@ export const AgentPanel = memo(function AgentPanel({
     sendPrompt,
     cancel,
     setModel,
+    setSessionMode,
     clearMessages,
     authOpen,
     authMethods,
@@ -187,9 +192,13 @@ export const AgentPanel = memo(function AgentPanel({
     setDraft((prev) => appendSelectionChatMarker(prev))
   }, [composerInsertNonce])
 
+  const effectiveConfigOptions = useMemo(
+    () => mergeFallbackSessionMode(view.configOptions, view.sessionModes),
+    [view.configOptions, view.sessionModes],
+  )
   const { primary, secondary, fastToggle: booleanFastToggle } = useMemo(
-    () => splitConfigOptions(view.configOptions),
-    [view.configOptions],
+    () => splitConfigOptions(effectiveConfigOptions),
+    [effectiveConfigOptions],
   )
 
   // 无独立思考档时，模型值尾缀自带档位则显示只读徽标（跟随模型切换，不可单独改）
@@ -401,12 +410,19 @@ export const AgentPanel = memo(function AgentPanel({
   // 通用配置切换：setModel 失败只弹一个 toast，不写时间线（收敛三报为一处）
   const handleConfigChange = useCallback(
     async (configId: string, value: string | boolean) => {
+      if (configId === ACP_FALLBACK_MODE_CONFIG_ID && typeof value === 'string') {
+        const ok = await setSessionMode(value)
+        if (!ok) {
+          toast.error('切换配置失败')
+        }
+        return
+      }
       const ok = await setModel(configId, value)
       if (!ok) {
         toast.error('切换配置失败')
       }
     },
-    [setModel],
+    [setModel, setSessionMode],
   )
 
   const thinkingDisplay = thinkingControl ? thinkingControl.current : null
@@ -509,33 +525,43 @@ export const AgentPanel = memo(function AgentPanel({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <span
-              className={cn(
-                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0',
-                view.status === 'connected' &&
-                  'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-                view.status === 'connecting' &&
-                  'bg-amber-500/15 text-amber-700 dark:text-amber-400',
-                view.status === 'awaiting_auth' &&
-                  'bg-sky-500/15 text-sky-700 dark:text-sky-400',
-                view.status === 'error' && 'bg-destructive/15 text-destructive',
-                view.status === 'disconnected' && 'bg-muted text-muted-foreground',
-              )}
-            >
-              {view.status === 'connecting' ? (
-                <Loader2 className="size-2.5 animate-spin motion-reduce:animate-none" />
-              ) : (
-                <span
-                  className={cn(
-                    'size-1.5 rounded-full',
-                    view.status === 'connected' && 'bg-emerald-500',
-                    view.status === 'error' && 'bg-destructive',
-                    view.status === 'disconnected' && 'bg-muted-foreground/50',
-                  )}
-                />
-              )}
-              {statusLabel}
-            </span>
+            {view.status === 'connected' ? (
+              <button
+                type="button"
+                onClick={() => setResourceKind('mcp')}
+                title="查看 MCP 连接与工具调用统计"
+                aria-label="已连接，查看 MCP 与工具详情"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-600 transition-colors hover:bg-emerald-500/25 dark:text-emerald-400"
+              >
+                <span className="size-1.5 rounded-full bg-emerald-500" />
+                {statusLabel}
+              </button>
+            ) : (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0',
+                  view.status === 'connecting' &&
+                    'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+                  view.status === 'awaiting_auth' &&
+                    'bg-sky-500/15 text-sky-700 dark:text-sky-400',
+                  view.status === 'error' && 'bg-destructive/15 text-destructive',
+                  view.status === 'disconnected' && 'bg-muted text-muted-foreground',
+                )}
+              >
+                {view.status === 'connecting' ? (
+                  <Loader2 className="size-2.5 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <span
+                    className={cn(
+                      'size-1.5 rounded-full',
+                      view.status === 'error' && 'bg-destructive',
+                      view.status === 'disconnected' && 'bg-muted-foreground/50',
+                    )}
+                  />
+                )}
+                {statusLabel}
+              </span>
+            )}
           </div>
           {view.activeTitle ? (
             <p className="truncate text-[10px] text-muted-foreground" title={view.activeTitle}>
@@ -732,6 +758,7 @@ export const AgentPanel = memo(function AgentPanel({
           prompting={view.prompting}
           workspaceRoot={workspaceRoot}
           promptCapabilities={view.promptCapabilities}
+          availableCommands={view.availableCommands}
           draft={draft}
           onDraftChange={setDraft}
           onCancel={() => void cancel()}

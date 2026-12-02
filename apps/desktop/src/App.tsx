@@ -3,7 +3,7 @@ import { AboutDialog } from '@/components/shared/AboutDialog'
 import { DraftRecoveryDialog } from '@/components/shared/DraftRecoveryDialog'
 import { ErrorLogDialog } from '@/components/shared/ErrorLogDialog'
 import { QuickOpenDialog } from '@/components/shared/QuickOpenDialog'
-import { SettingsDialog } from '@/components/shared/SettingsDialog'
+import { SettingsDialog, type SettingsTabId } from '@/components/shared/SettingsDialog'
 import { UnsavedChangesDialog } from '@/components/shared/UnsavedChangesDialog'
 import {
   EditorWorkspaceMain,
@@ -52,6 +52,11 @@ import type { MarkdownHeading } from '@/lib/editor/markdown-headings'
 function App() {
   const [aboutOpen, setAboutOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general')
+  const openSettings = useCallback((tab: SettingsTabId = 'general') => {
+    setSettingsTab(tab)
+    setSettingsOpen(true)
+  }, [])
   const [errorLogOpen, setErrorLogOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [outline, setOutline] = useState<EditorOutlineState>({ headings: [] })
@@ -375,7 +380,7 @@ function App() {
       } else if (action === 'replace') {
         handleOpenReplace()
       } else if (action === 'settings') {
-        setSettingsOpen(true)
+        openSettings('general')
       } else if (action === 'open-file') {
         void openFile()
       } else if (action === 'open-folder') {
@@ -415,7 +420,7 @@ function App() {
       if (!mod || event.shiftKey || event.altKey) return
       if (key === ',' || code === 'Comma') {
         event.preventDefault()
-        setSettingsOpen(true)
+        openSettings('general')
         return
       }
       if (key === 'p' || code === 'KeyP') {
@@ -539,7 +544,7 @@ function App() {
         onSaveAs={() => void saveFileAs()}
         onExportHtml={handleExportHtml}
         onExportPdf={handleExportPdf}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings('general')}
         onOpenErrorLog={() => setErrorLogOpen(true)}
         onOpenDevTools={() => appApi.toggleDevTools()}
         onAbout={() => setAboutOpen(true)}
@@ -610,6 +615,7 @@ function App() {
 
       <SettingsDialog
         open={settingsOpen}
+        initialTab={settingsTab}
         onOpenChange={setSettingsOpen}
         onOpenErrorLog={() => setErrorLogOpen(true)}
         onOpenAbout={() => setAboutOpen(true)}
@@ -633,7 +639,7 @@ function App() {
         onCancel={cancelUnsavedPrompt}
       />
 
-      <FloatingTtsPlayer onOpenSettings={() => setSettingsOpen(true)} />
+      <FloatingTtsPlayer onOpenSettings={() => openSettings('tts')} />
     </>
   )
 }

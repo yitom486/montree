@@ -11,7 +11,7 @@ import {
   Suspense,
   lazy,
 } from 'react'
-import { Eye, Loader2, PanelsTopLeft, PenLine } from 'lucide-react'
+import { Eye, Loader2, PanelsTopLeft, Pause, PenLine, Volume2 } from 'lucide-react'
 import { reportRuntimeError } from '@/lib/workspace/error-reporter'
 import { useDefaultLayout } from 'react-resizable-panels'
 import { Button } from '@/components/ui/button'
@@ -82,6 +82,10 @@ import {
 } from '@/lib/editor/markdown-headings'
 import { useEditorUiStore, useFileUiState, type EditorViewMode } from '@/stores/editor-ui-store'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
+import { useTtsStore } from '@/stores/tts-store'
+import { sanitizeReaderText } from '@/lib/reader/tts/text-sanitizer'
+import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
 import { getDocumentKind, getFileExtension, type FileTreeNode } from '@yitom/contracts'
 import { isImagePath } from '@/lib/workspace/image-types'
 import { flattenFileTree } from '@/lib/workspace/quick-open'
@@ -471,6 +475,22 @@ export const EditorWorkspaceMain = forwardRef<
     documentKind === 'xlsx' ||
     documentKind === 'pptx'
 
+  const isTtsSpeaking = useTtsStore((state) => state.isSpeaking)
+  const isTtsPlayerVisible = useTtsStore((state) => state.isPlayerVisible)
+  const handleToggleMarkdownReadAloud = useCallback(() => {
+    if (isTtsPlayerVisible && isTtsSpeaking) {
+      useTtsStore.getState().togglePlayPause()
+      return
+    }
+    const clean = sanitizeReaderText(content).fullCleanText
+    if (!clean) {
+      toast.warning('当前 Markdown 文档暂无可朗读正文')
+      return
+    }
+    const title = filePath?.split(/[/\\]/).pop() || 'Markdown 文档'
+    void useTtsStore.getState().playText(title, content)
+  }, [content, filePath, isTtsPlayerVisible, isTtsSpeaking])
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <FileBreadcrumb
@@ -529,6 +549,25 @@ export const EditorWorkspaceMain = forwardRef<
           </Button>
           <Button variant="ghost" size="xs" className="h-6 gap-1.5 px-1.5 text-[11px] font-normal text-muted-foreground" aria-label="打开卡片流" onClick={() => useReaderHudUiStore.getState().setIsCardRailOpen(true)}>
             <PanelsTopLeft className="size-3" />卡片
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            className={cn(
+              'h-6 gap-1.5 px-1.5 text-[11px] font-normal text-muted-foreground',
+              isTtsPlayerVisible && isTtsSpeaking && 'text-primary',
+            )}
+            aria-label={isTtsPlayerVisible && isTtsSpeaking ? '暂停朗读' : '朗读文档'}
+            aria-pressed={isTtsPlayerVisible && isTtsSpeaking}
+            title="朗读 Markdown 正文（自动跳过图片、代码块与排版符号）"
+            onClick={handleToggleMarkdownReadAloud}
+          >
+            {isTtsPlayerVisible && isTtsSpeaking ? (
+              <Pause className="size-3" />
+            ) : (
+              <Volume2 className="size-3" />
+            )}
+            {isTtsPlayerVisible && isTtsSpeaking ? '暂停' : '朗读'}
           </Button>
         </div>
       ) : undefined}>

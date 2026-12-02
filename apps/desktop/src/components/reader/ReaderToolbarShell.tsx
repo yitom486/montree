@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
-import { List } from 'lucide-react'
+import { List, Pause, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useReaderNavTitles, useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useTtsStore } from '@/stores/tts-store'
 import { getReaderContentProvider } from '@/lib/agent/context/reader-content-registry'
+import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { preserveScrollAnchor } from '@/lib/reader/scroll-anchor'
 import { PdfToolbarMoreMenu, type PdfToolbarMenuItem } from './PdfToolbarMoreMenu'
@@ -56,6 +57,15 @@ export function ReaderToolbarShell({
 
   const isSpeaking = useTtsStore((s) => s.isSpeaking)
   const isPlayerVisible = useTtsStore((s) => s.isPlayerVisible)
+  const readAloudActive = isPlayerVisible && isSpeaking
+  const readAloudButtonDisabled = !ready || readAloudDisabled
+  const readAloudTip = readAloudDisabled
+    ? readAloudDisabledReason || '当前文档暂不支持语音朗读'
+    : !ready
+      ? '文档加载完成后可朗读'
+      : readAloudActive
+        ? '暂停朗读'
+        : '朗读本章'
 
   const handleToggleReadAloud = async () => {
     if (readAloudDisabled) {
@@ -141,6 +151,29 @@ export function ReaderToolbarShell({
       ) : <div className="flex-1" />}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {trailing}
+        <ToolbarTip label={readAloudTip}>
+          <span className="inline-flex" tabIndex={readAloudButtonDisabled ? 0 : undefined}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className={cn(
+                'size-7',
+                readAloudActive && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
+              )}
+              aria-label={readAloudActive ? '暂停朗读' : '朗读本章'}
+              aria-pressed={readAloudActive}
+              disabled={readAloudButtonDisabled}
+              onClick={() => void handleToggleReadAloud()}
+            >
+              {readAloudActive ? (
+                <Pause className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Volume2 className="size-3.5" aria-hidden="true" />
+              )}
+            </Button>
+          </span>
+        </ToolbarTip>
         <PdfToolbarMoreMenu items={items} />
       </div>
     </div>

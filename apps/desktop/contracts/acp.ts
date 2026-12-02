@@ -47,6 +47,23 @@ export interface AcpSessionPage {
   nextCursor?: string | null
 }
 
+export interface AcpSessionModeItem {
+  id: string
+  name: string
+  description?: string
+}
+
+export interface AcpSessionModesState {
+  currentModeId?: string
+  availableModes?: AcpSessionModeItem[]
+}
+
+export interface AcpAvailableCommandItem {
+  name: string
+  description: string
+  input?: { hint: string } | null
+}
+
 export interface AcpV1API {
   getCapabilities: () => Promise<Result<AcpV1Capabilities, AppError>>
   logout: () => Promise<Result<void, AppError>>

@@ -287,4 +287,34 @@ describe('MarginaliaBar', () => {
     await act(async () => card.querySelector('[title="删除卡片"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(onDeleteMark).toHaveBeenCalledWith('bookmark-1')
   })
+
+  it('exposes quick flashcard review and quiz buttons in the header when callbacks exist', async () => {
+    const onReviewFlashcards = vi.fn()
+    const onOpenQuiz = vi.fn()
+    await act(async () => {
+      root.render(
+        createElement(MarginaliaBar, {
+          marks: mockMarks,
+          onMarkClick: vi.fn(),
+          onToggleCardCollapse: vi.fn(),
+          onToggleAllCollapse: vi.fn(),
+          onReviewFlashcards,
+          onOpenQuiz,
+        }),
+      )
+    })
+
+    const buttons = Array.from(container.querySelectorAll('button'))
+    const flashBtn = buttons.find((b) => b.textContent?.includes('闪卡'))
+    const quizBtn = buttons.find((b) => b.textContent?.includes('智考'))
+    expect(flashBtn).toBeDefined()
+    expect(quizBtn).toBeDefined()
+
+    await act(async () => {
+      flashBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      quizBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(onReviewFlashcards).toHaveBeenCalledWith('chapter')
+    expect(onOpenQuiz).toHaveBeenCalledWith(undefined, 'chapter')
+  })
 })

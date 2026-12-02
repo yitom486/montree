@@ -12,6 +12,7 @@ test('行内补全可以单独配置 provider 并恢复跟随 Agent', async () =
     await window.getByRole('menuitem', { name: /设置/ }).click()
 
     const settings = window.getByRole('dialog', { name: '设置' })
+    await settings.getByRole('tab', { name: 'AI 与 Agent', exact: true }).click()
     await settings.getByRole('button', { name: '配置', exact: true }).click()
 
     const dialog = window.getByRole('dialog', { name: '行内补全模型' })

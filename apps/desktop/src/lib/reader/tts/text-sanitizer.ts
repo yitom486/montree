@@ -48,11 +48,17 @@ export function sanitizeReaderText(
   let text = raw.replace(/\r\n/g, '\n')
 
   if (filterMarkup) {
+    // 0. 去除文首 YAML frontmatter（避免朗读元信息键值）
+    text = text.replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '')
+
     // 1. 去除代码块（``` ... ```）
     text = text.replace(/```[\s\S]*?```/g, '')
 
-    // 2. 处理图片：去除 ![alt](url)，不朗读图片
+    // 2. 处理图片：去除 Markdown / Obsidian / 引用式图片与图片引用定义，不朗读图片
+    text = text.replace(/!\[\[[^\]]+\]\]/g, '')
     text = text.replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
+    text = text.replace(/!\[[^\]]*\]\[[^\]]*\]/g, '')
+    text = text.replace(/^\[[^\]]+\]:\s*\S+.*$/gm, '')
 
     // 3. 处理 Markdown 链接：保留 [正文文字](url) 中的「正文文字」，剔除 URL
     text = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')

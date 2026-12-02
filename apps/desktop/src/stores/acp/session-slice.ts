@@ -4,6 +4,8 @@ import { DEFAULT_ACP_RUNTIME_ID, isSameWorkspace } from '@yitom/contracts'
 import {
   DEFAULT_MONTREE_MCP_CODE_MODE,
   normalizeMontreeMcpCodeMode,
+  type AcpAvailableCommandItem,
+  type AcpSessionModesState,
   type MontreeMcpCodeMode,
 } from '../../../contracts/acp'
 import type {
@@ -29,6 +31,8 @@ export interface SessionSlice {
   statusError?: string
   statusErrorCode?: AppErrorCode
   configOptions: AcpConfigOption[]
+  sessionModes: AcpSessionModesState | null
+  availableCommands: AcpAvailableCommandItem[]
   prompting: boolean
   promptCapabilities: AcpPromptCapabilities
   /** 当前连接 Agent 是否声明会话级 code mode（PTC）；disconnect/切换清空。 */
@@ -60,6 +64,9 @@ export interface SessionSlice {
   setSession: (sessionId: string | null, configOptions?: AcpConfigOption[]) => void
   setPromptMode: (mode: AcpPromptMode, reason?: string) => void
   setConfigOptions: (options: AcpConfigOption[]) => void
+  setSessionModes: (modes: AcpSessionModesState | null) => void
+  updateCurrentModeId: (modeId: string) => void
+  setAvailableCommands: (commands: AcpAvailableCommandItem[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
   setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void
@@ -95,6 +102,8 @@ export const createSessionSlice: StateCreator<
   sessionId: null,
   statusError: undefined,
   configOptions: [],
+  sessionModes: null,
+  availableCommands: [],
   prompting: false,
   promptCapabilities: {},
   codeModeSupported: false,
@@ -145,6 +154,8 @@ export const createSessionSlice: StateCreator<
         pendingPermission: null,
         // 切换 Agent 后立即清空旧 Agent 遗留的模型选项与能力缓存（含横杠目录）
         configOptions: [],
+        sessionModes: null,
+        availableCommands: [],
         promptCapabilities: {},
         codeModeSupported: false,
         logoutSupported: false,
@@ -177,6 +188,8 @@ export const createSessionSlice: StateCreator<
             listSessionsSupported: false,
             deleteSessionSupported: false,
             configOptions: [],
+            sessionModes: null,
+            availableCommands: [],
             modelCatalogByRuntime: {},
             sessionPromptMode: 'compatibility' as AcpPromptMode,
             sessionPromptModeReason: undefined,
@@ -202,6 +215,14 @@ export const createSessionSlice: StateCreator<
     })),
 
   setConfigOptions: (options) => set({ configOptions: options }),
+  setSessionModes: (modes) => set({ sessionModes: modes }),
+  updateCurrentModeId: (modeId) =>
+    set((s) => {
+      if (!s.sessionModes) return s
+      if (s.sessionModes.currentModeId === modeId) return s
+      return { sessionModes: { ...s.sessionModes, currentModeId: modeId } }
+    }),
+  setAvailableCommands: (commands) => set({ availableCommands: commands }),
   setPromptMode: (mode, reason) =>
     set((s) => {
       if (s.sessionPromptMode === mode && s.sessionPromptModeReason === reason) return s

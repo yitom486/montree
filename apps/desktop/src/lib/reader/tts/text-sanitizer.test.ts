@@ -65,6 +65,32 @@ describe('text-sanitizer', () => {
     expect(result.fullCleanText).not.toContain('---')
   })
 
+  it('应当过滤 frontmatter、Wiki 嵌入图、引用式图片与 img 标签而不影响正文朗读', () => {
+    const raw = `---
+title: 示例文章
+tags: [tts, markdown]
+---
+
+这里开始正文。![[diagram.png|400]]继续下一句。
+
+![架构图][fig1]
+
+<img src="https://example.com/a.png" alt="示意图" />
+
+最后总结一段文字。
+
+[fig1]: https://example.com/fig1.png "图表"`
+
+    const result = sanitizeReaderText(raw)
+    expect(result.fullCleanText).not.toContain('title:')
+    expect(result.fullCleanText).not.toContain('diagram.png')
+    expect(result.fullCleanText).not.toContain('架构图')
+    expect(result.fullCleanText).not.toContain('fig1')
+    expect(result.fullCleanText).not.toContain('示意图')
+    expect(result.fullCleanText).toContain('这里开始正文。继续下一句。')
+    expect(result.fullCleanText).toContain('最后总结一段文字。')
+  })
+
   it('应当准确分句并按总时长分配时间轴', () => {
     const raw = `第一句在此。第二句很长很长很长？第三句呢！`
     const { sentences } = sanitizeReaderText(raw)

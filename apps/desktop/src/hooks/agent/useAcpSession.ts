@@ -8,7 +8,7 @@ import type {
   AcpContentBlock,
 } from '@yitom/contracts'
 import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
-import { acpApi } from '@/api/acp-api'
+import { acpApi, type AcpConnectResultWithCodeMode } from '@/api/acp-api'
 import { presentRecoveryToolCallIds, recoverPresentToolMessages } from '@yitom/chat-core'
 import { buildMontreePromptPrefix } from '@/lib/agent/context/build-prompt-prefix'
 import {
@@ -96,6 +96,9 @@ export function useAcpSession(workspaceRoot?: string) {
   const setStatus = useAcpUiStore((s) => s.setStatus)
   const setSession = useAcpUiStore((s) => s.setSession)
   const setConfigOptions = useAcpUiStore((s) => s.setConfigOptions)
+  const setSessionModes = useAcpUiStore((s) => s.setSessionModes)
+  const setAvailableCommands = useAcpUiStore((s) => s.setAvailableCommands)
+  const updateCurrentModeId = useAcpUiStore((s) => s.updateCurrentModeId)
   const rememberConfigPreference = useAcpUiStore((s) => s.rememberConfigPreference)
   const applySessionUpdate = useAcpUiStore((s) => s.applySessionUpdate)
   const finishStreaming = useAcpUiStore((s) => s.finishStreaming)
@@ -161,6 +164,11 @@ export function useAcpSession(workspaceRoot?: string) {
         options,
       })
       setSession(result.sessionId, options)
+      const extResult = result as AcpConnectResultWithCodeMode
+      setSessionModes(extResult.modes ?? null)
+      if (Array.isArray(extResult.availableCommands) && extResult.availableCommands.length > 0) {
+        setAvailableCommands(extResult.availableCommands)
+      }
       if (result.sessionRestored && result.requestedSessionId === result.sessionId && result.recoveredToolOutputs?.length) {
         const outputs = result.recoveredToolOutputs
         const state = useAcpUiStore.getState()
@@ -280,7 +288,16 @@ export function useAcpSession(workspaceRoot?: string) {
         })
       }
     },
-    [appendSystemMessage, setConfigOptions, setPromptCapabilities, setPromptMode, setSession, setStatus],
+    [
+      appendSystemMessage,
+      setAvailableCommands,
+      setConfigOptions,
+      setPromptCapabilities,
+      setPromptMode,
+      setSession,
+      setSessionModes,
+      setStatus,
+    ],
   )
 
   const connect = useCallback(async (explicitRuntimeId?: string) => {
@@ -830,6 +847,20 @@ export function useAcpSession(workspaceRoot?: string) {
     [rememberConfigPreference, setConfigOptions],
   )
 
+  const setSessionMode = useCallback(
+    async (modeId: string): Promise<boolean> => {
+      const sid = useAcpUiStore.getState().sessionId
+      if (!sid) return false
+      const result = await acpApi.setSessionMode({ sessionId: sid, modeId })
+      if (!isOk(result)) {
+        return false
+      }
+      updateCurrentModeId(modeId)
+      return true
+    },
+    [updateCurrentModeId],
+  )
+
   return {
     connect,
     disconnect,
@@ -839,6 +870,7 @@ export function useAcpSession(workspaceRoot?: string) {
     sendPrompt,
     cancel,
     setModel,
+    setSessionMode,
     clearMessages,
     sessionId,
     prompting,

@@ -1,7 +1,13 @@
 import type { AppError } from '@yitom/contracts'
 import { err, ok, type Result } from '@yitom/contracts'
 import type { ElectronAPI } from '@yitom/contracts'
-import type { AcpSessionPage, AcpV1Capabilities, MontreeMcpCodeMode } from '../../contracts/acp'
+import type {
+  AcpAvailableCommandItem,
+  AcpSessionModesState,
+  AcpSessionPage,
+  AcpV1Capabilities,
+  MontreeMcpCodeMode,
+} from '../../contracts/acp'
 import type {
   AcpAuthPreflightPayload,
   AcpAuthPreflightResult,
@@ -50,6 +56,8 @@ export type AcpConnectResultWithCodeMode = AcpConnectResult & {
   logoutSupported?: boolean
   listSessionsSupported?: boolean
   deleteSessionSupported?: boolean
+  modes?: AcpSessionModesState
+  availableCommands?: AcpAvailableCommandItem[]
 }
 
 /** preload 未热更新时，旧 electronAPI 缺少 ACP 方法；避免 TypeError 炸整页 */
@@ -103,7 +111,7 @@ export const acpApi = {
 
   async authenticate(
     payload: AcpAuthenticatePayload,
-  ): Promise<Result<Extract<AcpConnectResult, { phase: 'ready' }>, AppError>> {
+  ): Promise<Result<Extract<AcpConnectResultWithCodeMode, { phase: 'ready' }>, AppError>> {
     const api = requireAcpBridge()
     if (!api.ok) return api
     if (typeof api.value.acpAuthenticate !== 'function') {
@@ -112,7 +120,9 @@ export const acpApi = {
         message: 'ACP authenticate 未就绪（请完全重启 bun run dev）',
       })
     }
-    return api.value.acpAuthenticate(payload)
+    return api.value.acpAuthenticate(payload) as Promise<
+      Result<Extract<AcpConnectResultWithCodeMode, { phase: 'ready' }>, AppError>
+    >
   },
 
   async loadSession(payload: AcpLoadSessionPayload): Promise<Result<AcpSessionNewResult, AppError>> {

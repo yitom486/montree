@@ -24,6 +24,7 @@ import {
 } from '@/lib/agent/context/strip-replay-scaffolding'
 import { collectStoreFallbackProposal } from '@/lib/agent/promote-mark-proposals'
 import type { MarkProposalStatus } from '@yitom/annotations'
+import type { AcpAvailableCommandItem } from '../../../contracts/acp'
 import {
   MAX_THREADS,
   type AcpChatThread,
@@ -475,7 +476,13 @@ export const createChatSlice: StateCreator<
       pendingMarkProposalSnapshotContents: [],
       pendingReplayUserText: null,
       ...(runtimeChanged
-        ? { configOptions: [], promptCapabilities: {}, pendingPermission: null }
+        ? {
+            configOptions: [],
+            sessionModes: null,
+            availableCommands: [],
+            promptCapabilities: {},
+            pendingPermission: null,
+          }
         : {}),
     })
     reconcileOwnedChatThreadMetadata(pkg, get())
@@ -534,6 +541,35 @@ export const createChatSlice: StateCreator<
   },
 
   applySessionUpdate: (update) => {
+    const kind = typeof update.sessionUpdate === 'string' ? update.sessionUpdate : ''
+    if (kind === 'current_mode_update') {
+      const modeId = typeof update.currentModeId === 'string' ? update.currentModeId.trim() : ''
+      if (modeId) get().updateCurrentModeId(modeId)
+      return
+    }
+    if (kind === 'available_commands_update') {
+      const rawList = Array.isArray(update.availableCommands) ? update.availableCommands : []
+      const seen = new Set<string>()
+      const parsed: AcpAvailableCommandItem[] = []
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Record<string, unknown>
+        const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+        if (!name || seen.has(name)) continue
+        seen.add(name)
+        const description = typeof rec.description === 'string' ? rec.description : ''
+        const inputObj = rec.input && typeof rec.input === 'object' ? (rec.input as Record<string, unknown>) : null
+        const hint = inputObj && typeof inputObj.hint === 'string' ? inputObj.hint : null
+        parsed.push({
+          name,
+          description,
+          ...(hint !== null ? { input: { hint } } : {}),
+        })
+      }
+      get().setAvailableCommands(parsed)
+      return
+    }
+
     // 协议识别与字段归一化全在 `classifyAcpUpdate`（纯适配，复用包 mapper）；
     // 本层只按意图调用包权威归约器及更新宿主业务元数据，线程归属/回放清洗/快照旁路顺序一律不变。
     const intent = classifyAcpUpdate(update)

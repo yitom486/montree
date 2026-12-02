@@ -38,6 +38,7 @@ test('修改建议按 MCP _meta toolCallId 去重；审阅模式拦截直接编�
     await open(page, 'life.md'); await expect(page.locator('.cm-editor')).toBeVisible()
     // 设置里打开审阅模式（真实 UI 路径）
     await page.keyboard.press('Control+Comma')
+    await page.getByRole('dialog', { name: '设置' }).getByRole('tab', { name: 'AI 与 Agent', exact: true }).click()
     const review = page.getByRole('switch', { name: '审阅模式' })
     await review.scrollIntoViewIfNeeded()
     await review.click()

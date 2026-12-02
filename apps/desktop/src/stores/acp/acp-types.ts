@@ -12,7 +12,11 @@ import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
 import type { AcpPreferredConfigMap } from '@/lib/agent/acp-config-preferences'
 import type { AcpThreadUsage } from '@/lib/agent/acp-update-adapter'
 import type { MarkProposalStatus } from '@yitom/annotations'
-import type { MontreeMcpCodeMode } from '../../../contracts/acp'
+import type {
+  AcpAvailableCommandItem,
+  AcpSessionModesState,
+  MontreeMcpCodeMode,
+} from '../../../contracts/acp'
 import type { ChatScrollState } from './chat-slice'
 
 export type AcpHudDisplayMode = 'docked' | 'floating' | 'capsule'
@@ -69,6 +73,10 @@ export interface AcpUiStore {
   statusError?: string
   statusErrorCode?: AppErrorCode
   configOptions: AcpConfigOption[]
+  /** 协议层 `modes` 回退态（未下发 `category === 'mode'` configOptions 时供 `setSessionMode` 使用；内存态，断线清空） */
+  sessionModes: AcpSessionModesState | null
+  /** Agent 推送的 `/` 斜杠命令目录（内存态，断线/切运行时清空） */
+  availableCommands: AcpAvailableCommandItem[]
   prompting: boolean
   /** 当前连接 Agent 的 prompt 能力（不持久化） */
   promptCapabilities: AcpPromptCapabilities
@@ -153,6 +161,9 @@ export interface AcpUiStore {
   setSession: (sessionId: string | null, configOptions?: AcpConfigOption[]) => void
   setPromptMode: (mode: AcpPromptMode, reason?: string) => void
   setConfigOptions: (options: AcpConfigOption[]) => void
+  setSessionModes: (modes: AcpSessionModesState | null) => void
+  updateCurrentModeId: (modeId: string) => void
+  setAvailableCommands: (commands: AcpAvailableCommandItem[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
   setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void

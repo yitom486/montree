@@ -89,6 +89,7 @@ test.describe('WebDAV 同步（本地 stub）', () => {
       await window.getByRole('menuitem', { name: /设置/ }).click()
       const dialog = window.getByRole('dialog', { name: '设置' })
       await expect(dialog).toBeVisible({ timeout: 10_000 })
+      await dialog.getByRole('tab', { name: '云同步', exact: true }).click()
 
       // 启用同步并选通用 WebDAV
       await dialog.getByRole('switch', { name: '启用云端同步' }).click()

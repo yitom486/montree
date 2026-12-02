@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, Plus, ChevronDown, MoreHorizontal } from 'lucide-react'
+import { Bookmark, Plus, ChevronDown, MoreHorizontal, Layers, GraduationCap } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -219,10 +219,32 @@ export const MarginaliaBar: React.FC<MarginaliaBarProps> = ({
             <span>知识卡片</span>
             <span className="text-muted-foreground">{scopeMarks.length}</span>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5">
             {onGenerateAiCard && (
-              <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={onGenerateAiCard}>
+              <Button variant="ghost" size="sm" className="h-7 gap-1 px-1.5 text-xs" onClick={onGenerateAiCard}>
                 <Plus className="size-3.5" aria-hidden="true" />制卡
+              </Button>
+            )}
+            {onReviewFlashcards && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-1.5 text-xs"
+                title="复习本章闪卡"
+                onClick={() => onReviewFlashcards('chapter')}
+              >
+                <Layers className="size-3.5" aria-hidden="true" />闪卡
+              </Button>
+            )}
+            {onOpenQuiz && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-1.5 text-xs"
+                title="开始本章智考测验"
+                onClick={() => onOpenQuiz(undefined, 'chapter')}
+              >
+                <GraduationCap className="size-3.5" aria-hidden="true" />智考
               </Button>
             )}
             <DropdownMenu>

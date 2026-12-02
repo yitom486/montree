@@ -44,12 +44,19 @@ describe('ReaderToolbarShell', () => {
     })
   }
 
-  it('正文顶部只保留目录与单一更多入口，不渲染重复学习/标记入口', async () => {
+  it('正文顶部只保留目录、快捷朗读与单一更多入口，不渲染重复学习/标记入口', async () => {
     await renderShell()
-    expect(Array.from(container.querySelectorAll('button')).map((button) => button.getAttribute('aria-label'))).toEqual(['目录', '更多工具'])
+    expect(Array.from(container.querySelectorAll('button')).map((button) => button.getAttribute('aria-label'))).toEqual(['目录', '朗读本章', '更多工具'])
     for (const label of ['批注簿', '加书签', '卡片流', '札记箱', '听书', '考考我']) {
       expect(container.textContent).not.toContain(label)
     }
+  })
+
+  it('不支持朗读时顶部快捷按钮同步禁用', async () => {
+    await renderShell({ readAloudDisabled: true, readAloudDisabledReason: '扫描件暂无可朗读文字' })
+    const readBtn = container.querySelector('[aria-label="朗读本章"]') as HTMLButtonElement | null
+    expect(readBtn).not.toBeNull()
+    expect(readBtn?.disabled).toBe(true)
   })
 
   it('从更多工具添加书签并打开统一卡片区', async () => {

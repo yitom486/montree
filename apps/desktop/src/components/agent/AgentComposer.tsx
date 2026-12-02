@@ -1,6 +1,6 @@
 // Layout reference: beui.dev/components/agents/prompt-input (MIT © 2026 Saurabh Chauhan), see LICENSE.beui.
 import { PromptInput, PromptInputTextarea, PromptInputFooter, PromptInputSubmit, PromptInputAttachmentBridge, PromptInputAttachments, PromptInputAttachment } from '@/components/ai-elements/prompt-input'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useChatComposerController } from '@yitom/chat-ui'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { fileApi } from '@/api/file-api'
@@ -28,6 +28,12 @@ import type { AcpContentBlock, AcpPromptCapabilities } from '@yitom/contracts'
 import { toast } from 'sonner'
 import { ArrowUp, Square } from 'lucide-react'
 import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
+import type { AcpAvailableCommandItem } from '../../../contracts/acp'
+import {
+  applySlashCommand,
+  filterAvailableCommands,
+  matchSlashCommandQuery,
+} from '@/lib/agent/acp-slash-commands'
 
 export interface AgentComposerSubmitPayload {
   text: string
@@ -40,6 +46,7 @@ interface AgentComposerProps {
   prompting: boolean
   workspaceRoot?: string
   promptCapabilities: AcpPromptCapabilities
+  availableCommands?: readonly AcpAvailableCommandItem[]
   draft: string
   onDraftChange: (value: string) => void
   onSubmit: (payload: AgentComposerSubmitPayload) => void
@@ -57,6 +64,7 @@ export function AgentComposer({
   prompting,
   workspaceRoot,
   promptCapabilities,
+  availableCommands = [],
   draft,
   onDraftChange,
   onSubmit,
@@ -108,6 +116,35 @@ export function AgentComposer({
     if (composerFocusNonce === 0) return
     focusComposerEnd()
   }, [composerFocusNonce, focusComposerEnd])
+
+  const [slashIndex, setSlashIndex] = useState(0)
+  const [slashDismissedFor, setSlashDismissedFor] = useState<string | null>(null)
+  const slashQuery = useMemo(() => matchSlashCommandQuery(draft), [draft])
+  const slashMatches = useMemo(() => {
+    if (slashQuery === null || availableCommands.length === 0) return []
+    return filterAvailableCommands(availableCommands, slashQuery)
+  }, [availableCommands, slashQuery])
+  const slashMenuOpen =
+    !disabled &&
+    slashQuery !== null &&
+    slashDismissedFor !== draft &&
+    slashMatches.length > 0
+
+  useEffect(() => {
+    setSlashIndex(0)
+    if (slashQuery === null) {
+      setSlashDismissedFor(null)
+    }
+  }, [slashQuery, slashMatches.length])
+
+  const handleSelectSlashCommand = useCallback(
+    (command: AcpAvailableCommandItem) => {
+      setSlashDismissedFor(null)
+      onDraftChange(applySlashCommand(command))
+      focusComposerEnd()
+    },
+    [focusComposerEnd, onDraftChange],
+  )
 
 
   useEffect(() => {
@@ -357,6 +394,82 @@ export function AgentComposer({
         <PromptInputAttachments className="gap-1.5 px-2 py-1">
           {att => <PromptInputAttachment data={att} className="max-w-full" />}
         </PromptInputAttachments>
+      {slashMenuOpen ? (
+        <div
+          role="listbox"
+          aria-label="可用斜杠命令"
+          className="absolute right-0 bottom-full left-0 z-30 mb-1.5 max-h-52 overflow-y-auto rounded-xl border border-border/70 bg-popover p-1 shadow-lg"
+        >
+          {slashMatches.map((cmd, idx) => {
+            const active = idx === Math.min(slashIndex, slashMatches.length - 1)
+            return (
+              <button
+                key={cmd.name}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onMouseEnter={() => setSlashIndex(idx)}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  handleSelectSlashCommand(cmd)
+                }}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+                  active
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-foreground hover:bg-muted/70',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="font-mono font-medium">/{cmd.name}</span>
+                  {cmd.input?.hint ? (
+                    <span className="truncate rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                      {cmd.input.hint}
+                    </span>
+                  ) : null}
+                </span>
+                {cmd.description ? (
+                  <span className="max-w-[55%] truncate text-[11px] text-muted-foreground">
+                    {cmd.description}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+
+      <div
+        className="w-full"
+        onKeyDownCapture={(e) => {
+          if (!slashMenuOpen || e.nativeEvent.isComposing) return
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            e.stopPropagation()
+            setSlashIndex((prev) => (prev + 1) % slashMatches.length)
+            return
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            e.stopPropagation()
+            setSlashIndex((prev) => (prev - 1 + slashMatches.length) % slashMatches.length)
+            return
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            setSlashDismissedFor(draft)
+            return
+          }
+          if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+            const picked = slashMatches[Math.min(slashIndex, slashMatches.length - 1)]
+            if (!picked) return
+            e.preventDefault()
+            e.stopPropagation()
+            handleSelectSlashCommand(picked)
+          }
+        }}
+      >
       <PromptInputTextarea
         ref={textareaRef}
         className="min-h-16 max-h-40 w-full resize-none overflow-y-auto bg-transparent px-3 py-2.5 text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground/60 disabled:opacity-50"
@@ -365,7 +478,9 @@ export function AgentComposer({
           disabled
             ? '暂不可发送（等待连接或认证完成）'
             : workspaceRoot?.trim()
-              ? '发送消息… 可拖入文件或粘贴图片'
+              ? availableCommands.length > 0
+                ? '发送消息… 输入 / 查看命令，可拖入文件或粘贴图片'
+                : '发送消息… 可拖入文件或粘贴图片'
               : '发送消息… 可直接提问当前网页'
         }
         value={draft}
@@ -380,6 +495,7 @@ export function AgentComposer({
           })
         }}
       />
+      </div>
 
       <PromptInputFooter className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 px-2 py-2">
         {/* 控件不可溢出到发送按钮上（Windows 1x 窄聊天栏时下拉触发器曾盖住发送键） */}
