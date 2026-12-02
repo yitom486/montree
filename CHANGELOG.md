@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.4.40] - 2026-12-02
+
 - **修复行内补全设置 E2E 严格模式选择器并补发 `0.4.39` 全部更新**：将 `inline-completion-settings` 用例中的 `未配置` 状态断言收紧为精确匹配，解决与「AI 与 Agent」同页签内 Codex 自定义接口说明文案在 Playwright 严格模式下的双匹配冲突。`v0.4.39` 因该测试断言阻塞未发布安装包，本版随完整 CI 闸门与全平台安装包一并发布 `0.4.39` 全部更新（10 套内置主题、实时窗口背景、在线文档无样式 SVG 兜底、分类设置中心、全格式语音朗读与 ACP Modes/斜杠命令补全）。
 
 ---
@@ -841,7 +845,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.4.39...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.4.40...HEAD
+[0.4.40]: https://github.com/yitom486/montree/compare/v0.4.39...v0.4.40
 [0.4.39]: https://github.com/yitom486/montree/compare/v0.4.38...v0.4.39
 [0.4.38]: https://github.com/yitom486/montree/compare/v0.4.37...v0.4.38
 [0.4.37]: https://github.com/yitom486/montree/compare/v0.4.36...v0.4.37
