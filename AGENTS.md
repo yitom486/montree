@@ -1,6 +1,6 @@
 # AGENTS.md — Montree
 
-项目开发准则。细则见 `.cursor/rules/`（Git 身份、Zustand、阅读器导航）。
+项目开发准则。细则见 `.cursor/rules/`（Git 身份、Zustand、阅读器导航）。pstack 默认关闭，启用条件见「pstack 路由」。
 
 ## 目标与产品
 
@@ -109,6 +109,22 @@ Zustand selector 返回对象时必须 `useShallow`：见 `.cursor/rules/zustand
 - 最小改动；不擅自引入冲突技术栈；不擅自 commit；不提交密钥
 - 任务进度可写本地 `.plan/`（不提交）；状态标记见该目录 README
 - 改动带 README 的目录时，同步更新该 README 的文件引用（见上方「子目录 README」）
+
+## pstack 路由
+
+[pstack](https://github.com/backnotprop/pstack) 是给 Cursor / Claude / Pi 等 Agent 用的工程纪律包（入口多为 `/poteto-mode`），不是应用依赖。插件或 Skills 装在本机 IDE / Agent 环境（Cursor 中 `/add-plugin pstack`，或 `npx skills add backnotprop/pstack`）。**不要把 pstack 技能树提交进本仓库。**
+
+**默认关闭。** pstack 会额外拉起子代理和评审面板，默认推理档较高，额度消耗明显高于普通改动。不够格就不要开。
+
+仅在同时满足以下条件时启用：
+
+- 跨模块，或触及核心协议 / 状态机 / 数据形状的改动
+- 需要「结构变、行为不变」的重构，或改错了很难靠一眼看出来的深挖
+- 准备先用特征测试、快照或等价检查钉住当前行为，再用真实产物证明（类型检查和 lint 不算证明）
+
+不要启用的典型情况：文档与文案、已有测试兜着的单点修复、范围清楚的小功能增量、依赖小版本升级、与阅读负担无关的样式微调。
+
+启用后遵循其重构纪律：先钉行为再动结构；先做减法再搬迁；同一波迁移所有调用方并删除旧 API；diff 若没有降低阅读负担则回退。日常改动仍以本文件和 `.cursor/rules/` 为准。
 
 ## 计划
 
