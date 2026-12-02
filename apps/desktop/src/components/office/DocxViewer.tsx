@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { renderAsync } from 'docx-preview'
+import '@/styles/docx-viewer.css'
 import { fileApi } from '@/api/file-api'
 import { isOk } from '@yitom/contracts'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
@@ -330,10 +331,8 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
         >
           <div
             ref={containerRef}
-            className={cn(
-              'docx-preview-container max-w-full rounded-md shadow-xl transition-all duration-200',
-              themeFilterClass,
-            )}
+            data-paper-theme={effectiveTheme}
+            className={cn('docx-preview-container max-w-full', themeFilterClass)}
           />
         </div>
       </div>
