@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.4.39] - 2026-12-02
+
 - **内置 10 套浅 / 深色主题并移除羊皮纸**：设置页「通用与外观」提供分组下拉切换，内置 4 套浅色（纸质白、GitHub Light、Catppuccin Latte、Solarized Light）与 6 套深色（石墨深色、Dracula、GitHub Dark、Tokyo Night、Catppuccin Mocha、Nord）色板，同步覆盖应用界面、CodeMirror 编辑器、电子书与在线文档阅读器，并自动迁移历史 `sepia` 配置；标题栏保留一键明暗切换。
 
 - **实时自定义窗口背景**：新增内置 4 套氛围预设（极光柔雾、宣纸肌理、微光网格、星云光晕）与本地图片上传（IndexedDB 持久化），支持透明度、模糊度、铺排模式实时调节、按住透视预览及独立控制是否透出至阅读区，无需重启即时生效。
@@ -835,7 +839,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.4.38...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.4.39...HEAD
+[0.4.39]: https://github.com/yitom486/montree/compare/v0.4.38...v0.4.39
 [0.4.38]: https://github.com/yitom486/montree/compare/v0.4.37...v0.4.38
 [0.4.37]: https://github.com/yitom486/montree/compare/v0.4.36...v0.4.37
 [0.4.36]: https://github.com/yitom486/montree/compare/v0.4.35...v0.4.36
