@@ -219,22 +219,33 @@ test.describe('富结果生产链路 S2', () => {
       }
       const columnsOf = () =>
         itemsBox.evaluate((el) => getComputedStyle(el).columnCount)
+      // 先验默认窄栏无分栏（计算值为 auto）
+      await dragTo(320)
+      await expect.poll(columnsOf).toBe('auto')
+      // 拖宽停靠栏：1280px 窗口下 maxSize=45% 可达 ~550px（卡片 >= 480px 自然触发双列）；
+      // 若低分辨率环境停靠栏仍不足 480px，则临时放宽卡片到 520px 验证容器查询机制。
       await dragTo(580)
-      // 停靠栏位最大约 449px：先验窄栏无分栏（计算值为 auto），再把卡片放宽到 520 探容器查询机制
-      expect(await columnsOf()).toBe('auto')
-      await card.evaluate((el) => {
-        ;(el as HTMLElement).style.width = '520px'
-        ;(el as HTMLElement).style.maxWidth = 'none'
-      })
-      expect(await columnsOf()).toBe('2')
+      const cardWidthAfterDrag = await card.evaluate((el) => el.getBoundingClientRect().width)
+      let forcedCardWidth = false
+      if (cardWidthAfterDrag < 480) {
+        forcedCardWidth = true
+        await card.evaluate((el) => {
+          ;(el as HTMLElement).style.width = '520px'
+          ;(el as HTMLElement).style.maxWidth = 'none'
+        })
+      }
+      await expect.poll(columnsOf).toBe('2')
       await panel.screenshot({ path: info.outputPath('compare-wide.png') })
       await info.attach('compare-wide', { path: info.outputPath('compare-wide.png'), contentType: 'image/png' })
-      await card.evaluate((el) => {
-        ;(el as HTMLElement).style.width = ''
-        ;(el as HTMLElement).style.maxWidth = ''
-      })
-      // 复位后回到单列窄栏（320 档由 timeline 宽度用例覆盖，此处验复位与包含）
-      expect(await columnsOf()).toBe('auto')
+      if (forcedCardWidth) {
+        await card.evaluate((el) => {
+          ;(el as HTMLElement).style.width = ''
+          ;(el as HTMLElement).style.maxWidth = ''
+        })
+      }
+      // 拖回窄栏后回到单列（320 档同时由 timeline 宽度用例覆盖，此处验复位与无溢出）
+      await dragTo(320)
+      await expect.poll(columnsOf).toBe('auto')
       const overflow = await panel.evaluate((el) => ({
         scrollWidth: el.scrollWidth,
         clientWidth: el.clientWidth,
