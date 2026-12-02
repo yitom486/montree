@@ -117,7 +117,7 @@ Zustand selector 返回对象时必须 `useShallow`：见 `.cursor/rules/zustand
 ### 安装边界
 
 - **本机全局**：`reframe`、`sharpen` 等不绑定本仓库的思维技能，以及完整 pstack 插件（Cursor 中 `/add-plugin pstack`，或 `npx skills add backnotprop/pstack`）。
-- **本仓库只放项目级内容**：本路由，以及 [`.cursor/skills/verify-montree/`](./.cursor/skills/verify-montree/SKILL.md)（贴合本仓库测试命令的验证技能；已设 `disable-model-invocation: true`，须显式加载）。
+- **本仓库只放项目级内容**：本路由，以及同一份验证技能的两个副本：[`.cursor/skills/verify-montree/`](./.cursor/skills/verify-montree/SKILL.md) 与 [`.agents/skills/verify-montree/`](./.agents/skills/verify-montree/SKILL.md)（贴合本仓库测试命令；已设 `disable-model-invocation: true`，须显式加载，供不同 agent 哨查找）。
 - **不要把 pstack 技能树全量提交进仓库。** 全量安装会在每轮对话预加载技能 name / description，形成固定额度开销，且部分技能描述较强势，可能盖过本文件的路由。若在仓库中放置少量项目级技能，须在 frontmatter 设置 `disable-model-invocation: true`，禁止模型自动调用，只由本路由或用户显式指令触发。
 
 ### Fast Path（直接执行，不触发 pstack）
@@ -137,7 +137,7 @@ Zustand selector 返回对象时必须 `useShallow`：见 `.cursor/rules/zustand
 1. 需求边界不清，或要做架构选型——先用本机的 `reframe` / `sharpen` 对齐，确认后再写代码
 2. 跨模块重构，或触及核心协议、状态机、并发、缓存、数据形状等改错了很难一眼看出来的逻辑
 3. 根因不明的排查——须先复现并给出运行证据，再改
-4. 需要「结构变、行为不变」：先用特征测试、快照或等价检查钉住当前行为，再用真实产物证明（类型检查和 lint 不算证明）。证明时显式加载 `.cursor/skills/verify-montree/`，按其命令收集证据
+4. 需要「结构变、行为不变」：先用特征测试、快照或等价检查钉住当前行为，再用真实产物证明（类型检查和 lint 不算证明）。证明时显式加载 `.cursor/skills/verify-montree/` 或 `.agents/skills/verify-montree/`（同一份技能的两个副本，供不同 agent 哨查找），按其命令收集证据
 5. 用户显式要求启用 pstack 或某个 pstack 指令
 
 启用后遵循其纪律：先钉行为再动结构；先做减法再搬迁；同一波迁移所有调用方并删除旧 API；diff 若没有降低阅读负担则回退。
