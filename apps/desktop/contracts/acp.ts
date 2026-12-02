@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, DocumentKind, Result } from '@yitom/contracts'
 
 /**
  * 主进程发给渲染端的合成 ACP 更新：一次 prompt 已终止。
@@ -18,6 +18,33 @@ export function normalizeMontreeMcpCodeMode(raw: unknown): MontreeMcpCodeMode {
   return DEFAULT_MONTREE_MCP_CODE_MODE
 }
 
+/**
+ * 当前窗口活动文档对应的 MCP 顶层写入工具裁剪档位：
+ * - `all`：全量暴露（未指定或兼容旧调用方）
+ * - `reader`：PDF / EPUB / MOBI / 网页 / HTML / DOCX 阅读模式（隐藏 PPT/表格/文本写入工具）
+ * - `text`：Markdown / Typst / 纯文本（或尚未打开文档时的默认写作档位）
+ * - `table`：XLSX / CSV / TSV 表格
+ * - `pptx`：PPTX 演示文稿
+ */
+export type MontreeMcpDocumentProfile = 'all' | 'reader' | 'text' | 'table' | 'pptx'
+
+export const DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE: MontreeMcpDocumentProfile = 'all'
+
+export function normalizeMontreeMcpDocumentProfile(raw: unknown): MontreeMcpDocumentProfile {
+  if (raw === 'all' || raw === 'reader' || raw === 'text' || raw === 'table' || raw === 'pptx') return raw
+  return DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE
+}
+
+export function resolveMontreeMcpDocumentProfile(kind: DocumentKind | null | undefined): MontreeMcpDocumentProfile {
+  if (!kind) return 'text'
+  if (kind === 'pptx') return 'pptx'
+  if (kind === 'xlsx' || kind === 'csv' || kind === 'tsv') return 'table'
+  if (kind === 'pdf' || kind === 'epub' || kind === 'mobi' || kind === 'web' || kind === 'html' || kind === 'docx') {
+    return 'reader'
+  }
+  return 'text'
+}
+
 export const ACP_V1_IPC = {
   getCapabilities: 'acp:v1:capabilities',
   logout: 'acp:v1:logout',
@@ -26,6 +53,7 @@ export const ACP_V1_IPC = {
   deleteSession: 'acp:v1:delete-session',
   setAntigravityMcpWriteTrust: 'acp:v1:set-antigravity-mcp-write-trust',
   setMcpCodeMode: 'acp:v1:set-mcp-code-mode',
+  setMcpDocumentProfile: 'acp:v1:set-mcp-document-profile',
   snapshotCancel: 'acp:v1:snapshot-cancel',
   snapshotProgress: 'acp:v1:snapshot-progress',
 } as const
@@ -86,6 +114,7 @@ export interface AcpV1API {
   deleteSession: (payload: { sessionId: string }) => Promise<Result<void, AppError>>
   setAntigravityMcpWriteTrust: (enabled: boolean) => Promise<Result<void, AppError>>
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => Promise<Result<{ notified: number }, AppError>>
+  setMcpDocumentProfile: (profile: MontreeMcpDocumentProfile) => Promise<Result<{ notified: number }, AppError>>
   onSnapshotCancel: (callback: (event: AcpSnapshotCancelEvent) => void) => () => void
   reportSnapshotProgress: (payload: AcpSnapshotProgressPayload) => void
 }

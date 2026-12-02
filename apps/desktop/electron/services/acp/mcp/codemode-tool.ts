@@ -7,7 +7,7 @@ import type {
   CodemodeOutputItem,
   CodemodeTool,
 } from '@earendil-works/pi-codemode'
-import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
+import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../contracts/acp'
 import { logAcpDiagnostic } from './diagnostics'
 import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
 import { currentSnapshotCallOptions, runWithSnapshotCallOptions } from './snapshot-call-context'
@@ -29,9 +29,42 @@ const DIRECT_ONLY_UI_TOOLS = new Set([
 
 /** High-frequency direct read tools kept at top level while remaining callable inside Code Mode. */
 const TOP_LEVEL_READ_TOOLS = new Set([
+  'montree_read',
   'montree_capture_viewport',
   'montree_get_selection',
 ])
+
+const PPT_WRITE_TOOLS = new Set([
+  'montree_ppt_edit_text',
+  'montree_ppt_edit',
+  'montree_ppt_delete',
+  'montree_ppt_chart_edit',
+  'montree_ppt_design_edit',
+  'montree_ppt_animation_edit',
+])
+
+const TABLE_WRITE_TOOLS = new Set([
+  'montree_table_edit',
+])
+
+const TEXT_WRITE_TOOLS = new Set([
+  'montree_text_edit',
+  'montree_text_propose',
+])
+
+const DOCUMENT_LIFECYCLE_WRITE_TOOLS = new Set([
+  'montree_document_undo',
+  'montree_document_save',
+])
+
+function isTopLevelToolVisibleForProfile(name: string, profile: MontreeMcpDocumentProfile): boolean {
+  if (profile === 'all') return true
+  if (PPT_WRITE_TOOLS.has(name)) return profile === 'pptx'
+  if (TABLE_WRITE_TOOLS.has(name)) return profile === 'table'
+  if (TEXT_WRITE_TOOLS.has(name)) return profile === 'text'
+  if (DOCUMENT_LIFECYCLE_WRITE_TOOLS.has(name)) return profile === 'text' || profile === 'table' || profile === 'pptx'
+  return true
+}
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const MIN_TIMEOUT_MS = 1_000
@@ -104,7 +137,7 @@ export function createMontreeCodemodeDefinition(
       '- 发现与资源：`await searchTools(keyword?)` 搜索工具摘要；`ALL_TOOLS.map(tool => tool.name)` 列出名称；`await describeTool(name | names[])` 批量获取参数签名；`await readResource("montree://guides/..." | "montree://document/...")` 直读 MCP 2.0 规范与文档状态资源；',
       '- 调用工具：`await tools.<name>(args)`（支持 `Promise.all` 并发），只返回摘要或结果给对话，减少中间上下文开销；声明了 `outputSchema` 的工具（如 `montree_get_selection`、`montree_list_marks`、`montree_inspect_content`）在沙箱内直接返回结构化对象，可直接读取字段；',
       `- 输出与限制：文本输出默认上限 ${DEFAULT_MAX_OUTPUT_CHARS} 字符（可用首行 // @options: {"max_output_tokens": 4000, "timeout_ms": 30000} 调整）；montree_read(scope=search) 默认返回 ${DEFAULT_SEARCH_HITS} 条命中（可传 limit）；提供 text()/image()/console.log()/store()/load()/exit()；`,
-      '- 注意：`montree_get_selection` 与 `montree_capture_viewport` 及交互卡片/提议工具（`montree_present`、`montree_generate_diagram`、`montree_propose_mark`、`montree_suggest_chapters`、`montree_text_propose`）始终保留在顶层供单步直调；',
+      '- 注意：`montree_read`、`montree_get_selection`、`montree_capture_viewport` 及交互卡片/提议工具始终保留在顶层供单步直调（多步批读、跨章筛选与低频工具检索请用本沙箱）；写入工具按当前打开文档类型动态挂载；',
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -130,16 +163,24 @@ export function createMontreeCodemodeDefinition(
 export function createMontreeToolCatalog(
   definitions: readonly InkdownMcpToolDefinition[],
   mode: MontreeMcpCodeMode,
+  documentProfile: MontreeMcpDocumentProfile = 'all',
 ) {
   const codemode = createMontreeCodemodeDefinition(definitions, mode)
   if (!codemode) return { tools: definitions, codemode }
 
   const deferred = new Set(selectCodemodeTools(definitions, mode).map(tool => tool.name))
-  // Keep high-frequency selection and viewport image responses directly accessible at top level.
+  // Keep ultra-high-frequency read, selection, and viewport tools directly accessible at top level
+  // while remaining callable inside Code Mode for multi-step batching and filtering.
   for (const name of TOP_LEVEL_READ_TOOLS) {
     deferred.delete(name)
   }
-  return { tools: [...definitions.filter(tool => !deferred.has(tool.name)), codemode], codemode }
+  return {
+    tools: [
+      ...definitions.filter(tool => !deferred.has(tool.name) && isTopLevelToolVisibleForProfile(tool.name, documentProfile)),
+      codemode,
+    ],
+    codemode,
+  }
 }
 
 function extractResultText(result: CallToolResult): string {

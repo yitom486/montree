@@ -1,21 +1,26 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { describe, expect, it, vi } from 'vitest'
-import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
+import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../contracts/acp'
 import { createScopedToolServer } from './montree-mcp-server'
 import { currentSnapshotCallOptions } from './snapshot-call-context'
 
 async function withTools(
   scope: 'full' | 'toc',
   readSnapshot: (resource: string) => Promise<string>,
-  run: (client: Client, extra: { setMode: (mode: MontreeMcpCodeMode) => void; notify: () => Promise<number> }) => Promise<void>,
+  run: (client: Client, extra: {
+    setMode: (mode: MontreeMcpCodeMode) => void
+    setProfile: (profile: MontreeMcpDocumentProfile) => void
+    notify: () => Promise<number>
+  }) => Promise<void>,
   initialMode?: MontreeMcpCodeMode,
 ) {
   let mode: MontreeMcpCodeMode = initialMode ?? 'off'
+  let profile: MontreeMcpDocumentProfile = 'all'
   const { factory, notifyToolListChanged } = createScopedToolServer(
     'test',
     { readSnapshot },
     scope,
-    initialMode ? { getCodeMode: () => mode } : undefined,
+    initialMode ? { getCodeMode: () => mode, getDocumentProfile: () => profile } : undefined,
   )
   const server = factory()
   const client = new Client({ name: 'montree-test', version: '1' })
@@ -23,7 +28,11 @@ async function withTools(
   await server.connect(serverTransport)
   try {
     await client.connect(clientTransport)
-    await run(client, { setMode: (next) => { mode = next }, notify: notifyToolListChanged })
+    await run(client, {
+      setMode: (next) => { mode = next },
+      setProfile: (next) => { profile = next },
+      notify: notifyToolListChanged,
+    })
   } finally {
     await client.close()
     await server.close()
@@ -87,7 +96,7 @@ describe('SDK tool catalog', () => {
       if (resource === 'toc.json') return JSON.stringify({ chapterCount: 2, toc: [{ label: '序章' }] })
       return 'ok'
     })
-    await withTools('full', readSnapshot, async (client, { setMode, notify }) => {
+    await withTools('full', readSnapshot, async (client, { setMode, setProfile, notify }) => {
       const { resources } = await client.listResources()
       expect(resources.map(resource => resource.uri)).toEqual([
         'montree://guides/present',
@@ -145,7 +154,22 @@ describe('SDK tool catalog', () => {
       const updatedTools = (await client.listTools()).tools.map(t => t.name)
       expect(updatedTools).not.toContain('montree_text_edit')
       expect(updatedTools).toContain('montree_codemode')
+      expect(updatedTools).toContain('montree_read')
       expect(updatedTools).toContain('montree_get_selection')
+
+      // Switching back to read-only with reader profile prunes PPT/table/text write tools via list_changed
+      const profileChanged = new Promise<void>(resolve => {
+        client.setNotificationHandler('notifications/tools/list_changed', () => resolve())
+      })
+      setMode('read-only')
+      setProfile('reader')
+      expect(await notify()).toBe(1)
+      await profileChanged
+      const readerTools = (await client.listTools()).tools.map(t => t.name)
+      expect(readerTools).toContain('montree_read')
+      expect(readerTools).not.toContain('montree_ppt_edit')
+      expect(readerTools).not.toContain('montree_table_edit')
+      expect(readerTools).not.toContain('montree_text_edit')
     }, 'read-only')
   })
 

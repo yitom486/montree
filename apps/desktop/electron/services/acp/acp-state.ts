@@ -19,7 +19,13 @@ import type { MontreeSnapshotProgress } from './mcp/snapshot-call-context'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
 import type { SdkRequestActivityController } from '@yitom/acp-client/plugin'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
-import { DEFAULT_MONTREE_MCP_CODE_MODE, type AcpV1Capabilities, type MontreeMcpCodeMode } from '../../../contracts/acp'
+import {
+  DEFAULT_MONTREE_MCP_CODE_MODE,
+  DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
+  type AcpV1Capabilities,
+  type MontreeMcpCodeMode,
+  type MontreeMcpDocumentProfile,
+} from '../../../contracts/acp'
 
 /** 协议版本（与 Agent initialize 握手协商一致，单点定义供 connection 读写） */
 export const PROTOCOL_VERSION = 1
@@ -74,6 +80,8 @@ export interface AcpState {
   cachedAgentCapabilities: Record<string, unknown> | null
   /** Montree MCP 暴露给 Agent 的工具编排模式（off / read-only / full）。 */
   mcpCodeMode: MontreeMcpCodeMode
+  /** 当前窗口活动文档对应的 MCP 顶层写入工具裁剪档位（all / reader / text / table / pptx）。 */
+  mcpDocumentProfile: MontreeMcpDocumentProfile
   /** Antigravity 下是否同时免确认 Montree 写入类 MCP 工具（只读工具默认免确认；运行中热切换生效）。 */
   antigravityTrustMontreeWrites: boolean
   /** 本次连接周期内希望恢复的旧 session（来自 UI thread.agentSessionId） */
@@ -171,6 +179,7 @@ function createAcpState(context: AcpContext): AcpState {
     pendingCodeMode: false,
     cachedAgentCapabilities: null,
     mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
+    mcpDocumentProfile: DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
     antigravityTrustMontreeWrites: false,
     pendingResumeSessionId: null,
     pendingRecoverToolCallIds: [],

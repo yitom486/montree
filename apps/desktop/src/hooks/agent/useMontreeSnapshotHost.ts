@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
+import { resolveMontreeMcpDocumentProfile, type MontreeMcpDocumentProfile } from '../../../contracts/acp'
 import { acpApi } from '@/api/acp-api'
 import { acpDevLog } from '@/lib/agent/acp-dev-log'
+import { collectActiveDocument } from '@/lib/agent/context/collect-turn-context'
 import {
   markProposalArgPreview,
   markProposalDevFail,
@@ -8,13 +10,35 @@ import {
 } from '@/lib/agent/context/mark-proposal-dev-log'
 import { resolveMontreeSnapshot } from '@/lib/agent/context/virtual-fs-resolver'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
+import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { useAnnotationAgentStore } from '@/stores/annotation-agent-store'
+import { useAppSettingsStore } from '@/stores/app-settings-store'
+import { useWebDocStore } from '@/stores/web-doc-store'
 
 /**
  * 挂在 App 根：应答主进程对 Montree 内存快照的请求。
  * MCP 工具调用与 Agent `fs/read .montree/agent/*` 最终都落在这里。
  */
 export function useMontreeSnapshotHost(): void {
+  useEffect(() => {
+    let lastProfile: MontreeMcpDocumentProfile | null = null
+    const syncDocumentProfile = () => {
+      const next = resolveMontreeMcpDocumentProfile(collectActiveDocument()?.kind)
+      if (next === lastProfile) return
+      lastProfile = next
+      void acpApi.setMcpDocumentProfile(next)
+    }
+    syncDocumentProfile()
+    const unsubDoc = useActiveDocumentStore.subscribe(syncDocumentProfile)
+    const unsubSurface = useAppSettingsStore.subscribe(syncDocumentProfile)
+    const unsubWeb = useWebDocStore.subscribe(syncDocumentProfile)
+    return () => {
+      unsubDoc()
+      unsubSurface()
+      unsubWeb()
+    }
+  }, [])
+
   useEffect(() => {
     const inFlight = new Map<number, AbortController>()
     const unsubscribeCancel = acpApi.onSnapshotCancel(({ requestId }) => {

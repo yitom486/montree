@@ -45,7 +45,12 @@ import { windowMcpEntry } from './mcp/session-config'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 import { getSessionErrorClassifier, restoreOrCreateAcpSession, isAuthenticationRequired } from './session-open'
 import { flattenGroupedConfigOptions } from './config-options'
-import { normalizeMontreeMcpCodeMode, type MontreeMcpCodeMode } from '../../../contracts/acp'
+import {
+  normalizeMontreeMcpCodeMode,
+  normalizeMontreeMcpDocumentProfile,
+  type MontreeMcpCodeMode,
+  type MontreeMcpDocumentProfile,
+} from '../../../contracts/acp'
 import { bindSessionMcp, cancelMcpRecovery, getSessionMcpBinding, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
 import { connectSdkClient, sdkRequest } from './sdk-client'
 import {
@@ -437,6 +442,15 @@ export function setAntigravityTrustMontreeWrites(enabled: boolean): void {
 /** 运行中热更新 Montree MCP Code Mode 并通过 MCP 2.0 通知已连接客户端刷新工具目录。 */
 export async function setAcpMcpCodeMode(mode: MontreeMcpCodeMode): Promise<{ notified: number }> {
   acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(mode)
+  const notified = (await acpState.montreeMcp?.notifyToolListChanged?.()) ?? 0
+  return { notified }
+}
+
+/** 运行中按活动文档类型热更新 MCP 顶层工具裁剪档位，仅在档位变化时推送 `tools/list_changed`。 */
+export async function setAcpMcpDocumentProfile(profile: MontreeMcpDocumentProfile): Promise<{ notified: number }> {
+  const next = normalizeMontreeMcpDocumentProfile(profile)
+  if (acpState.mcpDocumentProfile === next) return { notified: 0 }
+  acpState.mcpDocumentProfile = next
   const notified = (await acpState.montreeMcp?.notifyToolListChanged?.()) ?? 0
   return { notified }
 }

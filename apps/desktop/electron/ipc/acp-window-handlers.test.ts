@@ -34,6 +34,7 @@ vi.mock('../services/acp/acp-connection', async (importOriginal) => {
     detachSdkStreamNow: actual.detachSdkStreamNow,
     setAntigravityTrustMontreeWrites: actual.setAntigravityTrustMontreeWrites,
     setAcpMcpCodeMode: actual.setAcpMcpCodeMode,
+    setAcpMcpDocumentProfile: actual.setAcpMcpDocumentProfile,
   }
 })
 vi.mock('../services/acp/process-manager', async (importOriginal) => ({
@@ -301,6 +302,9 @@ describe('window-owned ACP IPC', () => {
     expect((await invoke(a, ACP_V1_IPC.setMcpCodeMode, 'full')).ok).toBe(true)
     expect(withAcpWindow(a.webContents, () => acpState.mcpCodeMode)).toBe('full')
     expect(withAcpWindow(b.webContents, () => acpState.mcpCodeMode)).toBe('read-only')
+    expect((await invoke(a, ACP_V1_IPC.setMcpDocumentProfile, 'reader')).ok).toBe(true)
+    expect(withAcpWindow(a.webContents, () => acpState.mcpDocumentProfile)).toBe('reader')
+    expect(withAcpWindow(b.webContents, () => acpState.mcpDocumentProfile)).toBe('all')
   })
 
   it('threads snapshot progress and AbortSignal cancellation between main and renderer', async () => {

@@ -1,6 +1,6 @@
 import { ProtocolError, ProtocolErrorCode, Server, fromJsonSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
 import { bindAcpContext } from '../acp-context'
-import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
+import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../contracts/acp'
 import {
   createMontreeCodemodeExecutor,
   createMontreeToolCatalog,
@@ -63,6 +63,7 @@ export function createToolServerFactory(
   invoke: InvokeTool,
   options?: {
     getCodeMode?: () => MontreeMcpCodeMode
+    getDocumentProfile?: () => MontreeMcpDocumentProfile
     health?: McpConnectionHealth
     resources?: readonly MontreeMcpResourceDefinition[]
     resourceTemplates?: readonly MontreeMcpResourceTemplateDefinition[]
@@ -132,7 +133,7 @@ export function createToolServerFactory(
       { name: 'inkdown', version: '1' },
       {
         capabilities: {
-          tools: { listChanged: Boolean(options?.getCodeMode) },
+          tools: { listChanged: Boolean(options?.getCodeMode || options?.getDocumentProfile) },
           ...(hasResources ? { resources: { listChanged: false } } : {}),
           ...(hasPrompts ? { prompts: { listChanged: false } } : {}),
         },
@@ -143,7 +144,7 @@ export function createToolServerFactory(
       activeServers.delete(server)
     }
 
-    let cachedMode: MontreeMcpCodeMode | null = null
+    let cachedKey: string | null = null
     let cachedCodemodeDef: InkdownMcpToolDefinition | null = null
     let cachedCodemodeValidator: ReturnType<typeof fromJsonSchema<Record<string, unknown>>>['~standard'] | null = null
     let cachedExecuteCodemode: ReturnType<typeof createMontreeCodemodeExecutor> | null = null
@@ -151,7 +152,9 @@ export function createToolServerFactory(
 
     const ensureCatalog = () => {
       const codeMode = options?.getCodeMode?.() ?? 'off'
-      if (cachedMode === codeMode) {
+      const documentProfile = options?.getDocumentProfile?.() ?? 'all'
+      const key = `${codeMode}:${documentProfile}`
+      if (cachedKey === key) {
         return {
           listedTools: cachedListedTools,
           codemodeDef: cachedCodemodeDef,
@@ -159,8 +162,8 @@ export function createToolServerFactory(
           executeCodemode: cachedExecuteCodemode,
         }
       }
-      cachedMode = codeMode
-      const { tools, codemode: codemodeDef } = createMontreeToolCatalog(definitions, codeMode)
+      cachedKey = key
+      const { tools, codemode: codemodeDef } = createMontreeToolCatalog(definitions, codeMode, documentProfile)
       cachedCodemodeDef = codemodeDef
       cachedCodemodeValidator = codemodeDef
         ? fromJsonSchema<Record<string, unknown>>(codemodeDef.inputSchema as Parameters<typeof fromJsonSchema>[0])['~standard']
@@ -188,7 +191,7 @@ export function createToolServerFactory(
     }
 
     ensureCatalog()
-    server.setRequestHandler('tools/list', () => ({ tools: ensureCatalog().listedTools }))
+    server.setRequestHandler('tools/list', bindAcpContext(() => ({ tools: ensureCatalog().listedTools })))
 
     if (hasResources) {
       server.setRequestHandler('resources/list', () => ({
@@ -211,10 +214,10 @@ export function createToolServerFactory(
           })),
         }))
       }
-      server.setRequestHandler('resources/read', async (request) => {
+      server.setRequestHandler('resources/read', bindAcpContext(async (request) => {
         const resolved = await resolveResource(request.params.uri)
         return { contents: [resolved] }
-      })
+      }))
     }
 
     if (hasPrompts) {

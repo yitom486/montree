@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
 import {
   createMontreeCodemodeDefinition,
+  createMontreeToolCatalog,
   MONTREE_CODEMODE_TOOL_NAME,
   selectCodemodeTools,
 } from './codemode-tool'
@@ -94,6 +95,33 @@ describe('montree_codemode tool filtering and annotations', () => {
       openWorldHint: false,
     })
   })
+
+  it('prunes format-specific write tools by document profile while keeping core read tools top-level', () => {
+    const reader = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'reader').tools.map(t => t.name)
+    expect(reader).toEqual(expect.arrayContaining([
+      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', MONTREE_CODEMODE_TOOL_NAME,
+    ]))
+    expect(reader).not.toContain('montree_ppt_edit')
+    expect(reader).not.toContain('montree_table_edit')
+    expect(reader).not.toContain('montree_text_edit')
+    expect(reader).not.toContain('montree_document_save')
+    expect(reader).not.toContain('montree_list_marks')
+
+    const text = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'text').tools.map(t => t.name)
+    expect(text).toEqual(expect.arrayContaining(['montree_read', 'montree_text_edit', 'montree_text_propose', 'montree_document_save']))
+    expect(text).not.toContain('montree_ppt_edit')
+    expect(text).not.toContain('montree_table_edit')
+
+    const table = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'table').tools.map(t => t.name)
+    expect(table).toEqual(expect.arrayContaining(['montree_read', 'montree_table_edit', 'montree_document_save']))
+    expect(table).not.toContain('montree_ppt_edit')
+    expect(table).not.toContain('montree_text_edit')
+
+    const pptx = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'pptx').tools.map(t => t.name)
+    expect(pptx).toEqual(expect.arrayContaining(['montree_read', 'montree_ppt_edit', 'montree_ppt_design_edit', 'montree_document_save']))
+    expect(pptx).not.toContain('montree_table_edit')
+    expect(pptx).not.toContain('montree_text_edit')
+  })
 })
 
 describe('montree_codemode QuickJS sandbox integration', () => {
@@ -111,11 +139,11 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       const { tools } = await client.listTools()
       const names = tools.map(tool => tool.name)
       expect(names).toEqual(expect.arrayContaining([
-        MONTREE_CODEMODE_TOOL_NAME, 'montree_get_selection', 'montree_text_edit',
+        MONTREE_CODEMODE_TOOL_NAME, 'montree_read', 'montree_get_selection', 'montree_text_edit',
         'montree_text_propose', 'montree_present', 'montree_capture_viewport',
       ]))
-      expect(names).not.toContain('montree_read')
       expect(names).not.toContain('montree_list_marks')
+      expect(names).not.toContain('montree_inspect_content')
       expect(JSON.stringify(tools).length).toBeLessThan(JSON.stringify(ALL_FULL_TOOLS).length)
 
       const res1 = await client.callTool({
@@ -237,6 +265,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
         'montree_get_selection',
         'montree_present',
         'montree_propose_mark',
+        'montree_read',
         'montree_suggest_chapters',
         'montree_text_propose',
       ])

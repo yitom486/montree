@@ -7,7 +7,7 @@ import {
   setAcpPermissionBridge, setAcpSnapshotBridge,
   connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
-  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode,
+  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode, setAcpMcpDocumentProfile,
 } from '../services/acp/acp-client'
 import { ACP_V1_IPC, type AcpSnapshotProgressPayload } from '../../contracts/acp'
 import { currentAcpContext, getAcpContext, listAcpContexts, runInAcpContext, forgetAcpContext, type AcpContext } from '../services/acp/acp-context'
@@ -263,6 +263,7 @@ export function registerAcpWindowHandlers(): void {
     return ok(undefined)
   }))
   ipcMain.handle(ACP_V1_IPC.setMcpCodeMode, (event, mode) => withAcpWindow(event.sender, async () => ok(await setAcpMcpCodeMode(mode))))
+  ipcMain.handle(ACP_V1_IPC.setMcpDocumentProfile, (event, profile) => withAcpWindow(event.sender, async () => ok(await setAcpMcpDocumentProfile(profile))))
   const translation = <T>(event: IpcMainInvokeEvent, runtimeId: string, action: () => T) => {
     if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {
       return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口使用翻译' })

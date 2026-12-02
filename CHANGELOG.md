@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+- **MCP 2.0 完整协议与 Code Mode 分层裁剪**：
+  - 全面支持 `outputSchema` / `structuredContent` 结构化返回、`resources` / `resourceTemplates` / `prompts`（将 `montree_present` / Markdown / 图表规范抽离为 `montree://guides/*` 与实时文档资源 `montree://document/*`）、`notifications/tools/list_changed` 热推送，以及基于 `AbortSignal` 与 `progressToken` 的取消/进度上报；
+  - **高频读取顶层直调 + 低频/按格式工具动态裁剪**：`montree_read`、`montree_get_selection`、`montree_capture_viewport` 保留在顶层支持零沙箱单步直调（同时兼容沙箱内多步编排），低频只读工具与指南通过 `montree_codemode` 的 `searchTools` / 批量 `describeTool` / `readResource` 按需发现；写入工具随当前活动文档类型（`reader` / `text` / `table` / `pptx`）经 `setMcpDocumentProfile` 与 `tools/list_changed` 动态挂载（阅读模式顶层目录从 19 工具 / 29.9 KB 瘦身至 9 工具 / 15.5 KB），并修复多窗口 `tools/list` / `resources/read` 异步上下文绑定。
+
+- **统一主题背景、闭域滚动条与阅读器体验优化**：打通全界面与 Foliate 电子书/在线文档主题背景及自定义底图透出，统一闭域滚动条样式；补齐 Foliate 分页器防护与在线文档无样式 SVG 主题适配。
+
+- **窗口文件拖放与 ACP / 翻译会话加固**：新增窗口级文件拖放打开链路（`file-drop` 契约与 `useWindowFileDrop`），优化 ACP 进程管理、热切换与划词翻译会话链路，收敛 Code Mode 设置入口。
+
 ---
 
 ## [0.4.40] - 2026-12-02

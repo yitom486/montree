@@ -522,6 +522,7 @@ const acpV1API: AcpV1API = {
   deleteSession: payload => ipcRenderer.invoke(ACP_V1_IPC.deleteSession, payload),
   setAntigravityMcpWriteTrust: enabled => ipcRenderer.invoke(ACP_V1_IPC.setAntigravityMcpWriteTrust, enabled),
   setMcpCodeMode: mode => ipcRenderer.invoke(ACP_V1_IPC.setMcpCodeMode, mode),
+  setMcpDocumentProfile: profile => ipcRenderer.invoke(ACP_V1_IPC.setMcpDocumentProfile, profile),
   onSnapshotCancel: callback => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AcpSnapshotCancelEvent) => callback(payload)
     ipcRenderer.on(ACP_V1_IPC.snapshotCancel, handler)

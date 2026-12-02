@@ -9,6 +9,7 @@ import type {
   AcpSnapshotProgressPayload,
   AcpV1Capabilities,
   MontreeMcpCodeMode,
+  MontreeMcpDocumentProfile,
 } from '../../contracts/acp'
 import type {
   AcpAuthPreflightPayload,
@@ -345,6 +346,13 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP Code Mode 热切换接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.setMcpCodeMode(mode)
+  },
+
+  async setMcpDocumentProfile(profile: MontreeMcpDocumentProfile): Promise<Result<{ notified: number }, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1?.setMcpDocumentProfile) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP 文档档位同步接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.setMcpDocumentProfile(profile)
   },
 
   onSnapshotCancel(callback: (event: AcpSnapshotCancelEvent) => void): () => void {

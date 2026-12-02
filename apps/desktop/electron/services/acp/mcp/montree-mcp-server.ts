@@ -21,7 +21,7 @@ import {
   MONTREE_MCP_PROMPTS,
   MONTREE_MCP_RESOURCE_TEMPLATES,
 } from './present-guide'
-import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
+import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../contracts/acp'
 
 export type MontreeMcpToolContext = ReaderVisualToolContext
 export type MontreeMcpToolDefinition = InkdownMcpToolDefinition
@@ -319,7 +319,11 @@ export function createScopedToolServer(
   label: string,
   context: MontreeMcpToolContext,
   scope: 'full' | 'toc' | 'translation',
-  options?: { getCodeMode?: () => MontreeMcpCodeMode; health?: McpConnectionHealth },
+  options?: {
+    getCodeMode?: () => MontreeMcpCodeMode
+    getDocumentProfile?: () => MontreeMcpDocumentProfile
+    health?: McpConnectionHealth
+  },
 ) {
   const tools = scope === 'translation' ? TRANSLATION_TOOLS : scope === 'toc' ? MONTREE_TOC_MCP_TOOLS
     : [...adaptMontreeTools(MONTREE_MCP_TOOLS), ...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS]
@@ -335,6 +339,7 @@ export function createScopedToolServer(
     },
     {
       getCodeMode: scope === 'full' ? options?.getCodeMode : undefined,
+      getDocumentProfile: scope === 'full' ? options?.getDocumentProfile : undefined,
       health: options?.health,
       resources: scope === 'full'
         ? [...MONTREE_MCP_GUIDE_RESOURCES, ...createMontreeDocumentResources(context)]

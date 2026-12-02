@@ -16,7 +16,7 @@ Agent 工作区文件、Shell 和 Git 使用运行时的原生工具，Montree M
 
 会话级 Code mode（PTC）：连接层保留底层透传兼容，但 UI 与提示词已收敛为单一的 Montree 内置 Code Mode（默认开启 `read-only`），避免双层编排套娃。
 
-Montree 通过 `@earendil-works/pi-codemode` 提供独立、默认开启的 `montree_codemode`（`read-only` / `full` / `off`），兼容所有运行时。默认 `read-only` 将只读查询及按需规范（含 `montree_present_guide`）收进 QuickJS 目录；`full` 将全部可编排的读写工具一并收进编排目录，顶层只留 `montree_codemode`、`montree_capture_viewport` 与交互卡片/提议工具。脚本内支持 `searchTools`、`ALL_TOOLS`、单条/批量 `describeTool` 与 `readResource`；已连接时切换模式可通过 `ACP_V1_IPC.setMcpCodeMode` 触发 MCP 2.0 `notifications/tools/list_changed` 热刷新。目录副会话与翻译会话使用各自的工具目录。
+Montree 通过 `@earendil-works/pi-codemode` 提供独立、默认开启的 `montree_codemode`（`read-only` / `full` / `off`），兼容所有运行时。超高频单步读取工具（`montree_read`、`montree_get_selection`、`montree_capture_viewport`）与交互卡片/提议工具始终保留在顶层供单步直调，同时继续在沙箱内可编排；默认 `read-only` 将低频只读查询及按需规范（含 `montree_present_guide`）收进 QuickJS 目录，并按当前打开文档类型（`reader` / `text` / `table` / `pptx`）经 `ACP_V1_IPC.setMcpDocumentProfile` 动态裁剪顶层写入工具；`full` 将全部可编排的读写工具一并收进编排目录。脚本内支持 `searchTools`、`ALL_TOOLS`、单条/批量 `describeTool` 与 `readResource`；已连接时切换模式或切换文档类型均通过 MCP 2.0 `notifications/tools/list_changed` 热刷新。目录副会话与翻译会话使用各自的工具目录。
 
 Code Mode 默认将文本输出限制为 12,000 字符，通过 `max_output_tokens` 估算调整字符预算。脚本内的阅读检索默认返回至多 8 条命中，可用 `limit` 请求至多 20 条。MCP 连接详情显示当前窗口每个 MCP 服务自启动以来的顶层和脚本子调用计数、失败、耗时、目录大小及返回文本字节数。目录和调用元数据复用 `acp-mcp.log` 的轮转机制，内存统计随服务关闭释放。
 

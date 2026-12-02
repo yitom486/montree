@@ -69,7 +69,11 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
     label,
     context,
     owner.purpose === 'translation' ? 'translation' : scope,
-    { getCodeMode: () => acpState.mcpCodeMode, health },
+    {
+      getCodeMode: () => acpState.mcpCodeMode,
+      getDocumentProfile: () => acpState.mcpDocumentProfile,
+      health,
+    },
   )
   const sockets = new Set<Socket>()
   const server = createServer(bindAcpContext((socket) => {
