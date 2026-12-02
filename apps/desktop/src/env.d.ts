@@ -11,6 +11,7 @@ import type { FeedAPI, FeedAuthAPI } from '../contracts/feed'
 import type { AgentInspectionAPI } from '../contracts/agent-inspection'
 import type { HtmlPreviewAPI } from '../contracts/html-preview'
 import type { InlineCompletionAPI } from '../contracts/inline-completion'
+import type { FileDropAPI } from '../contracts/file-drop'
 import type {
   WebDocFetchPayloadWithMarkdown,
   WebDocFetchResultWithMarkdown,
@@ -41,6 +42,7 @@ declare global {
     montreeAgentInspection?: AgentInspectionAPI
     montreeHtmlPreview?: HtmlPreviewAPI
     montreeInlineCompletion?: InlineCompletionAPI
+    montreeFileDrop?: FileDropAPI
   }
 }
 

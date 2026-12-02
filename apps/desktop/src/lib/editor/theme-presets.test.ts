@@ -6,6 +6,7 @@ import {
   DARK_THEME_PRESETS,
   DEFAULT_LIGHT_PRESET,
   DEFAULT_DARK_PRESET,
+  DERIVED_SURFACE_CSS_VARS,
   THEME_BOOT_STORAGE_KEY,
   applyThemePresetToRoot,
   getThemePreset,
@@ -45,6 +46,9 @@ describe('theme-presets', () => {
       expect(preset.cssVars['--theme-editor']).toBeTruthy()
       expect(preset.cssVars['--primary']).toBeTruthy()
       expect(preset.readerPalette.bg).toBeTruthy()
+      for (const derivedVar of DERIVED_SURFACE_CSS_VARS) {
+        expect(preset.cssVars[derivedVar]).toBeUndefined()
+      }
     }
   })
 
@@ -55,14 +59,24 @@ describe('theme-presets', () => {
     expect(normalizeThemePreset('unknown-id', 'light')).toBe(DEFAULT_LIGHT_PRESET)
   })
 
-  it('applies theme css variables, class, and boot cache onto documentElement', () => {
+  it('applies theme css variables, class, and boot cache onto documentElement without inline surface overrides', () => {
     document.documentElement.classList.add('sepia')
+    document.documentElement.style.setProperty('--background', '#000000')
+    document.documentElement.style.setProperty('--editor', '#000000')
+    document.documentElement.style.setProperty('--card', '#000000')
+    document.documentElement.style.setProperty('--secondary', '#000000')
+    document.documentElement.style.setProperty('--muted', '#000000')
     const applied = applyThemePresetToRoot('dracula')
 
     expect(applied.id).toBe('dracula')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
     expect(document.documentElement.classList.contains('sepia')).toBe(false)
     expect(document.documentElement.dataset.themePreset).toBe('dracula')
+    expect(document.documentElement.style.getPropertyValue('--background')).toBe('')
+    expect(document.documentElement.style.getPropertyValue('--editor')).toBe('')
+    expect(document.documentElement.style.getPropertyValue('--card')).toBe('')
+    expect(document.documentElement.style.getPropertyValue('--secondary')).toBe('')
+    expect(document.documentElement.style.getPropertyValue('--muted')).toBe('')
     expect(document.documentElement.style.getPropertyValue('--theme-background')).toBe(
       getThemePreset('dracula').cssVars['--theme-background'],
     )
@@ -70,6 +84,9 @@ describe('theme-presets', () => {
     const boot = JSON.parse(localStorage.getItem(THEME_BOOT_STORAGE_KEY) ?? '{}')
     expect(boot.id).toBe('dracula')
     expect(boot.appearance).toBe('dark')
-    expect(boot.vars['--background']).toBe(getThemePreset('dracula').cssVars['--background'])
+    expect(boot.vars['--theme-background']).toBe(getThemePreset('dracula').cssVars['--theme-background'])
+    for (const derivedVar of DERIVED_SURFACE_CSS_VARS) {
+      expect(boot.vars[derivedVar]).toBeUndefined()
+    }
   })
 })

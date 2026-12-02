@@ -24,17 +24,17 @@ export interface AppBackgroundSettings {
   applyToReader: boolean
 }
 
-export const BACKGROUND_OPACITY_MIN = 0.04
-export const BACKGROUND_OPACITY_MAX = 0.45
+export const BACKGROUND_OPACITY_MIN = 0.05
+export const BACKGROUND_OPACITY_MAX = 0.7
 export const BACKGROUND_BLUR_MIN = 0
 export const BACKGROUND_BLUR_MAX = 20
 
 export const DEFAULT_APP_BACKGROUND: AppBackgroundSettings = {
   preset: 'none',
-  opacity: 0.16,
+  opacity: 0.28,
   blur: 0,
   fit: 'cover',
-  applyToReader: false,
+  applyToReader: true,
 }
 
 export interface BackgroundPresetMeta {
@@ -105,13 +105,17 @@ export function normalizeAppBackground(raw: unknown): AppBackgroundSettings {
     opacity,
     blur,
     fit,
-    applyToReader: obj.applyToReader === true,
+    applyToReader:
+      typeof obj.applyToReader === 'boolean'
+        ? obj.applyToReader
+        : DEFAULT_APP_BACKGROUND.applyToReader,
   }
 }
 
 function paperGrainSvgDataUrl(appearance: ThemeAppearance): string {
-  const dot = appearance === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.16)'
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'><circle cx='4' cy='5' r='1' fill='${dot}'/><circle cx='18' cy='11' r='0.9' fill='${dot}'/><circle cx='9' cy='21' r='1.1' fill='${dot}'/><circle cx='24' cy='24' r='0.8' fill='${dot}'/></svg>`
+  const stroke = appearance === 'dark' ? 'rgba(255,255,255,0.28)' : 'rgba(30,27,24,0.22)'
+  const dot = appearance === 'dark' ? 'rgba(255,255,255,0.68)' : 'rgba(30,27,24,0.52)'
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M0 8h32M0 24h32M8 0v32M24 0v32' stroke='${stroke}' stroke-width='0.6' fill='none'/><circle cx='5' cy='6' r='1.1' fill='${dot}'/><circle cx='21' cy='12' r='1' fill='${dot}'/><circle cx='11' cy='22' r='1.2' fill='${dot}'/><circle cx='27' cy='27' r='0.9' fill='${dot}'/></svg>`
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
 }
 
@@ -139,13 +143,13 @@ export function resolveBackgroundLayerStyle(
   switch (settings.preset) {
     case 'aurora-mist': {
       const secondary =
-        appearance === 'dark' ? 'rgba(99, 102, 241, 0.34)' : 'rgba(56, 189, 248, 0.24)'
+        appearance === 'dark' ? 'rgba(99, 102, 241, 0.85)' : 'rgba(56, 189, 248, 0.78)'
       const tertiary =
-        appearance === 'dark' ? 'rgba(236, 72, 153, 0.22)' : 'rgba(16, 185, 129, 0.22)'
+        appearance === 'dark' ? 'rgba(236, 72, 153, 0.72)' : 'rgba(16, 185, 129, 0.72)'
       return {
         ...base,
         backgroundImage: [
-          'radial-gradient(65% 60% at 14% 16%, color-mix(in srgb, var(--primary) 55%, transparent), transparent 72%)',
+          'radial-gradient(65% 60% at 14% 16%, color-mix(in srgb, var(--primary) 95%, transparent), transparent 72%)',
           `radial-gradient(58% 54% at 86% 22%, ${secondary}, transparent 70%)`,
           `radial-gradient(62% 58% at 62% 88%, ${tertiary}, transparent 72%)`,
         ].join(', '),
@@ -157,33 +161,39 @@ export function resolveBackgroundLayerStyle(
         ...base,
         backgroundImage: paperGrainSvgDataUrl(appearance),
         backgroundRepeat: 'repeat',
-        backgroundSize: '28px 28px',
+        backgroundSize: '32px 32px',
       }
 
     case 'blueprint-grid': {
-      const line =
-        appearance === 'dark' ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.12)'
+      const minor =
+        appearance === 'dark' ? 'rgba(255, 255, 255, 0.38)' : 'rgba(15, 23, 42, 0.34)'
+      const major =
+        appearance === 'dark' ? 'rgba(255, 255, 255, 0.72)' : 'rgba(15, 23, 42, 0.62)'
       return {
         ...base,
         backgroundImage: [
-          `linear-gradient(to right, ${line} 1px, transparent 1px)`,
-          `linear-gradient(to bottom, ${line} 1px, transparent 1px)`,
+          `linear-gradient(to right, ${major} 1px, transparent 1px)`,
+          `linear-gradient(to bottom, ${major} 1px, transparent 1px)`,
+          `linear-gradient(to right, ${minor} 1px, transparent 1px)`,
+          `linear-gradient(to bottom, ${minor} 1px, transparent 1px)`,
         ].join(', '),
-        backgroundSize: '32px 32px',
+        backgroundSize: '120px 120px, 120px 120px, 24px 24px, 24px 24px',
         backgroundRepeat: 'repeat',
       }
     }
 
     case 'nebula-glow': {
       const glowA =
-        appearance === 'dark' ? 'rgba(168, 85, 247, 0.38)' : 'rgba(139, 92, 246, 0.24)'
+        appearance === 'dark' ? 'rgba(168, 85, 247, 0.92)' : 'rgba(139, 92, 246, 0.82)'
+      const glowMid =
+        appearance === 'dark' ? 'rgba(59, 130, 246, 0.55)' : 'rgba(59, 130, 246, 0.48)'
       const glowB =
-        appearance === 'dark' ? 'rgba(45, 212, 191, 0.28)' : 'rgba(14, 165, 233, 0.22)'
+        appearance === 'dark' ? 'rgba(45, 212, 191, 0.88)' : 'rgba(14, 165, 233, 0.78)'
       return {
         ...base,
         backgroundImage: [
-          `linear-gradient(128deg, ${glowA} 0%, transparent 48%, ${glowB} 100%)`,
-          'radial-gradient(50% 50% at 80% 80%, color-mix(in srgb, var(--primary) 42%, transparent), transparent 70%)',
+          `linear-gradient(128deg, ${glowA} 0%, ${glowMid} 48%, ${glowB} 100%)`,
+          'radial-gradient(50% 50% at 80% 80%, color-mix(in srgb, var(--primary) 85%, transparent), transparent 70%)',
         ].join(', '),
       }
     }

@@ -1,14 +1,11 @@
 .mobi-viewer-host {
   height: 100%;
   overflow: hidden;
+  background: var(--theme-editor, var(--color-bg-surface));
 }
 
-.mobi-viewer-host[data-theme='dark'] {
-  background: #18181b;
-}
-
-.mobi-viewer-host[data-theme='light'] {
-  background: #fafafa;
+html[data-has-background='true'][data-bg-reader='true'] .mobi-viewer-host {
+  background: transparent;
 }
 
 .mobi-viewer-host iframe {

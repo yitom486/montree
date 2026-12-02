@@ -381,7 +381,8 @@ export const FloatingAIHud = memo(function FloatingAIHud({
   if (hudDisplayMode === 'capsule') {
     return (
       <div
-        className="fixed bottom-5 right-6 z-40 flex items-center gap-2 rounded-full border border-border/80 dark:border-white/10 bg-background/90 dark:bg-[#0c0c10]/95 py-1.5 pl-3.5 pr-1.5 shadow-xl backdrop-blur-xl transition-all hover:border-foreground/30 hover:shadow-2xl"
+        data-overlay-surface="true"
+        className="fixed bottom-5 right-6 z-40 flex items-center gap-2 rounded-full border border-border/80 dark:border-white/10 bg-popover/95 py-1.5 pl-3.5 pr-1.5 shadow-xl backdrop-blur-xl transition-all hover:border-foreground/30 hover:shadow-2xl"
         data-testid="ai-hud-capsule"
       >
         {/* 呼吸状态微光点 */}
@@ -464,9 +465,10 @@ export const FloatingAIHud = memo(function FloatingAIHud({
       className={cn(
         'fixed z-40 flex flex-col',
         'max-w-[calc(100vw-2rem)] max-h-[calc(100vh-4.5rem)]',
-        'overflow-hidden rounded-2xl border border-border/80 dark:border-white/10 bg-card/95 dark:bg-[#0c0c10]/95 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/5',
+        'overflow-hidden rounded-2xl border border-border/80 dark:border-white/10 bg-popover/95 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/5',
         isDragging ? 'cursor-grabbing shadow-[0_25px_60px_-15px_rgba(0,0,0,0.4)]' : 'transition-all duration-150',
       )}
+      data-overlay-surface="true"
       data-testid="floating-ai-hud"
     >
       {/* 顶部四大功能 Tab 栏 */}

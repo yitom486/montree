@@ -247,7 +247,7 @@ export function FoliateReaderViewer({
           <PaneErrorBoundary name={isEpub ? 'EPUB 阅读' : 'MOBI 阅读'} filePath={filePath}>
             <div
               ref={containerRef}
-              className="foliate-reader-host relative h-full min-h-0 overflow-hidden bg-[var(--color-bg-base)]"
+              className="foliate-reader-host relative h-full min-h-0 overflow-hidden bg-editor"
               data-reader-viewport
               data-reader-surface="true"
               onClick={(event) => {

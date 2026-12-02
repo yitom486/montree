@@ -79,7 +79,11 @@ export function StatusBar({
                 aria-label="打开远程工作区管理器"
               >
                 <Terminal className="size-3 shrink-0" />
-                <span>{wslInfo?.isWsl ? `WSL: ${wslInfo.distro}` : '远程环境'}</span>
+                {wslInfo?.isWsl ? (
+                  <span>{`WSL: ${wslInfo.distro}`}</span>
+                ) : (
+                  <span className="sr-only">远程环境</span>
+                )}
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top">
@@ -188,7 +192,22 @@ export function StatusBar({
 
         {/* 右侧：文档格式与编码 */}
         <div className="flex items-center gap-3">
-          <button type="button" aria-label="切换终端" aria-pressed={terminalVisible} title="终端 (Ctrl+`)" onClick={onToggleTerminal} className="flex items-center gap-1 hover:text-foreground"><Terminal className="size-3" /><span>终端</span></button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="切换终端"
+                aria-pressed={terminalVisible}
+                title="终端 (Ctrl+`)"
+                onClick={onToggleTerminal}
+                className="flex items-center gap-1 hover:text-foreground"
+              >
+                <Terminal className="size-3" />
+                <span className="sr-only">终端</span>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">终端 (Ctrl+`)</TooltipContent>
+          </Tooltip>
           {activeFilePath && (documentKind === 'markdown' || documentKind === 'typst') && <InlineCompletionToggle filePath={activeFilePath} />}
           {documentKind && (
             <span className="uppercase tracking-wider text-[10px] font-mono text-muted-foreground/80">

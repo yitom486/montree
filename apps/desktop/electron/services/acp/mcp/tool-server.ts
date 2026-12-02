@@ -1,4 +1,4 @@
-import { Server, fromJsonSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
+import { ProtocolError, ProtocolErrorCode, Server, fromJsonSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
 import { bindAcpContext } from '../acp-context'
 import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
 import {
@@ -9,11 +9,39 @@ import {
 import { logAcpDiagnostic } from './diagnostics'
 import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
 import type { McpConnectionHealth } from './connection-health'
+import type {
+  MontreeMcpPromptDefinition,
+  MontreeMcpResourceDefinition,
+  MontreeMcpResourceTemplateDefinition,
+} from './present-guide'
+import { runWithSnapshotCallOptions, type MontreeSnapshotCallOptions } from './snapshot-call-context'
 
 export const ACP_TOOL_CALL_ID_ARG = '__acpToolCallId'
 const TOOL_CALL_ID_META_KEYS = ['toolCallId', 'acp/toolCallId', 'claudecode/toolUseId', 'codex/toolCallId'] as const
 
 type InvokeTool = (name: string, args?: Record<string, unknown>) => Promise<CallToolResult>
+
+export interface MontreeToolServerFactory {
+  (): Server
+  notifyToolListChanged: () => Promise<number>
+}
+
+function attachStructuredContent(result: CallToolResult): CallToolResult {
+  if (result.isError || result.structuredContent !== undefined || result.content.length !== 1) return result
+  const first = result.content[0]
+  if (!first || first.type !== 'text') return result
+  const trimmed = first.text.trim()
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return result
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ...result, structuredContent: parsed as Record<string, unknown> }
+    }
+  } catch {
+    // 非 JSON 文本原样保留
+  }
+  return result
+}
 
 function withToolCallId(name: string, args: Record<string, unknown>, meta: Record<string, unknown> | undefined) {
   const { [ACP_TOOL_CALL_ID_ARG]: _untrusted, ...publicArgs } = args
@@ -33,11 +61,37 @@ export function createToolServerFactory(
   label: string,
   definitions: readonly InkdownMcpToolDefinition[],
   invoke: InvokeTool,
-  options?: { getCodeMode?: () => MontreeMcpCodeMode; health?: McpConnectionHealth },
-): () => Server {
+  options?: {
+    getCodeMode?: () => MontreeMcpCodeMode
+    health?: McpConnectionHealth
+    resources?: readonly MontreeMcpResourceDefinition[]
+    resourceTemplates?: readonly MontreeMcpResourceTemplateDefinition[]
+    prompts?: readonly MontreeMcpPromptDefinition[]
+  },
+): MontreeToolServerFactory {
   const runtimeTools = new Map(definitions.map(tool => [
     tool.name, fromJsonSchema<Record<string, unknown>>(tool.inputSchema as Parameters<typeof fromJsonSchema>[0]),
   ]))
+  const resourceList = options?.resources ?? []
+  const resourceMap = new Map(resourceList.map(resource => [resource.uri, resource]))
+  const templateList = options?.resourceTemplates ?? []
+  const promptList = options?.prompts ?? []
+  const promptMap = new Map(promptList.map(prompt => [prompt.name, prompt]))
+  const activeServers = new Set<Server>()
+
+  const resolveResource = async (uri: string): Promise<{ uri: string; mimeType: string; text: string }> => {
+    const entry = resourceMap.get(uri)
+    if (entry) {
+      return { uri: entry.uri, mimeType: entry.mimeType, text: await entry.read() }
+    }
+    for (const template of templateList) {
+      const matched = template.match(uri)
+      if (matched) {
+        return { uri, mimeType: template.mimeType, text: await template.read(matched) }
+      }
+    }
+    throw new ProtocolError(ProtocolErrorCode.InvalidParams, `未知资源 URI：${uri}`)
+  }
 
   const recordCall = (tool: string | undefined, origin: 'direct' | 'script', started: number, result: CallToolResult, outputLimited = false) => {
     const outputTextBytes = result.content.reduce((bytes, block) =>
@@ -61,7 +115,7 @@ export function createToolServerFactory(
       result = toolError(`工具参数无效：${validated.issues.map(issue => issue.message).join('；')}`)
     } else {
       try {
-        result = await invoke(name, withToolCallId(name, validated.value, meta))
+        result = attachStructuredContent(await invoke(name, withToolCallId(name, validated.value, meta)))
       } catch (error) {
         result = toolError(error instanceof Error ? error.message : '工具执行失败')
       }
@@ -70,23 +124,125 @@ export function createToolServerFactory(
     return result
   }
 
-  return bindAcpContext(() => {
-    const server = new Server({ name: 'inkdown', version: '1' }, { capabilities: { tools: { listChanged: false } } })
-    const codeMode = options?.getCodeMode?.() ?? 'off'
-    const { tools, codemode: codemodeDef } = createMontreeToolCatalog(definitions, codeMode)
-    const codemodeValidator = codemodeDef
-      ? fromJsonSchema<Record<string, unknown>>(codemodeDef.inputSchema as Parameters<typeof fromJsonSchema>[0])['~standard']
-      : null
-    const executeCodemode = codeMode !== 'off' && codemodeDef
-      ? createMontreeCodemodeExecutor({
-          mode: codeMode,
-          definitions,
-          invokeValidated: (toolName, toolArgs) => invokeValidated(toolName, toolArgs, undefined, 'script'),
-        })
-      : null
-    const listedTools: Tool[] = tools.map(tool => ({ ...tool, inputSchema: tool.inputSchema as Tool['inputSchema'] }))
+  const hasResources = resourceList.length > 0 || templateList.length > 0
+  const hasPrompts = promptList.length > 0
 
-    server.setRequestHandler('tools/list', () => ({ tools: listedTools }))
+  const createServer = bindAcpContext(() => {
+    const server = new Server(
+      { name: 'inkdown', version: '1' },
+      {
+        capabilities: {
+          tools: { listChanged: Boolean(options?.getCodeMode) },
+          ...(hasResources ? { resources: { listChanged: false } } : {}),
+          ...(hasPrompts ? { prompts: { listChanged: false } } : {}),
+        },
+      },
+    )
+    activeServers.add(server)
+    server.onclose = () => {
+      activeServers.delete(server)
+    }
+
+    let cachedMode: MontreeMcpCodeMode | null = null
+    let cachedCodemodeDef: InkdownMcpToolDefinition | null = null
+    let cachedCodemodeValidator: ReturnType<typeof fromJsonSchema<Record<string, unknown>>>['~standard'] | null = null
+    let cachedExecuteCodemode: ReturnType<typeof createMontreeCodemodeExecutor> | null = null
+    let cachedListedTools: Tool[] = []
+
+    const ensureCatalog = () => {
+      const codeMode = options?.getCodeMode?.() ?? 'off'
+      if (cachedMode === codeMode) {
+        return {
+          listedTools: cachedListedTools,
+          codemodeDef: cachedCodemodeDef,
+          codemodeValidator: cachedCodemodeValidator,
+          executeCodemode: cachedExecuteCodemode,
+        }
+      }
+      cachedMode = codeMode
+      const { tools, codemode: codemodeDef } = createMontreeToolCatalog(definitions, codeMode)
+      cachedCodemodeDef = codemodeDef
+      cachedCodemodeValidator = codemodeDef
+        ? fromJsonSchema<Record<string, unknown>>(codemodeDef.inputSchema as Parameters<typeof fromJsonSchema>[0])['~standard']
+        : null
+      cachedExecuteCodemode = codeMode !== 'off' && codemodeDef
+        ? createMontreeCodemodeExecutor({
+            mode: codeMode,
+            definitions,
+            invokeValidated: (toolName, toolArgs) => invokeValidated(toolName, toolArgs, undefined, 'script'),
+            ...(hasResources ? { readResource: (uri: string) => resolveResource(uri).then(item => item.text) } : {}),
+          })
+        : null
+      cachedListedTools = tools.map(tool => ({
+        ...tool,
+        ...(tool.title ? { title: tool.title } : {}),
+        inputSchema: tool.inputSchema as Tool['inputSchema'],
+        ...(tool.outputSchema ? { outputSchema: tool.outputSchema as Tool['outputSchema'] } : {}),
+      }))
+      return {
+        listedTools: cachedListedTools,
+        codemodeDef: cachedCodemodeDef,
+        codemodeValidator: cachedCodemodeValidator,
+        executeCodemode: cachedExecuteCodemode,
+      }
+    }
+
+    ensureCatalog()
+    server.setRequestHandler('tools/list', () => ({ tools: ensureCatalog().listedTools }))
+
+    if (hasResources) {
+      server.setRequestHandler('resources/list', () => ({
+        resources: resourceList.map(({ uri, name, title, description, mimeType }) => ({
+          uri,
+          name,
+          title,
+          description,
+          mimeType,
+        })),
+      }))
+      if (templateList.length > 0) {
+        server.setRequestHandler('resources/templates/list', () => ({
+          resourceTemplates: templateList.map(({ uriTemplate, name, title, description, mimeType }) => ({
+            uriTemplate,
+            name,
+            title,
+            description,
+            mimeType,
+          })),
+        }))
+      }
+      server.setRequestHandler('resources/read', async (request) => {
+        const resolved = await resolveResource(request.params.uri)
+        return { contents: [resolved] }
+      })
+    }
+
+    if (hasPrompts) {
+      server.setRequestHandler('prompts/list', () => ({
+        prompts: promptList.map(({ name, title, description, arguments: promptArgs }) => ({
+          name,
+          title,
+          description,
+          ...(promptArgs ? { arguments: promptArgs } : {}),
+        })),
+      }))
+      server.setRequestHandler('prompts/get', (request) => {
+        const prompt = promptMap.get(request.params.name)
+        if (!prompt) {
+          throw new ProtocolError(ProtocolErrorCode.InvalidParams, `未知提示词：${request.params.name}`)
+        }
+        const args = request.params.arguments ?? {}
+        for (const spec of prompt.arguments ?? []) {
+          if (spec.required && (!args[spec.name] || !String(args[spec.name]).trim())) {
+            throw new ProtocolError(ProtocolErrorCode.InvalidParams, `提示词 ${prompt.name} 缺少必填参数：${spec.name}`)
+          }
+        }
+        return {
+          description: prompt.description,
+          messages: prompt.buildMessages(args),
+        }
+      })
+    }
 
     // Keep the existing order of document operations within each stdio connection.
     let tail: Promise<unknown> = Promise.resolve()
@@ -94,6 +250,31 @@ export function createToolServerFactory(
       const { name, arguments: args = {} } = request.params
       const pending = tail.then(async () => {
         ctx.mcpReq.signal.throwIfAborted()
+        const rawProgressToken = ctx.mcpReq._meta?.progressToken
+        const progressToken =
+          typeof rawProgressToken === 'string' || typeof rawProgressToken === 'number'
+            ? rawProgressToken
+            : undefined
+        const callOptions: MontreeSnapshotCallOptions = {
+          signal: ctx.mcpReq.signal,
+          ...(progressToken !== undefined
+            ? {
+                onProgress: ({ progress, total, message }) => {
+                  if (ctx.mcpReq.signal.aborted) return
+                  void ctx.mcpReq.notify({
+                    method: 'notifications/progress',
+                    params: {
+                      progressToken,
+                      progress,
+                      ...(total !== undefined ? { total } : {}),
+                      ...(message ? { message } : {}),
+                    },
+                  }).catch(() => undefined)
+                },
+              }
+            : {}),
+        }
+        const { codemodeDef, codemodeValidator, executeCodemode } = ensureCatalog()
         let result: CallToolResult
         if (name === MONTREE_CODEMODE_TOOL_NAME && codemodeDef && codemodeValidator && executeCodemode) {
           const started = performance.now()
@@ -103,7 +284,10 @@ export function createToolServerFactory(
             result = toolError(`工具参数无效：${validated.issues.map(issue => issue.message).join('；')}`)
           } else {
             try {
-              const execution = await executeCodemode(String(validated.value.code), ctx.mcpReq.signal)
+              const execution = await runWithSnapshotCallOptions(
+                callOptions,
+                () => executeCodemode(String(validated.value.code), ctx.mcpReq.signal),
+              )
               result = execution.result
               outputLimited = execution.outputLimited
             } catch (error) {
@@ -113,13 +297,25 @@ export function createToolServerFactory(
           recordCall(MONTREE_CODEMODE_TOOL_NAME, 'direct', started, result, outputLimited)
         } else {
           // Older Agent sessions can still hold direct schemas for deferred reads.
-          result = await invokeValidated(name, args, ctx.mcpReq._meta)
+          result = await runWithSnapshotCallOptions(
+            callOptions,
+            () => invokeValidated(name, args, ctx.mcpReq._meta),
+          )
         }
-        return server.projectCallToolResult(result, undefined)
+        return server.projectCallToolResult(attachStructuredContent(result), undefined)
       })
       tail = pending.catch(() => undefined)
       return pending
     }))
     return server
+  })
+
+  return Object.assign(createServer, {
+    notifyToolListChanged: async (): Promise<number> => {
+      if (activeServers.size === 0) return 0
+      const targets = Array.from(activeServers)
+      const results = await Promise.allSettled(targets.map(server => server.sendToolListChanged()))
+      return results.filter(item => item.status === 'fulfilled').length
+    },
   })
 }

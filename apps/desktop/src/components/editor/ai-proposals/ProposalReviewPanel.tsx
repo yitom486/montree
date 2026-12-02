@@ -20,7 +20,7 @@ export function ProposalReviewPanel({ document, onClose }: { document: TextDocum
   const line = (offset: number) => document.state.doc.lineAt(Math.min(offset, document.state.doc.length)).number
   const safe = (run: () => unknown) => { try { run() } catch (error) { console.warn('[proposals]', error) } }
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-l bg-background" aria-label="修改建议审阅面板" data-testid="proposal-review-panel">
+    <aside className="flex w-72 shrink-0 flex-col border-l bg-sidebar" aria-label="修改建议审阅面板" data-testid="proposal-review-panel">
       <div className="flex h-8 items-center justify-between border-b px-2 text-xs font-medium">
         <span>修改建议（{proposals.filter((item) => item.status === 'pending').length} 待审）</span>
         <Button size="icon-xs" variant="ghost" aria-label="收起审阅面板" onClick={onClose}><X /></Button>

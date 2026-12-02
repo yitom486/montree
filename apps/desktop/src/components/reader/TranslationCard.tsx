@@ -119,7 +119,7 @@ export function TranslationCard({
             {translation.phase === 'recognizing' ? '正在识别选中文字…' : '正在翻译…'}
           </div>
         ) : translation.phase === 'error' ? (
-          <p className="py-1 text-sm text-destructive">{translation.error || '翻译失败'}</p>
+          <p className="whitespace-pre-line py-1 text-xs leading-relaxed text-destructive">{translation.error || '翻译失败，请重试'}</p>
         ) : (
           <AssistantRuntimeProvider runtime={runtime}>
             <ThreadPrimitive.Root>

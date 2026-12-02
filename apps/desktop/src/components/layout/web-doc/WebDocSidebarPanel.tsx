@@ -32,7 +32,7 @@ export function WebDocSidebarPanel({
   return (
     <section
       className={cn(
-        'flex min-h-0 flex-col bg-sidebar',
+        'flex min-h-0 flex-col',
         collapsed ? 'shrink-0' : 'shrink-0 overflow-hidden',
       )}
     >
@@ -58,7 +58,7 @@ export function WebDocSidebarPanel({
       </button>
 
       {!collapsed && (
-        <div className="shrink-0 space-y-2 border-b border-border/60 bg-sidebar p-2.5">
+        <div className="shrink-0 space-y-2 border-b border-border/60 p-2.5">
           <WebDocUrlField onOpen={onOpenWebDoc} />
           {recent.length > 0 ? (
             <ul className="max-h-48 space-y-0.5 overflow-y-auto pr-1">

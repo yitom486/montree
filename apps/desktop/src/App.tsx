@@ -40,13 +40,13 @@ import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
 import { useDraftStore } from '@/stores/draft-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
+import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useWorkspaceIdentity } from '@/stores/workspace-store'
 import { useWebDocStore } from '@/stores/web-doc-store'
 import { baseName } from '@/lib/agent/context/collect-turn-context'
 import { registerReaderContent } from '@/lib/agent/context/reader-content-registry'
 import { getDocumentKind } from '@yitom/contracts'
 import { collectMarkdownImages } from '@/lib/agent/context/reader-visual-context'
-import { isMarkdownEditorFocused } from '@/lib/editor/editor-focus'
 import type { MarkdownHeading } from '@/lib/editor/markdown-headings'
 
 function App() {
@@ -64,7 +64,6 @@ function App() {
   const webDocMainRef = useRef<WebDocWorkspaceMainHandle>(null)
   const startupRestoreDoneRef = useRef(false)
   const theme = useEditorUiStore((state) => state.theme)
-  const toggleSidebar = useEditorUiStore((state) => state.toggleSidebar)
   const autoSaveEnabled = useAppSettingsStore((state) => state.autoSaveEnabled)
   const autoSaveIntervalMs = useAppSettingsStore((state) => state.autoSaveIntervalMs)
   const recentFiles = useAppSettingsStore((state) => state.recentFiles)
@@ -100,6 +99,7 @@ function App() {
     isFileBusy,
     openFile,
     openFolder,
+    openFolderPath,
     closeWorkspace,
     rescanWorkspace,
     openFileFromTree,
@@ -402,14 +402,6 @@ function App() {
       const key = event.key.toLowerCase()
       const code = event.code
 
-      if (mod && !event.shiftKey && !event.altKey && (key === 'b' || code === 'KeyB')) {
-        if (!isMarkdownEditorFocused()) {
-          event.preventDefault()
-          toggleSidebar()
-        }
-        return
-      }
-
       // 新建窗口：Ctrl+Shift+N（VS Code 同键位；Ctrl+N 留空，避免误触开窗）
       if (mod && event.shiftKey && !event.altKey && (key === 'n' || code === 'KeyN')) {
         event.preventDefault()
@@ -445,7 +437,7 @@ function App() {
 
     window.addEventListener('keydown', onKeyDown, { capture: true })
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
-  }, [filePath, handleOpenFind, handleOpenReplace, handleToggleQuickOpen, isMarkdownDocument, isTypstDocument, toggleSidebar])
+  }, [filePath, handleOpenFind, handleOpenReplace, handleToggleQuickOpen, isMarkdownDocument, isTypstDocument])
 
   useEffect(() => {
     if (readerDocumentKind && filePath) {
@@ -484,7 +476,7 @@ function App() {
       },
       // Markdown 只有一个单元，检索即整篇全文
       iterateUnits: async function* () {
-        yield { label: baseName(filePath), text: textDocument?.text ?? editorContentRef.current }
+        yield { label: baseName(filePath), flatIndex: 0, text: textDocument?.text ?? editorContentRef.current }
       },
     })
   }, [filePath, readerDocumentKind, webPageUrl, textDocument])
@@ -550,6 +542,15 @@ function App() {
         onAbout={() => setAboutOpen(true)}
         onNewWindow={() => appApi.newWindow()}
         onQuit={quitApp}
+        onDropFile={(droppedPath) => {
+          useReaderHudUiStore.getState().setIsLibraryOpen(false)
+          void openRecentFile(droppedPath)
+        }}
+        onDropFolder={(droppedDir) => {
+          useReaderHudUiStore.getState().setIsLibraryOpen(false)
+          useEditorUiStore.getState().setSidebarVisible(true)
+          void openFolderPath(droppedDir)
+        }}
         isDirty={isDirty}
       >
         {isWebDoc && webPageUrl ? (

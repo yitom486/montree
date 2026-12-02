@@ -41,6 +41,20 @@ export const DEFAULT_LIGHT_PRESET: ThemePresetId = 'paper-white'
 export const DEFAULT_DARK_PRESET: ThemePresetId = 'graphite-dark'
 export const THEME_BOOT_STORAGE_KEY = 'montree-theme-boot'
 
+/** 由 `globals.css` 从 `--theme-*` 派生的语义表面变量，避免内联样式阻塞窗口背景透出。 */
+export const DERIVED_SURFACE_CSS_VARS = [
+  '--background',
+  '--sidebar',
+  '--editor',
+  '--preview',
+  '--card',
+  '--secondary',
+  '--muted',
+  '--color-bg-base',
+  '--color-bg-surface',
+  '--color-bg-elevated',
+] as const
+
 interface PaletteSpec {
   id: ThemePresetId
   name: string
@@ -122,9 +136,6 @@ function buildCssVars(spec: PaletteSpec): Record<string, string> {
     '--theme-card': spec.bgSurface,
     '--theme-popover': spec.popover,
 
-    '--color-bg-base': spec.bgBase,
-    '--color-bg-surface': spec.bgSurface,
-    '--color-bg-elevated': spec.bgElevated,
     '--color-hud-bg': hudBg,
     '--color-hud-border': borderSubtle,
     '--color-border-subtle': borderSubtle,
@@ -142,17 +153,13 @@ function buildCssVars(spec: PaletteSpec): Record<string, string> {
 
     ...(isDark ? darkMarks : lightMarks),
 
-    '--background': spec.bgBase,
     '--foreground': spec.textPrimary,
-    '--card': spec.bgSurface,
     '--card-foreground': spec.textPrimary,
     '--popover': spec.popover,
     '--popover-foreground': spec.textPrimary,
     '--primary': spec.primary,
     '--primary-foreground': spec.primaryForeground,
-    '--secondary': spec.bgElevated,
     '--secondary-foreground': spec.textPrimary,
-    '--muted': spec.bgElevated,
     '--muted-foreground': spec.textMuted,
     '--accent': accentSubtle,
     '--accent-foreground': isDark ? spec.textPrimary : spec.primary,
@@ -163,9 +170,6 @@ function buildCssVars(spec: PaletteSpec): Record<string, string> {
     '--border': borderSubtle,
     '--input': isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(0, 0, 0, 0.10)',
     '--ring': spec.primary,
-    '--sidebar': spec.bgElevated,
-    '--editor': spec.bgSurface,
-    '--preview': spec.bgSurface,
   }
 }
 
@@ -460,6 +464,10 @@ export function applyThemePresetToRoot(
   root.classList.add(preset.appearance)
   root.dataset.themePreset = preset.id
   root.style.colorScheme = preset.appearance
+
+  for (const prop of DERIVED_SURFACE_CSS_VARS) {
+    root.style.removeProperty(prop)
+  }
 
   for (const [prop, value] of Object.entries(preset.cssVars)) {
     root.style.setProperty(prop, value)

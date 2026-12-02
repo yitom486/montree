@@ -143,7 +143,10 @@ export function PdfBookSearch({
         <Search className="size-4" aria-hidden />
       </Button>
       {open && !disabled ? (
-        <div className="absolute right-0 top-8 z-50 w-96 rounded-md border bg-popover p-2 shadow-md">
+        <div
+          data-overlay-surface="true"
+          className="absolute right-0 top-8 z-50 w-96 rounded-md border bg-popover p-2 shadow-md"
+        >
           <div className="flex items-center gap-1">
             <Input
               value={input}

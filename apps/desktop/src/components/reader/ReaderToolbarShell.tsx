@@ -125,7 +125,7 @@ export function ReaderToolbarShell({
   ]
 
   return (
-    <div data-testid="reader-toolbar" className="@container/reader-toolbar flex min-h-[42px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 bg-background px-3 py-1.5 select-none">
+    <div data-testid="reader-toolbar" className="@container/reader-toolbar flex min-h-[42px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/60 bg-sidebar/80 px-3 py-1.5 select-none">
       <div className="flex min-w-0 items-center gap-2">
         <ToolbarTip label="展开 / 收起目录">
           <Button
@@ -137,11 +137,11 @@ export function ReaderToolbarShell({
             onClick={onTocToggle}
           >
             <List className="size-3.5" aria-hidden="true" />
-            <span className="hidden @min-[560px]/reader-toolbar:inline">目录</span>
+            <span className="sr-only">目录</span>
           </Button>
         </ToolbarTip>
         {!center && currentTitle ? (
-          <span className="hidden max-w-48 truncate text-xs text-muted-foreground @min-[640px]/reader-toolbar:inline" title={currentTitle}>
+          <span className="hidden max-w-48 truncate text-xs text-muted-foreground @min-[720px]/reader-toolbar:inline" title={currentTitle}>
             {currentTitle}
           </span>
         ) : null}

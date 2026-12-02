@@ -87,18 +87,19 @@ interface SettingsDialogProps {
   initialTab?: SettingsTabId
 }
 
-function TranslationConfigMenu({ label, value, options, disabled, onChange }: {
+function TranslationConfigMenu({ label, value, options, disabled, fallbackLabel = '所选配置已不可用', onChange }: {
   label: string
   value: string
   options: Array<{ value: string; name: string }>
   disabled: boolean
+  fallbackLabel?: string
   onChange: (value: string) => void
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="outline" size="sm" aria-label={label} disabled={disabled} className="max-w-56 gap-2">
-          <span className="truncate">{options.find((option) => option.value === value)?.name ?? '所选配置已不可用'}</span>
+          <span className="truncate">{options.find((option) => option.value === value)?.name ?? fallbackLabel}</span>
           <ChevronDown className="size-3.5 shrink-0" />
         </Button>
       </DropdownMenuTrigger>
@@ -588,6 +589,18 @@ export function SettingsDialog({
                     />
                   </SettingRow>
                   <SettingRow
+                    title="翻译 Agent"
+                    description="单独选择翻译 Agent，自动读取可用模型。未安装或未登录不影响正常阅读与主聊天。"
+                  >
+                    <TranslationConfigMenu
+                      label="翻译 Agent"
+                      value={translationConfig.runtimeId}
+                      options={translationRuntimeOptions}
+                      disabled={false}
+                      onChange={setTranslationRuntime}
+                    />
+                  </SettingRow>
+                  <SettingRow
                     title="翻译模型"
                     description="可选择轻量模型，下一次翻译生效。模型列表来自当前 Agent。"
                   >
@@ -596,6 +609,7 @@ export function SettingsDialog({
                       value={translationConfig.model}
                       options={[{ value: '', name: '运行时默认模型' }, ...(translationConfig.modelOption?.options ?? [])]}
                       disabled={translationConfig.loading}
+                      fallbackLabel={translationConfig.ready ? '所选配置已不可用' : (translationConfig.model || '运行时默认模型')}
                       onChange={(value) => {
                         setTranslationModel(translationConfig.runtimeId, value)
                         setTranslationThought(translationConfig.runtimeId, TRANSLATION_LOWEST_THOUGHT)
@@ -617,31 +631,37 @@ export function SettingsDialog({
                         ...(translationConfig.thoughtOption?.options ?? []),
                       ]}
                       disabled={translationConfig.loading}
+                      fallbackLabel={translationConfig.ready ? '所选配置已不可用' : (translationConfig.thought || '最低可用（推荐）')}
                       onChange={(value) => setTranslationThought(translationConfig.runtimeId, value)}
                     />
                   </SettingRow>
                   {translationConfig.loading ? <p role="status" className="text-xs text-muted-foreground">正在读取翻译模型配置…</p> : null}
-                  {translationConfig.authMethods ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => setTranslationAuthOpen(true)}>登录翻译 Agent</Button>
-                  ) : null}
                   {translationConfig.error ? (
-                    <div role="alert" className="flex items-center justify-between gap-2 text-xs text-destructive">
-                      <span>{translationConfig.error}</span>
-                      <Button type="button" size="xs" variant="ghost" onClick={() => void translationConfig.refresh()}>重试读取</Button>
+                    <div
+                      role="status"
+                      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                    >
+                      <span className="min-w-0 flex-1 leading-relaxed">
+                        {translationConfig.error}（暂未配置翻译模型不影响正常阅读与主聊天）
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {translationConfig.authMethods ? (
+                          <Button type="button" size="xs" variant="outline" onClick={() => setTranslationAuthOpen(true)}>
+                            登录翻译 Agent
+                          </Button>
+                        ) : null}
+                        <Button type="button" size="xs" variant="ghost" onClick={() => void translationConfig.refresh()}>
+                          重试读取
+                        </Button>
+                      </div>
+                    </div>
+                  ) : translationConfig.authMethods ? (
+                    <div className="mt-2 flex items-center justify-end">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setTranslationAuthOpen(true)}>
+                        登录翻译 Agent
+                      </Button>
                     </div>
                   ) : null}
-                  <SettingRow
-                    title="翻译 Agent"
-                    description="单独选择翻译 Agent，自动读取可用模型。与右侧聊天的连接和设置互相独立。"
-                  >
-                    <TranslationConfigMenu
-                      label="翻译 Agent"
-                      value={translationConfig.runtimeId}
-                      options={translationRuntimeOptions}
-                      disabled={false}
-                      onChange={setTranslationRuntime}
-                    />
-                  </SettingRow>
                   <AgentAuthDialog
                     key={translationConfig.runtimeId}
                     open={translationAuthOpen && Boolean(translationConfig.authMethods)}

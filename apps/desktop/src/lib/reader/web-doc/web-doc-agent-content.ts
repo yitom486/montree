@@ -77,7 +77,7 @@ export async function readWebDocUnitByIndex(units: readonly ReaderUnit[], flatIn
     const page = await fetchPage(unit.href, Boolean(fragment))
     const text = fragment ? sectionText(page.bodyHtml!, fragment) : page.text
     if (!text.trim()) throw new Error('目标章节正文为空')
-    return { label: unit.label, href: unit.href, text }
+    return { label: unit.label, flatIndex, href: unit.href, text }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     throw new Error('未能读取网页章节「' + unit.label + '」（index=' + flatIndex + '）；URL: ' + unit.href + '；原因：' + reason)

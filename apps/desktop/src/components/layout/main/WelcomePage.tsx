@@ -54,7 +54,7 @@ export function WelcomePage({
   onOpenWebDoc,
 }: WelcomePageProps) {
   return (
-    <div className="flex h-full min-h-0 flex-col items-center justify-center overflow-auto bg-editor px-6 py-10">
+    <div className="flex h-full min-h-0 flex-col items-center justify-center overflow-auto px-6 py-10">
       <div className="w-full max-w-lg space-y-8">
         <div className="space-y-2 text-center">
           <h1 className="text-2xl font-semibold tracking-tight">{APP_TITLE}</h1>
@@ -74,6 +74,9 @@ export function WelcomePage({
             hint="Ctrl+Shift+O · 在侧栏浏览工作区"
             onClick={onOpenFolder}
           />
+          <p className="pt-1 text-center text-xs text-muted-foreground">
+            也可以直接将文件或文件夹拖入当前窗口打开
+          </p>
         </div>
 
         <section className="space-y-2">

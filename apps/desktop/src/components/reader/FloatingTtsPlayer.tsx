@@ -354,8 +354,9 @@ export function FloatingTtsPlayer({ onOpenSettings }: FloatingTtsPlayerProps = {
         {/* 收起态悬停胶囊（显示书名与当前时间） */}
         {isPlayerCollapsed && isHovered && (
           <div
+            data-overlay-surface="true"
             className={cn(
-              'absolute top-1/2 -translate-y-1/2 flex items-center gap-2 rounded-full border border-primary/30 bg-background/95 px-3 py-1 shadow-xl backdrop-blur-md animate-in fade-in duration-150 whitespace-nowrap',
+              'absolute top-1/2 -translate-y-1/2 flex items-center gap-2 rounded-full border border-primary/30 bg-popover/95 px-3 py-1 shadow-xl backdrop-blur-md animate-in fade-in duration-150 whitespace-nowrap',
               currentPos.x > windowSize.width / 2
                 ? 'right-[54px] slide-in-from-right-2'
                 : 'left-[54px] slide-in-from-left-2',
@@ -384,8 +385,9 @@ export function FloatingTtsPlayer({ onOpenSettings }: FloatingTtsPlayerProps = {
 
         {/* 核心圆形小球（48x48，SVG 环形进度圈，点击开合，长按拖动） */}
         <div
+          data-overlay-surface="true"
           className={cn(
-            'relative flex size-12 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-background/90 shadow-2xl backdrop-blur-xl transition-all duration-200 hover:scale-105 active:scale-95',
+            'relative flex size-12 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-popover/90 shadow-2xl backdrop-blur-xl transition-all duration-200 hover:scale-105 active:scale-95',
             !isPlayerCollapsed && 'ring-2 ring-primary border-primary bg-primary/10 shadow-primary/20',
             isSpeaking && !isPlayerCollapsed && 'ring-2 ring-primary/40',
           )}
@@ -448,9 +450,10 @@ export function FloatingTtsPlayer({ onOpenSettings }: FloatingTtsPlayerProps = {
             width: `${PANEL_WIDTH}px`,
           }}
           className={cn(
-            'flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-background/95 shadow-2xl backdrop-blur-xl transition-all duration-200 animate-in fade-in zoom-in-95',
+            'flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-popover/95 shadow-2xl backdrop-blur-xl transition-all duration-200 animate-in fade-in zoom-in-95',
             dockSide === 'left' ? 'origin-right' : 'origin-left',
           )}
+          data-overlay-surface="true"
         >
           {/* 顶栏：拖拽手柄、标题与功能按钮 */}
           <div

@@ -1381,13 +1381,47 @@ export interface WebDocReaderDocumentOptions {
   transparentBackground?: boolean
 }
 
+function applyWebDocLayoutOptions(
+  layoutCss: string,
+  theme: EpubThemeMode,
+  options?: WebDocReaderDocumentOptions,
+): string {
+  const basePalette = READER_PALETTE[theme]
+  const targetBg = options?.transparentBackground
+    ? 'transparent'
+    : (options?.paletteOverride?.bg ?? basePalette.pageBackground)
+
+  let next = layoutCss.replaceAll(
+    `background-color: ${basePalette.pageBackground} !important;`,
+    `background-color: ${targetBg};`,
+  )
+
+  if (options?.paletteOverride) {
+    const p = options.paletteOverride
+    next = next
+      .replaceAll(`color: ${basePalette.text} !important;`, `color: ${p.text} !important;`)
+      .replaceAll(`color: ${basePalette.h1} !important;`, `color: ${p.text} !important;`)
+      .replaceAll(`color: ${basePalette.h2} !important;`, `color: ${p.text} !important;`)
+      .replaceAll(`color: ${basePalette.h3} !important;`, `color: ${p.text} !important;`)
+      .replaceAll(`color: ${basePalette.link} !important;`, `color: ${p.link} !important;`)
+      .replaceAll(`color: ${basePalette.linkHover} !important;`, `color: ${p.linkHover} !important;`)
+  }
+
+  return next
+}
+
 export function buildWebDocReaderDocument(
   content: Pick<WebDocPageContent, 'title' | 'bodyHtml' | 'baseUrl'>,
   theme: EpubThemeMode,
   typography: ReaderTypography = DEFAULT_READER_TYPOGRAPHY,
   options?: WebDocReaderDocumentOptions,
 ): string {
-  const layoutCss = buildReaderLayoutCss(theme, typography)
+  const layoutCss = applyWebDocLayoutOptions(
+    buildReaderLayoutCss(theme, typography),
+    theme,
+    options,
+  )
+  const colorScheme = theme === 'dark' ? 'dark' : 'light'
   const codeBlockCss = buildWebDocCodeBlockCss(theme)
   const inlineCodeCss = buildWebDocInlineCodeCss(theme)
   const calloutCss = buildWebDocCalloutCss(theme)
@@ -1446,6 +1480,7 @@ export function buildWebDocReaderDocument(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="${colorScheme}" />
   <title>${safeTitle}</title>
   ${buildWebDocKatexStyles()}
   <style>${layoutCss}</style>
@@ -1569,20 +1604,18 @@ export function buildWebDocReaderDocument(
       text-decoration: underline;
       opacity: 1;
     }
-    ${options?.paletteOverride ? `
-    html, body {
-      background: ${options.paletteOverride.bg} !important;
-      color: ${options.paletteOverride.text} !important;
+    html {
+      color-scheme: ${colorScheme};
     }
-    body a { color: ${options.paletteOverride.link} !important; }
-    body a:hover { color: ${options.paletteOverride.linkHover} !important; }
-    ` : ''}
-    ${options?.transparentBackground ? `
-    html, body {
-      background: transparent !important;
-      background-color: transparent !important;
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, currentColor 24%, transparent);
+      border-radius: 9999px;
     }
-    ` : ''}
+    ::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, currentColor 42%, transparent);
+    }
   </style>
 </head>
 <body><main id="montree-web-doc-content" class="web-doc-reader-content">${body}</main>${buildWebDocTabsRuntimeScript()}${buildWebDocPlaygroundRuntimeScript()}</body>

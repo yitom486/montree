@@ -10,6 +10,7 @@ import type {
 import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
 import { logAcpDiagnostic } from './diagnostics'
 import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
+import { currentSnapshotCallOptions, runWithSnapshotCallOptions } from './snapshot-call-context'
 
 export const MONTREE_CODEMODE_TOOL_NAME = 'montree_codemode'
 
@@ -24,6 +25,12 @@ const DIRECT_ONLY_UI_TOOLS = new Set([
   'montree_propose_mark',
   'montree_suggest_chapters',
   'montree_text_propose',
+])
+
+/** High-frequency direct read tools kept at top level while remaining callable inside Code Mode. */
+const TOP_LEVEL_READ_TOOLS = new Set([
+  'montree_capture_viewport',
+  'montree_get_selection',
 ])
 
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -82,16 +89,22 @@ export function createMontreeCodemodeDefinition(
   if (callable.length === 0) return null
 
   const modeLabel = mode === 'read-only' ? '只读编排' : '读写编排'
+  const readOnlyNames = callable.filter(tool => tool.annotations?.readOnlyHint === true).map(tool => tool.name)
+  const writeNames = callable.filter(tool => tool.annotations?.readOnlyHint !== true).map(tool => tool.name)
+  const indexLines = [
+    `- 只读工具（${readOnlyNames.length}）：${readOnlyNames.join('、')}`,
+    ...(writeNames.length > 0 ? [`- 写入工具（${writeNames.length}）：${writeNames.join('、')}`] : []),
+  ]
   return {
     name: MONTREE_CODEMODE_TOOL_NAME,
+    title: 'Montree Code Mode 编排沙箱',
     description: [
       `在隔离 QuickJS 沙箱中执行一段 JavaScript 异步函数体来编排 Montree 工具（当前模式：${modeLabel}）。支持顶层 await 与 return，无 Node / 文件系统 / 网络 / timer。`,
-      '- 调用工具：`await tools.<name>(args)`（支持 `Promise.all` 并发），只返回摘要或结果给对话，减少中间上下文开销；',
-      '- 发现工具：`return ALL_TOOLS.map(tool => tool.name)` 列出名称，`return await describeTool("montree_read")` 获取说明和参数签名；',
-      `- 文本输出默认最多 ${DEFAULT_MAX_OUTPUT_CHARS} 字符。montree_read(scope=search) 默认最多返回 ${DEFAULT_SEARCH_HITS} 条命中，可传 limit 调整。先保留位置和短摘录，按需读取命中章节。`,
-      '- 输出：`text(value)`、`image(img)`、`console.log(...)` 与 `return value`；`store(key, value)` / `load(key)` 可在同一连接内持久化 JSON；`exit()` 立即结束；',
-      '- 可选首行：`// @options: {"max_output_tokens": 4000, "timeout_ms": 30000}`；',
-      '- 注意：交互卡片与修改提议工具（`montree_present`、`montree_generate_diagram`、`montree_propose_mark`、`montree_suggest_chapters`、`montree_text_propose`）需直接调用，不可在脚本内调用；',
+      ...indexLines,
+      '- 发现与资源：`await searchTools(keyword?)` 搜索工具摘要；`ALL_TOOLS.map(tool => tool.name)` 列出名称；`await describeTool(name | names[])` 批量获取参数签名；`await readResource("montree://guides/..." | "montree://document/...")` 直读 MCP 2.0 规范与文档状态资源；',
+      '- 调用工具：`await tools.<name>(args)`（支持 `Promise.all` 并发），只返回摘要或结果给对话，减少中间上下文开销；声明了 `outputSchema` 的工具（如 `montree_get_selection`、`montree_list_marks`、`montree_inspect_content`）在沙箱内直接返回结构化对象，可直接读取字段；',
+      `- 输出与限制：文本输出默认上限 ${DEFAULT_MAX_OUTPUT_CHARS} 字符（可用首行 // @options: {"max_output_tokens": 4000, "timeout_ms": 30000} 调整）；montree_read(scope=search) 默认返回 ${DEFAULT_SEARCH_HITS} 条命中（可传 limit）；提供 text()/image()/console.log()/store()/load()/exit()；`,
+      '- 注意：`montree_get_selection` 与 `montree_capture_viewport` 及交互卡片/提议工具（`montree_present`、`montree_generate_diagram`、`montree_propose_mark`、`montree_suggest_chapters`、`montree_text_propose`）始终保留在顶层供单步直调；',
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -121,9 +134,11 @@ export function createMontreeToolCatalog(
   const codemode = createMontreeCodemodeDefinition(definitions, mode)
   if (!codemode) return { tools: definitions, codemode }
 
-  const deferred = new Set(selectCodemodeTools(definitions, 'read-only').map(tool => tool.name))
-  // Keep the image response directly accessible through the MCP client.
-  deferred.delete('montree_capture_viewport')
+  const deferred = new Set(selectCodemodeTools(definitions, mode).map(tool => tool.name))
+  // Keep high-frequency selection and viewport image responses directly accessible at top level.
+  for (const name of TOP_LEVEL_READ_TOOLS) {
+    deferred.delete(name)
+  }
   return { tools: [...definitions.filter(tool => !deferred.has(tool.name)), codemode], codemode }
 }
 
@@ -191,6 +206,7 @@ export function createMontreeCodemodeExecutor(options: {
   mode: Exclude<MontreeMcpCodeMode, 'off'>
   definitions: readonly InkdownMcpToolDefinition[]
   invokeValidated: (name: string, args: Record<string, unknown>) => Promise<CallToolResult>
+  readResource?: (uri: string) => Promise<string>
 }) {
   const callable = selectCodemodeTools(options.definitions, options.mode)
   const store: Record<string, unknown> = {}
@@ -235,11 +251,12 @@ export function createMontreeCodemodeExecutor(options: {
       MAX_MAX_OUTPUT_CHARS,
     )
 
+    const parentCallOptions = currentSnapshotCallOptions()
     const tools: CodemodeTool[] = callable.map((tool) => ({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema as CodemodeJsonSchema,
-      outputSchema: { type: 'string' },
+      outputSchema: (tool.outputSchema as CodemodeJsonSchema | undefined) ?? { type: 'string' },
       execute: async (rawArgs, { signal: toolSignal }) => {
         toolSignal.throwIfAborted()
         if (
@@ -252,7 +269,13 @@ export function createMontreeCodemodeExecutor(options: {
         if (tool.name === 'montree_read' && toolArgs.scope === 'search' && toolArgs.limit === undefined) {
           toolArgs.limit = DEFAULT_SEARCH_HITS
         }
-        const runCall = () => options.invokeValidated(tool.name, toolArgs)
+        const runCall = () => runWithSnapshotCallOptions(
+          {
+            signal: toolSignal,
+            ...(parentCallOptions?.onProgress ? { onProgress: parentCallOptions.onProgress } : {}),
+          },
+          () => options.invokeValidated(tool.name, toolArgs),
+        )
         const result =
           tool.annotations?.readOnlyHint === true
             ? await runCall()
@@ -266,43 +289,117 @@ export function createMontreeCodemodeExecutor(options: {
           throw new Error(text || `工具 ${tool.name} 执行失败`)
         }
         const image = extractResultImage(result)
+        if (!image && tool.outputSchema) {
+          if (result.structuredContent !== undefined) return result.structuredContent
+          const trimmed = text.trim()
+          if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+            try {
+              const parsedJson: unknown = JSON.parse(trimmed)
+              if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
+                return parsedJson
+              }
+            } catch {
+              // 保留原始文本
+            }
+          }
+        }
         return image ? { text, image } : text
       },
     }))
 
+    const findTool = (target: string) => callable.find(
+      (tool) => tool.name === target || toCodemodeIdentifier(tool.name) === target,
+    )
+
     const describeToolGlobal: CodemodeTool = {
       name: 'describeTool',
-      description: '返回指定可调用工具的说明与 TypeScript 参数签名',
+      description: '批量或单个返回指定可调用工具的说明与 TypeScript 参数签名',
       spread: true,
-      signature: '(name: string): Promise<string>',
+      signature: '(name: string | string[]): Promise<string>',
       execute: async (rawArgs) => {
         const list = Array.isArray(rawArgs) ? rawArgs : [rawArgs]
         const first = list[0]
-        const target =
-          typeof first === 'string'
-            ? first.trim()
-            : first && typeof first === 'object' && typeof (first as { name?: unknown }).name === 'string'
-              ? ((first as { name: string }).name).trim()
-              : ''
-        const found = callable.find(
-          (tool) => tool.name === target || toCodemodeIdentifier(tool.name) === target,
-        )
-        if (!found) {
-          throw new Error(`未找到可用工具: ${target || '(空)'}`)
+        const targets: string[] = Array.isArray(first)
+          ? first.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean)
+          : list.length > 1 && list.every((item): item is string => typeof item === 'string')
+            ? list.map(item => item.trim()).filter(Boolean)
+            : (() => {
+                const single =
+                  typeof first === 'string'
+                    ? first.trim()
+                    : first && typeof first === 'object' && typeof (first as { name?: unknown }).name === 'string'
+                      ? ((first as { name: string }).name).trim()
+                      : ''
+                return single ? [single] : []
+              })()
+
+        if (targets.length === 0) {
+          throw new Error('未找到可用工具: (空)')
         }
-        return renderToolSample({
-          name: found.name,
-          description: found.description,
-          inputSchema: found.inputSchema as CodemodeJsonSchema,
-          outputSchema: { type: 'string' },
-        }).trim()
+
+        return targets
+          .map((target) => {
+            const found = findTool(target)
+            if (!found) throw new Error(`未找到可用工具: ${target}`)
+            return renderToolSample({
+              name: found.name,
+              description: found.description,
+              inputSchema: found.inputSchema as CodemodeJsonSchema,
+              outputSchema: (found.outputSchema as CodemodeJsonSchema | undefined) ?? { type: 'string' },
+            }).trim()
+          })
+          .join('\n\n')
       },
+    }
+
+    const searchToolsGlobal: CodemodeTool = {
+      name: 'searchTools',
+      description: '按关键字过滤可调用工具，返回名称、标题与简短摘要的 JSON 字符串',
+      spread: true,
+      signature: '(keyword?: string): Promise<string>',
+      execute: (rawArgs) => {
+        const list = Array.isArray(rawArgs) ? rawArgs : [rawArgs]
+        const keyword = typeof list[0] === 'string' ? list[0].trim().toLowerCase() : ''
+        const hits = callable
+          .filter((tool) => {
+            if (!keyword) return true
+            return (
+              tool.name.toLowerCase().includes(keyword) ||
+              (tool.title ?? '').toLowerCase().includes(keyword) ||
+              tool.description.toLowerCase().includes(keyword)
+            )
+          })
+          .map((tool) => ({
+            name: tool.name,
+            ...(tool.title ? { title: tool.title } : {}),
+            readOnly: tool.annotations?.readOnlyHint === true,
+            summary: tool.description.length > 90 ? `${tool.description.slice(0, 90)}…` : tool.description,
+          }))
+        return JSON.stringify(hits)
+      },
+    }
+
+    const globals: CodemodeTool[] = [describeToolGlobal, searchToolsGlobal]
+    if (options.readResource) {
+      const readResourceFn = options.readResource
+      globals.push({
+        name: 'readResource',
+        description: '读取 Montree MCP 2.0 资源（如 montree://guides/present/react-artifact 或 montree://document/toc）',
+        spread: true,
+        signature: '(uri: string): Promise<string>',
+        execute: async (rawArgs) => {
+          const list = Array.isArray(rawArgs) ? rawArgs : [rawArgs]
+          const uri = typeof list[0] === 'string' ? list[0].trim() : ''
+          if (!uri) throw new Error('readResource 需要有效的资源 URI')
+          return await readResourceFn(uri)
+        },
+      })
     }
 
     const workerExits: Promise<void>[] = []
     const sandbox = new CodemodeSandbox({
       tools,
-      globals: [describeToolGlobal],
+      globals,
       timeoutMs,
       memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES,
       wasm: loadQuickJSWasm(resolveAsarSafePath('quickjs-wasi/quickjs.wasm')),

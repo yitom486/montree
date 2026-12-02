@@ -366,6 +366,13 @@ export function mapSpawnErrorToAppError(error: unknown, fallback: string): AppEr
     if (isLikelyBunMissingMessage(message)) {
       return { code: 'BUN_NOT_INSTALLED', message: bunNotInstalledMessage() }
     }
+    const enoentMatch = /^spawn\s+(.+?)\s+ENOENT\b/i.exec(message.trim())
+    if (enoentMatch) {
+      return {
+        code: 'ACP_SPAWN_ERROR',
+        message: `未找到命令 ${enoentMatch[1].trim()}，请先安装对应命令行工具并确认已加入系统 PATH，或切换为其他已安装的 Agent。`,
+      }
+    }
     const code =
       message.includes('超时') || message.toLowerCase().includes('timeout')
         ? 'ACP_TIMEOUT'

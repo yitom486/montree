@@ -549,7 +549,7 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
         >
           <div
             ref={containerRef}
-            className="h-full min-h-0 overflow-auto bg-[var(--color-bg-base)]"
+            className="h-full min-h-0 overflow-auto bg-editor"
             data-reader-viewport
             data-reader-surface="true"
             onClick={(event) => {
@@ -601,7 +601,7 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
                           />
                         ) : (
                           <div
-                            className="rounded-sm bg-white/80 shadow-md dark:bg-zinc-800/80"
+                            className="rounded-sm bg-card/85 shadow-md"
                             style={{
                               width: estimatedPageWidth,
                               height: estimatedPageHeight,

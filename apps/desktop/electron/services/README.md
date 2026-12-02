@@ -6,7 +6,7 @@
 
 | 文件 | 功能 |
 |------|------|
-| `file-service.ts` | 打开/保存对话框、读文本/二进制/图片、粘贴图、导出入口；图片扩展名含 PNG/JPG/WebP/AVIF/GIF/SVG/BMP/ICO/TIFF |
+| `file-service.ts` / `.test.ts` | 打开/保存对话框、拖放路径类型判定、读文本/二进制/图片、粘贴图、导出入口；图片扩展名含 PNG/JPG/WebP/AVIF/GIF/SVG/BMP/ICO/TIFF |
 | `image-formats.ts` | 主进程图片扩展名与 MIME 映射（与渲染端 `apps/desktop/src/lib/workspace/image-types.ts` 同步），供工作区扫描、对话框与图片读取共用 |
 | `terminal-service.ts` / `.test.ts` | 用户交互式 node-pty 会话管理、原生 Shell / WSL、输入/resize/输出游标、窗口隔离与进程清理；独立于 Agent 原生工具 |
 | `terminal-runtime.ts` | 终端服务实例，将输出事件送往所属窗口；退出应用统一释放 |

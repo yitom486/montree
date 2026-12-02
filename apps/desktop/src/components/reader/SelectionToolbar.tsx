@@ -162,7 +162,8 @@ export function SelectionToolbar({
 
   return (
     <div
-      className="fixed z-50 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-border/80 bg-background/90 p-1 shadow-2xl backdrop-blur-xl ring-1 ring-black/5 dark:ring-white/10 select-none animate-in fade-in zoom-in-95 duration-150"
+      data-overlay-surface="true"
+      className="fixed z-50 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-border/80 bg-popover/90 p-1 shadow-2xl backdrop-blur-xl ring-1 ring-black/5 dark:ring-white/10 select-none animate-in fade-in zoom-in-95 duration-150"
       style={{ left: x, top: Math.max(8, y - 48) }}
       role="toolbar"
       aria-label="选区操作"
@@ -212,8 +213,9 @@ export function SelectionToolbar({
           {paletteOpen ? (
             <div
               data-selection-toolbar-menu
+              data-overlay-surface="true"
               className={cn(
-                'absolute left-1/2 z-10 w-max -translate-x-1/2 rounded-xl border border-border/80 bg-card/95 p-1.5 text-card-foreground shadow-2xl backdrop-blur-xl',
+                'absolute left-1/2 z-10 w-max -translate-x-1/2 rounded-xl border border-border/80 bg-popover/95 p-1.5 text-popover-foreground shadow-2xl backdrop-blur-xl',
                 paletteBelow ? 'top-full mt-2' : 'bottom-full mb-2',
               )}
             >

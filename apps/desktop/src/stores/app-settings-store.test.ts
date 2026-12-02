@@ -59,9 +59,34 @@ it('翻译思考档按运行时持久化，旧设置使用最低可用策略并�
   expect(useAppSettingsStore.getState().translationThoughtByRuntime).toEqual({})
 })
 
-it('翻译 Agent 单独保存，旧设置使用 OpenCode，重启后恢复独立选择', async () => {
-  expect(useAppSettingsStore.getState().translationRuntimeId).toBe('opencode')
-  useAppSettingsStore.getState().setTranslationRuntime('codex-acp')
+it('翻译 Agent 默认使用 ChatGPT（codex-acp），旧版未配置 OpenCode 平滑迁移并保留已定制选择', async () => {
+  expect(useAppSettingsStore.getState().translationRuntimeId).toBe('codex-acp')
+  expect(useAppSettingsStore.getState().translationRuntimeConfigured).toBe(false)
+
+  // 历史默认落盘的未配置 opencode 自动迁移到 codex-acp
+  localStorage.setItem('markdown-editor-settings', JSON.stringify({
+    state: { translationRuntimeId: 'opencode' }, version: 0,
+  }))
   await useAppSettingsStore.persist.rehydrate()
   expect(useAppSettingsStore.getState().translationRuntimeId).toBe('codex-acp')
+
+  // 已为 opencode 配过模型或思考档的老用户保留 opencode
+  localStorage.setItem('markdown-editor-settings', JSON.stringify({
+    state: { translationRuntimeId: 'opencode', translationModelByRuntime: { opencode: 'fast-model' } }, version: 0,
+  }))
+  await useAppSettingsStore.persist.rehydrate()
+  expect(useAppSettingsStore.getState().translationRuntimeId).toBe('opencode')
+
+  // 用户主动选择 opencode 后持久化保留
+  useAppSettingsStore.getState().setTranslationRuntime('opencode')
+  await useAppSettingsStore.persist.rehydrate()
+  expect(useAppSettingsStore.getState().translationRuntimeId).toBe('opencode')
+  expect(useAppSettingsStore.getState().translationRuntimeConfigured).toBe(true)
+
+  // E2E / 其他自定义运行时保持原样
+  localStorage.setItem('markdown-editor-settings', JSON.stringify({
+    state: { translationRuntimeId: 'mock-window' }, version: 0,
+  }))
+  await useAppSettingsStore.persist.rehydrate()
+  expect(useAppSettingsStore.getState().translationRuntimeId).toBe('mock-window')
 })

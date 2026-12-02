@@ -251,7 +251,7 @@ export function PdfPageView({
       }}
     >
       {rendering && !hasCommittedPage ? (
-        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-sm bg-white/90 dark:bg-zinc-800/90">
+        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-sm bg-card/85">
           <Loader2 className="size-5 animate-spin text-muted-foreground" />
         </div>
       ) : null}

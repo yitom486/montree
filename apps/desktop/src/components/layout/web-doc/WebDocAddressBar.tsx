@@ -52,7 +52,7 @@ export function WebDocAddressBar({
         }}
         onBlur={() => setFocused(false)}
         className={cn(
-          'h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs',
+          'h-7 min-w-0 flex-1 rounded-md border border-input bg-card/70 px-2.5 text-xs',
           'shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
         )}
         placeholder="https://"

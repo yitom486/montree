@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { appApi } from '@/api/app-api'
 import { Minimize2 } from 'lucide-react'
 import { useDefaultLayout } from 'react-resizable-panels'
 import { ActivityBar } from '@/components/layout/ActivityBar'
@@ -18,6 +19,7 @@ import {
   ResizablePanelGroup,
 } from '@/components/ui/resizable'
 import { useCollapsiblePanelSync } from '@/hooks/workspace/useSidebarPanelSync'
+import { useWindowFileDrop } from '@/hooks/workspace/useWindowFileDrop'
 import type { MarkdownHeading } from '@/lib/editor/markdown-headings'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { AppBackgroundLayer } from '@/components/shared/AppBackgroundLayer'
@@ -68,6 +70,8 @@ export interface WorkspaceShellProps {
   onAbout: () => void
   onNewWindow: () => void
   onQuit: () => void
+  onDropFile?: (filePath: string) => void | Promise<void>
+  onDropFolder?: (folderPath: string) => void | Promise<void>
   children: ReactNode
 }
 
@@ -107,16 +111,26 @@ export function WorkspaceShell({
   onAbout,
   onNewWindow,
   onQuit,
+  onDropFile,
+  onDropFolder,
   children,
   isDirty = false,
 }: WorkspaceShellProps) {
+  const { isDraggingFiles } = useWindowFileDrop({
+    enabled: Boolean(onDropFile || onDropFolder),
+    onOpenFile: (filePath) => onDropFile?.(filePath),
+    onOpenFolder: (folderPath) => onDropFolder?.(folderPath),
+  })
   const [internalRemoteModalOpen, setInternalRemoteModalOpen] = useState(false)
   const [terminalVisible, setTerminalVisible] = useState(false)
   const [terminalMounted, setTerminalMounted] = useState(false)
   const [readerAvailable, setReaderAvailable] = useState(false)
   const [cardsHost, setCardsHost] = useState<HTMLDivElement | null>(null)
   const cardRailContext = useMemo(() => ({ host: cardsHost, setReaderAvailable }), [cardsHost])
-  const toggleTerminal = () => { setTerminalMounted(true); setTerminalVisible(value => !value) }
+  const toggleTerminal = useCallback(() => {
+    setTerminalMounted(true)
+    setTerminalVisible(value => !value)
+  }, [])
   const handleOpenRemoteModal = onOpenRemote || (() => setInternalRemoteModalOpen(true))
 
   const theme = useEditorUiStore((state) => state.theme)
@@ -163,7 +177,7 @@ export function WorkspaceShell({
     panelIds: ['sidebar', 'main', 'agent'],
   })
 
-  const handleToggleSidebar = () => {
+  const handleToggleSidebar = useCallback(() => {
     preserveScrollAnchor(() => {
       if (isLibraryOpen) {
         setIsLibraryOpen(false)
@@ -172,7 +186,7 @@ export function WorkspaceShell({
       }
       toggleSidebar()
     })
-  }
+  }, [isLibraryOpen, setIsLibraryOpen, setSidebarVisible, toggleSidebar])
 
   const handleSetSidebarVisible = (visible: boolean) => {
     preserveScrollAnchor(() => setSidebarVisible(visible))
@@ -182,7 +196,7 @@ export function WorkspaceShell({
     preserveScrollAnchor(() => setIsLibraryOpen(!isLibraryOpen))
   }
 
-  const handleToggleAgentPanel = () => {
+  const handleToggleAgentPanel = useCallback(() => {
     preserveScrollAnchor(() => {
       if (showCards && dockedAgentVisible) {
         useAcpUiStore.getState().openPanelAndFocusComposer()
@@ -190,7 +204,30 @@ export function WorkspaceShell({
         toggleAgentPanel()
       }
     })
+  }, [dockedAgentVisible, showCards, toggleAgentPanel])
+
+  const globalShortcutHandlersRef = useRef({
+    toggleSidebar: handleToggleSidebar,
+    toggleTerminal,
+    toggleAgent: handleToggleAgentPanel,
+  })
+  globalShortcutHandlersRef.current = {
+    toggleSidebar: handleToggleSidebar,
+    toggleTerminal,
+    toggleAgent: handleToggleAgentPanel,
   }
+
+  useEffect(() => {
+    return appApi.onGlobalAction((action) => {
+      if (action === 'toggle-sidebar') {
+        globalShortcutHandlersRef.current.toggleSidebar()
+      } else if (action === 'toggle-terminal') {
+        globalShortcutHandlersRef.current.toggleTerminal()
+      } else if (action === 'toggle-agent') {
+        globalShortcutHandlersRef.current.toggleAgent()
+      }
+    })
+  }, [])
 
   const handleLayoutChanged: typeof shellLayout.onLayoutChanged = (layout, meta) => {
     preserveScrollAnchor(() => shellLayout.onLayoutChanged(layout, meta))
@@ -198,31 +235,45 @@ export function WorkspaceShell({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.code === 'Backquote') {
-        event.preventDefault(); toggleTerminal(); return
+      const mod = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+      const code = event.code
+      if (mod && !event.shiftKey && !event.altKey && (code === 'KeyB' || key === 'b')) {
+        event.preventDefault()
+        handleToggleSidebar()
+        return
+      }
+      if (mod && !event.shiftKey && !event.altKey && (code === 'Backquote' || key === '`')) {
+        event.preventDefault()
+        toggleTerminal()
+        return
       }
       if (event.key === 'Escape' && zenMode) {
         preserveScrollAnchor(() => setZenMode(false))
         return
       }
-      if ((event.ctrlKey || event.metaKey) && event.altKey && event.key.toLowerCase() === 'z') {
+      if (mod && event.altKey && !event.shiftKey && (code === 'KeyZ' || key === 'z')) {
         event.preventDefault()
         preserveScrollAnchor(() => toggleZenMode())
         return
       }
-      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return
-      if (event.key.toLowerCase() !== 'a') return
-      event.preventDefault()
-      handleToggleAgentPanel()
+      if (!mod || !event.shiftKey || event.altKey) return
+      if (code === 'KeyA' || key === 'a') {
+        event.preventDefault()
+        handleToggleAgentPanel()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleToggleAgentPanel, zenMode, setZenMode, toggleZenMode])
+  }, [handleToggleAgentPanel, handleToggleSidebar, zenMode, setZenMode, toggleTerminal, toggleZenMode])
 
   return (
     <>
     <AppBackgroundLayer />
-    <div className="relative z-10 flex h-screen flex-col bg-background text-foreground overflow-hidden">
+    <div
+      data-app-shell="true"
+      className="relative z-10 flex h-screen flex-col bg-background text-foreground overflow-hidden"
+    >
       {!zenMode && (
         <AppTitleBar
           activeFilePath={isLibraryOpen ? '阅读馆' : activeFilePath}
@@ -412,8 +463,9 @@ export function WorkspaceShell({
       {zenMode && (
         <button
           type="button"
+          data-overlay-surface="true"
           onClick={() => preserveScrollAnchor(() => setZenMode(false))}
-          className="fixed bottom-4 right-4 z-50 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-background/85 hover:bg-background border border-border shadow-lg text-xs text-muted-foreground hover:text-foreground backdrop-blur-md transition-all cursor-pointer group animate-in fade-in"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-popover/90 hover:bg-popover border border-border shadow-lg text-xs text-muted-foreground hover:text-foreground backdrop-blur-md transition-all cursor-pointer group animate-in fade-in"
           title="退出沉浸禅模式 (Esc)"
         >
           <Minimize2 className="size-3.5 text-primary group-hover:scale-110 transition-transform" />
@@ -445,6 +497,23 @@ export function WorkspaceShell({
         onClose={() => setSelectedDiagram(null)}
         diagram={selectedDiagram}
       />
+
+      {isDraggingFiles && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/55 backdrop-blur-xs animate-in fade-in duration-100"
+        >
+          <div
+            data-overlay-surface="true"
+            className="mx-6 flex max-w-md flex-col items-center gap-1.5 rounded-2xl border-2 border-dashed border-primary/70 px-8 py-6 text-center shadow-xl"
+          >
+            <p className="text-sm font-medium text-foreground">松开以在当前窗口打开文件或文件夹</p>
+            <p className="text-xs text-muted-foreground">
+              支持 Markdown、PDF、EPUB、MOBI、Office、图片及工作区文件夹
+            </p>
+          </div>
+        </div>
+      )}
     </div>
     </>
   )

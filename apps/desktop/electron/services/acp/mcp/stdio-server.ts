@@ -65,7 +65,7 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
   const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\montree-${nonce}` : join(tmpdir(), `montree-${nonce}.sock`)
   const token = randomBytes(24).toString('hex')
   const health = new McpConnectionHealth()
-  const { factory, toolCount } = createScopedToolServer(
+  const { factory, toolCount, notifyToolListChanged } = createScopedToolServer(
     label,
     context,
     owner.purpose === 'translation' ? 'translation' : scope,
@@ -123,6 +123,7 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
   let closed = false
   const handle: MontreeMcpServerHandle = {
     health,
+    notifyToolListChanged,
     url: endpoint,
     authToken: token,
     close: async () => {

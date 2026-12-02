@@ -27,7 +27,7 @@ export function ReaderWorkspaceMain({
 }: ReaderWorkspaceMainProps) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <main className="min-h-0 flex-1 bg-editor">
+      <main className="min-h-0 flex-1">
         <Suspense
           fallback={
             <div className="flex h-full items-center justify-center text-muted-foreground">

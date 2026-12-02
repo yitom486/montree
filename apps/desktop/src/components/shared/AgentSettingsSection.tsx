@@ -163,14 +163,24 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
 
       <SettingRow
         title="MCP 工具编排模式"
-        description="控制内置 Montree MCP 工具的编排权限，下次连接或重连后生效。"
+        description="默认开启 Code Mode（只读编排），通过内置 QuickJS 沙箱按需发现并并发编排 Montree 工具；已连接时切换会通过 MCP 2.0 热通知刷新目录。"
       >
         <OptionButtons<MontreeMcpCodeMode>
           value={mcpCodeMode}
           options={MCP_CODE_MODE_OPTIONS}
           onChange={(mode) => {
             setMcpCodeMode(mode)
-            toast.message('已更新 MCP 工具编排模式，下次连接或重连后生效')
+            if (useAcpUiStore.getState().status === 'connected') {
+              void acpApi.setMcpCodeMode(mode).then((result) => {
+                if (!isOk(result)) {
+                  toast.error(result.error.message)
+                  return
+                }
+                toast.message('已更新 Code Mode（已通知刷新工具目录）')
+              })
+            } else {
+              toast.message('已更新 Code Mode，下次连接时生效')
+            }
           }}
         />
       </SettingRow>

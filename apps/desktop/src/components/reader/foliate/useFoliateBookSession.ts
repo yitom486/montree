@@ -42,6 +42,7 @@ import type { ReadingMark, AppError } from '@yitom/contracts'
 import type { CreateMarkAtParams } from '@/lib/agent/context/reader-marks-registry'
 import {
   applyDocTheme,
+  applyFoliateHostTheme,
   READING_PROGRESS_SAVE_MS,
   type FoliateTypography,
 } from './foliate-theme'
@@ -739,6 +740,7 @@ export function useFoliateBookSession({
         try {
           element.renderer?.setAttribute('flow', 'scrolled')
           element.renderer?.setAttribute('max-inline-size', '1040px')
+          applyFoliateHostTheme(element.renderer, themeRef.current, themePresetRef.current)
         } catch {}
 
         let restored = false
@@ -830,6 +832,7 @@ export function useFoliateBookSession({
   // 3. 主题、预设与排版动态更新
   useEffect(() => {
     if (!ready) return
+    applyFoliateHostTheme(viewRef.current?.renderer, theme, themePreset)
     getRenderedDocs().forEach(({ doc }) => {
       applyDocTheme(doc, theme, typography, {
         themePreset,
@@ -883,10 +886,18 @@ export function useFoliateBookSession({
         if (!adapter) return
         for (const section of adapter.sections) {
           const text = await adapter.loadSectionText(section.index)
-          const chapter = chaptersRef.current.find(
+          const flatIndex = chaptersRef.current.findIndex(
             (_, flat) => chapterSectionsRef.current[flat] === section.index,
           )
-          if (text) yield { label: chapter?.label ?? `第 ${section.index + 1} 节`, text }
+          const chapter = flatIndex >= 0 ? chaptersRef.current[flatIndex] : undefined
+          if (text) {
+            yield {
+              label: chapter?.label ?? `第 ${section.index + 1} 节`,
+              text,
+              ...(flatIndex >= 0 ? { flatIndex } : {}),
+              ...(chapter?.href ? { href: chapter.href } : {}),
+            }
+          }
         }
       },
       getUnitByIndex: async (flatIndex) => {

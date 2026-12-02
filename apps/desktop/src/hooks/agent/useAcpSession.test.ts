@@ -218,7 +218,7 @@ describe('useAcpSession shared turn controller', () => {
     expect(useAcpUiStore.getState().prompting).toBe(false)
   })
 
-  it('passes the active thread code mode to connect and records the declared capability', async () => {
+  it('does not forward legacy ACP PTC codeMode on connect', async () => {
     const state = useAcpUiStore.getState()
     state.setThreadCodeMode(state.activeThreadId, true)
     useAcpUiStore.setState({ status: 'disconnected', sessionId: null })
@@ -226,12 +226,12 @@ describe('useAcpSession shared turn controller', () => {
       phase: 'ready',
       runtimeId: 'deepseek',
       protocolVersion: 1,
-      sessionId: 'code-mode-session',
+      sessionId: 'unified-code-mode-session',
       codeModeSupported: true,
     }))
     await act(async () => { await session.connect('deepseek') })
-    expect(acpApi.connect).toHaveBeenCalledWith(expect.objectContaining({ codeMode: true }))
-    expect(useAcpUiStore.getState().codeModeSupported).toBe(true)
+    expect(acpApi.connect).toHaveBeenCalledWith(expect.objectContaining({ mcpCodeMode: 'read-only' }))
+    expect(vi.mocked(acpApi.connect).mock.calls[0]?.[0]).not.toHaveProperty('codeMode')
   })
 
   it('defaults mcpCodeMode to read-only and explicitly forwards off when selected', async () => {

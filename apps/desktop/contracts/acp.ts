@@ -25,7 +25,21 @@ export const ACP_V1_IPC = {
   listSessions: 'acp:v1:list-sessions',
   deleteSession: 'acp:v1:delete-session',
   setAntigravityMcpWriteTrust: 'acp:v1:set-antigravity-mcp-write-trust',
+  setMcpCodeMode: 'acp:v1:set-mcp-code-mode',
+  snapshotCancel: 'acp:v1:snapshot-cancel',
+  snapshotProgress: 'acp:v1:snapshot-progress',
 } as const
+
+export interface AcpSnapshotCancelEvent {
+  requestId: number
+}
+
+export interface AcpSnapshotProgressPayload {
+  requestId: number
+  progress: number
+  total?: number
+  message?: string
+}
 
 export interface AcpV1Capabilities {
   logout: boolean
@@ -71,4 +85,7 @@ export interface AcpV1API {
   listSessions: (payload?: { cwd?: string; cursor?: string }) => Promise<Result<AcpSessionPage, AppError>>
   deleteSession: (payload: { sessionId: string }) => Promise<Result<void, AppError>>
   setAntigravityMcpWriteTrust: (enabled: boolean) => Promise<Result<void, AppError>>
+  setMcpCodeMode: (mode: MontreeMcpCodeMode) => Promise<Result<{ notified: number }, AppError>>
+  onSnapshotCancel: (callback: (event: AcpSnapshotCancelEvent) => void) => () => void
+  reportSnapshotProgress: (payload: AcpSnapshotProgressPayload) => void
 }

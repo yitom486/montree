@@ -17,6 +17,17 @@ export function subscribeTranslationOutput(runtimeId: string, requestId: string,
   return () => { outputListeners.delete(key) }
 }
 
+export class TranslationTransportError extends Error {
+  constructor(
+    public readonly runtimeId: string,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'TranslationTransportError'
+  }
+}
+
 export class TranslationAuthRequiredError extends Error {
   constructor(public runtimeId: string, public methods: AcpAuthMethod[]) {
     super('翻译 Agent 需要认证，请在翻译设置中完成登录')
@@ -57,7 +68,7 @@ export function ensureTranslationConnection(runtimeId: string): Promise<'connect
   if (auth.has(runtimeId)) return Promise.resolve('auth-required')
   const task = (async () => {
     const result = await translationApi.connect(runtimeId)
-    if (!result.ok) throw new Error(result.error.message)
+    if (!result.ok) throw new TranslationTransportError(runtimeId, result.error.code, result.error.message)
     if (result.value.phase === 'needs_auth') {
       auth.set(runtimeId, result.value.authMethods)
       return 'auth-required' as const
@@ -72,7 +83,7 @@ export function ensureTranslationConnection(runtimeId: string): Promise<'connect
 
 export async function authenticateTranslation(runtimeId: string, methodId: string): Promise<void> {
   const result = await translationApi.authenticate({ runtimeId, methodId })
-  if (!result.ok) throw new Error(result.error.message)
+  if (!result.ok) throw new TranslationTransportError(runtimeId, result.error.code, result.error.message)
   connected.add(runtimeId)
   auth.delete(runtimeId)
 }

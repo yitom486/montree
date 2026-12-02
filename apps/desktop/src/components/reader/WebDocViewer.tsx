@@ -252,7 +252,7 @@ export const WebDocViewer = forwardRef<WebDocViewerHandle, WebDocViewerProps>(
     const readerHost = (
       <PaneErrorBoundary name="在线文档" filePath={pageUrl}>
         <div
-          className={cn('web-doc-viewer-host relative h-full min-h-0 bg-[var(--color-bg-base)]', `theme-${theme}`)}
+          className={cn('web-doc-viewer-host relative h-full min-h-0 bg-editor', `theme-${theme}`)}
           data-reader-viewport
           data-reader-surface="true"
           onClick={(event) => {
@@ -275,6 +275,7 @@ export const WebDocViewer = forwardRef<WebDocViewerHandle, WebDocViewerProps>(
             ref={iframeRef}
             title={displayTitle}
             className={cn('h-full w-full', !readerDocument && 'hidden')}
+            style={{ colorScheme: theme }}
             sandbox="allow-same-origin allow-scripts"
           />
         </div>

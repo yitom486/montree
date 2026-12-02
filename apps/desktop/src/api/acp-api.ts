@@ -5,6 +5,8 @@ import type {
   AcpAvailableCommandItem,
   AcpSessionModesState,
   AcpSessionPage,
+  AcpSnapshotCancelEvent,
+  AcpSnapshotProgressPayload,
   AcpV1Capabilities,
   MontreeMcpCodeMode,
 } from '../../contracts/acp'
@@ -336,5 +338,26 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP MCP 审批设置接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.setAntigravityMcpWriteTrust(enabled)
+  },
+
+  async setMcpCodeMode(mode: MontreeMcpCodeMode): Promise<Result<{ notified: number }, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1?.setMcpCodeMode) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP Code Mode 热切换接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.setMcpCodeMode(mode)
+  },
+
+  onSnapshotCancel(callback: (event: AcpSnapshotCancelEvent) => void): () => void {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.onSnapshotCancel !== 'function') {
+      return () => undefined
+    }
+    return window.montreeAcpV1.onSnapshotCancel(callback)
+  },
+
+  reportSnapshotProgress(payload: AcpSnapshotProgressPayload): void {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.reportSnapshotProgress !== 'function') {
+      return
+    }
+    window.montreeAcpV1.reportSnapshotProgress(payload)
   },
 }

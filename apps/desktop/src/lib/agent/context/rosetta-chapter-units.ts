@@ -51,6 +51,8 @@ export async function* iterateRosettaChapterUnits(
     yielded += 1
     yield {
       label: chapter.title,
+      flatIndex: chapter.index,
+      page: chapter.startPage,
       text: `【${chapter.title} · 第 ${chapter.startPage}-${chapter.endPage} 页】\n${formatRosettaBlocksForAgent(blocks)}`,
     }
   }

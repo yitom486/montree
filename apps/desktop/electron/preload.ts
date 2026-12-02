@@ -1,6 +1,11 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { FILE_DROP_IPC, type FileDropAPI } from '../contracts/file-drop'
 import { ACP_ELICITATION_IPC, type AcpElicitationAPI, type ElicitationEvent } from '../contracts/acp-elicitation'
-import { ACP_V1_IPC, type AcpV1API } from '../contracts/acp'
+import {
+  ACP_V1_IPC,
+  type AcpSnapshotCancelEvent,
+  type AcpV1API,
+} from '../contracts/acp'
 import { WEB_DOC_IMAGE_IPC, type WebDocImagesAPI } from '../contracts/web-doc'
 import { HN_FIND_DISCUSSION_IPC, type HnAPI } from '../contracts/hn'
 import {
@@ -516,6 +521,15 @@ const acpV1API: AcpV1API = {
   listSessions: payload => ipcRenderer.invoke(ACP_V1_IPC.listSessions, payload),
   deleteSession: payload => ipcRenderer.invoke(ACP_V1_IPC.deleteSession, payload),
   setAntigravityMcpWriteTrust: enabled => ipcRenderer.invoke(ACP_V1_IPC.setAntigravityMcpWriteTrust, enabled),
+  setMcpCodeMode: mode => ipcRenderer.invoke(ACP_V1_IPC.setMcpCodeMode, mode),
+  onSnapshotCancel: callback => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AcpSnapshotCancelEvent) => callback(payload)
+    ipcRenderer.on(ACP_V1_IPC.snapshotCancel, handler)
+    return () => {
+      ipcRenderer.removeListener(ACP_V1_IPC.snapshotCancel, handler)
+    }
+  },
+  reportSnapshotProgress: payload => ipcRenderer.send(ACP_V1_IPC.snapshotProgress, payload),
 }
 contextBridge.exposeInMainWorld('montreeAcpV1', acpV1API)
 const translationAPI: TranslationAPI = {
@@ -542,3 +556,14 @@ const translationAPI: TranslationAPI = {
   },
 }
 contextBridge.exposeInMainWorld('montreeTranslation', translationAPI)
+const fileDropAPI: FileDropAPI = {
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) ?? ''
+    } catch {
+      return ''
+    }
+  },
+  classifyPath: (targetPath) => ipcRenderer.invoke(FILE_DROP_IPC.classifyPath, targetPath),
+}
+contextBridge.exposeInMainWorld('montreeFileDrop', fileDropAPI)

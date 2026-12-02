@@ -32,7 +32,7 @@ export function WebDocUrlField({
         value={value}
         onChange={(event: ChangeEvent<HTMLInputElement>) => setValue(event.target.value)}
         className={cn(
-          'flex h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1 text-xs',
+          'flex h-8 min-w-0 flex-1 rounded-md border border-input bg-card/70 px-2.5 py-1 text-xs',
           'shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
         )}
         placeholder={placeholder}

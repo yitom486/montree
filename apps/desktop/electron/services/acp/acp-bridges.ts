@@ -13,6 +13,7 @@ import type {
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import { getAcpRuntimeAdapter } from './runtimes'
 import { currentAcpContext } from './acp-context'
+import { currentSnapshotCallOptions } from './mcp/snapshot-call-context'
 import { mapSpawnErrorToAppError } from '../bun-runtime'
 import {
   acpState,
@@ -210,10 +211,24 @@ export async function handleSnapshotRequest(
   if (!acpState.snapshotBridge) {
     throw new Error('Montree 快照桥未就绪，请稍后重试')
   }
+  const callOptions = currentSnapshotCallOptions()
+  callOptions?.signal?.throwIfAborted()
   acpState.snapshotRequestSeq += 1
   touchAcpSessionActivity()
   try {
-    return await acpState.snapshotBridge({ requestId: acpState.snapshotRequestSeq, resource, args })
+    const onProgress = callOptions?.onProgress
+      ? (update: Parameters<NonNullable<typeof callOptions.onProgress>>[0]) => {
+          touchAcpSessionActivity()
+          callOptions.onProgress?.(update)
+        }
+      : undefined
+    return await acpState.snapshotBridge({
+      requestId: acpState.snapshotRequestSeq,
+      resource,
+      args,
+      ...(callOptions?.signal ? { signal: callOptions.signal } : {}),
+      ...(onProgress ? { onProgress } : {}),
+    })
   } finally {
     touchAcpSessionActivity()
   }

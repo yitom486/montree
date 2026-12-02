@@ -17,7 +17,7 @@ export function WorkspaceDocumentArea({ children, mainRef, readerViewport, foote
   return (
     <div className="flex min-h-0 min-w-0 flex-1 bg-editor" data-testid="workspace-document-area">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <main ref={mainRef} data-reader-viewport={readerViewport || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-editor">
+        <main ref={mainRef} data-reader-viewport={readerViewport || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {children}
         </main>
         {footer}

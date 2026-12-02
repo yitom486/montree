@@ -18,10 +18,11 @@ describe('montree_text_propose', () => {
 })
 
 describe('DOCUMENT_TOOLS read-only annotations', () => {
-  it('marks all read-only and presentation tools as closed-world, non-destructive, and idempotent', () => {
+  it('marks all read-only and presentation tools as closed-world, non-destructive, and idempotent', async () => {
     const readOnlyNames = [
       'montree_markdown_guide',
       'montree_diagram_guide',
+      'montree_present_guide',
       'montree_text_read',
       'montree_table_read',
       'montree_ppt_read',
@@ -36,6 +37,9 @@ describe('DOCUMENT_TOOLS read-only annotations', () => {
         openWorldHint: false,
       })
     }
+    const readSnapshot = vi.fn(async () => '')
+    const guideResult = await callDocumentTool('montree_present_guide', { readSnapshot }, { topic: 'react-artifact' })
+    expect(guideResult.content[0].text).toContain('react-artifact')
     for (const name of ['montree_text_edit', 'montree_document_save']) {
       const tool = DOCUMENT_TOOLS.find((entry) => entry.name === name)
       expect(tool?.annotations).toMatchObject({ readOnlyHint: false })

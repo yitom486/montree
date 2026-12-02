@@ -228,6 +228,7 @@ export function usePdfAgentRegistry({
             const text = await readPageText(page, { allowAutoOcr })
             yield {
               label: `第 ${page} 页`,
+              page,
               text: formatPdfPageTextForAgent(page, total, text),
             }
           } catch {}

@@ -7,6 +7,7 @@ import {
   type ReaderLineHeight,
 } from '@yitom/reader-core'
 import {
+  DEFAULT_ACP_RUNTIME_ID,
   DEFAULT_PDF_OCR_SCALE,
   PDF_OCR_SCALE_OPTION_LABELS,
   type PdfOcrScale,
@@ -131,6 +132,8 @@ export interface AppSettingsState {
   /** 划词翻译目标语言（仅目标语言；源语言由模型自动判断） */
   translationTargetLang: TranslationTargetLang
   translationRuntimeId: string
+  /** 是否显式选择过翻译 Agent；用于区分历史自动写入的默认 opencode 与用户主动选择 */
+  translationRuntimeConfigured: boolean
   /** 翻译模型独立于聊天模型；按 ACP 运行时分桶，空串表示跟随运行时默认 */
   translationModelByRuntime: Record<string, string>
   /** 翻译独立思考档；未设置时选择 Agent 支持的最低档。 */
@@ -210,12 +213,16 @@ export const useAppSettingsStore = create<AppSettingsStore>()(
       aiInlineCompletion: true,
       inlineCompletionDisabledFiles: [],
       translationTargetLang: 'zh-CN',
-      translationRuntimeId: 'opencode',
+      translationRuntimeId: DEFAULT_ACP_RUNTIME_ID,
+      translationRuntimeConfigured: false,
       translationModelByRuntime: {},
       translationThoughtByRuntime: {},
       setAiInlineCompletion: (enabled) => set({ aiInlineCompletion: enabled }),
       setTranslationTargetLang: (lang) => set({ translationTargetLang: lang }),
-      setTranslationRuntime: (runtimeId) => set({ translationRuntimeId: runtimeId.trim() || 'opencode' }),
+      setTranslationRuntime: (runtimeId) => set({
+        translationRuntimeId: runtimeId.trim() || DEFAULT_ACP_RUNTIME_ID,
+        translationRuntimeConfigured: true,
+      }),
       setTranslationModel: (runtimeId, model) =>
         set((state) => ({
           translationModelByRuntime: {
@@ -364,11 +371,36 @@ export const useAppSettingsStore = create<AppSettingsStore>()(
         inlineCompletionDisabledFiles: state.inlineCompletionDisabledFiles,
         translationTargetLang: state.translationTargetLang,
         translationRuntimeId: state.translationRuntimeId,
+        translationRuntimeConfigured: state.translationRuntimeConfigured,
         translationModelByRuntime: state.translationModelByRuntime,
         translationThoughtByRuntime: state.translationThoughtByRuntime,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppSettingsState>
+        const translationModelByRuntime =
+          p.translationModelByRuntime && typeof p.translationModelByRuntime === 'object'
+            ? Object.fromEntries(
+                Object.entries(p.translationModelByRuntime).filter(([, value]) => typeof value === 'string'),
+              )
+            : {}
+        const translationThoughtByRuntime =
+          p.translationThoughtByRuntime && typeof p.translationThoughtByRuntime === 'object'
+            ? Object.fromEntries(Object.entries(p.translationThoughtByRuntime).filter(([, value]) => typeof value === 'string' && value.trim()))
+            : {}
+        const rawRuntimeId = typeof p.translationRuntimeId === 'string' ? p.translationRuntimeId.trim() : ''
+        // 旧版本曾默认持久化 'opencode'；若用户未显式切换也未为 opencode 配过模型/思考档，
+        // 则平滑迁移为默认第一个运行时 ChatGPT（codex-acp），保留 E2E 'mock-window' 等自定义选择。
+        const isLegacyUnconfiguredOpencode =
+          rawRuntimeId === 'opencode' &&
+          p.translationRuntimeConfigured !== true &&
+          !translationModelByRuntime.opencode &&
+          !translationThoughtByRuntime.opencode
+        const translationRuntimeId =
+          !rawRuntimeId || isLegacyUnconfiguredOpencode ? DEFAULT_ACP_RUNTIME_ID : rawRuntimeId
+        const translationRuntimeConfigured =
+          p.translationRuntimeConfigured === true ||
+          Boolean(translationModelByRuntime.opencode) ||
+          Boolean(translationThoughtByRuntime.opencode)
         return {
           ...current,
           ...p,
@@ -386,17 +418,10 @@ export const useAppSettingsStore = create<AppSettingsStore>()(
           translationTargetLang: TRANSLATION_TARGET_OPTIONS.some((item) => item.value === p.translationTargetLang)
             ? p.translationTargetLang!
             : 'zh-CN',
-          translationRuntimeId: typeof p.translationRuntimeId === 'string' && p.translationRuntimeId.trim() ? p.translationRuntimeId.trim() : 'opencode',
-          translationModelByRuntime:
-            p.translationModelByRuntime && typeof p.translationModelByRuntime === 'object'
-              ? Object.fromEntries(
-                  Object.entries(p.translationModelByRuntime).filter(([, value]) => typeof value === 'string'),
-                )
-              : {},
-          translationThoughtByRuntime:
-            p.translationThoughtByRuntime && typeof p.translationThoughtByRuntime === 'object'
-              ? Object.fromEntries(Object.entries(p.translationThoughtByRuntime).filter(([, value]) => typeof value === 'string' && value.trim()))
-              : {},
+          translationRuntimeId,
+          translationRuntimeConfigured,
+          translationModelByRuntime,
+          translationThoughtByRuntime,
         }
       },
     },

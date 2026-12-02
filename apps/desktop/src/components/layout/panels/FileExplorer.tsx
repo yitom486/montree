@@ -520,7 +520,7 @@ export function FileExplorer({
   return (
     <div
       className={cn(
-        'min-h-0 flex-col bg-sidebar',
+        'min-h-0 flex-col',
         collapsed ? 'flex shrink-0' : 'flex h-full flex-1 overflow-hidden',
       )}
     >
@@ -530,14 +530,17 @@ export function FileExplorer({
           className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:bg-accent/30 hover:text-foreground transition-colors rounded -ml-1 pl-1 py-0.5"
           onClick={onToggle}
           aria-expanded={!collapsed}
+          aria-label={workspaceRoot && rootName && !webMode ? `资源管理器 (${rootName})` : undefined}
           title={
-            collapsed
-              ? webMode
-                ? '展开在线文档'
-                : '展开资源管理器'
-              : webMode
-                ? '折叠在线文档'
-                : '折叠资源管理器'
+            !webMode && workspaceRoot && rootName
+              ? `${collapsed ? '展开' : '折叠'}资源管理器 · ${rootName} (${workspaceRoot})`
+              : collapsed
+                ? webMode
+                  ? '展开在线文档'
+                  : '展开资源管理器'
+                : webMode
+                  ? '折叠在线文档'
+                  : '折叠资源管理器'
           }
         >
           {collapsed ? (
@@ -547,11 +550,6 @@ export function FileExplorer({
           )}
           {webMode ? <Globe className="size-3.5 shrink-0" /> : <FolderOpen className="size-3.5 shrink-0" />}
           <span className="truncate">{webMode ? '在线文档' : '资源管理器'}</span>
-          {workspaceRoot && rootName && !webMode ? (
-            <span className="truncate text-[10px] font-normal normal-case text-muted-foreground/80">
-              ({rootName})
-            </span>
-          ) : null}
         </button>
         <div className="flex items-center gap-1 shrink-0 ml-1">
           {onHideSidebar ? (

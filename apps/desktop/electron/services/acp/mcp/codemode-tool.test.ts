@@ -111,11 +111,11 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       const { tools } = await client.listTools()
       const names = tools.map(tool => tool.name)
       expect(names).toEqual(expect.arrayContaining([
-        MONTREE_CODEMODE_TOOL_NAME, 'montree_text_edit', 'montree_text_propose',
-        'montree_present', 'montree_capture_viewport',
+        MONTREE_CODEMODE_TOOL_NAME, 'montree_get_selection', 'montree_text_edit',
+        'montree_text_propose', 'montree_present', 'montree_capture_viewport',
       ]))
       expect(names).not.toContain('montree_read')
-      expect(names).not.toContain('montree_text_read')
+      expect(names).not.toContain('montree_list_marks')
       expect(JSON.stringify(tools).length).toBeLessThan(JSON.stringify(ALL_FULL_TOOLS).length)
 
       const res1 = await client.callTool({
@@ -228,6 +228,22 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       return JSON.stringify({ applied: true, resource })
     })
     await withCodemodeServer('full', readSnapshot, async (client) => {
+      const { tools } = await client.listTools()
+      const names = tools.map((tool) => tool.name)
+      expect(names.sort()).toEqual([
+        'montree_capture_viewport',
+        MONTREE_CODEMODE_TOOL_NAME,
+        'montree_generate_diagram',
+        'montree_get_selection',
+        'montree_present',
+        'montree_propose_mark',
+        'montree_suggest_chapters',
+        'montree_text_propose',
+      ])
+      expect(names).not.toContain('montree_text_edit')
+      expect(names).not.toContain('montree_ppt_edit')
+      expect(names).not.toContain('montree_table_edit')
+
       const res = await client.callTool({
         name: MONTREE_CODEMODE_TOOL_NAME,
         arguments: {
@@ -247,6 +263,53 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       expect((res.content[0] as { text: string }).text).toContain('"applied":true')
       expect(readSnapshot).toHaveBeenCalledWith('text-read', expect.objectContaining({ documentPath: '/a.md' }))
       expect(readSnapshot).toHaveBeenCalledWith('text-edit', expect.objectContaining({ documentPath: '/a.md', revision: 2 }))
+    })
+  }, 20_000)
+
+  it('supports searchTools, batch describeTool, and readResource in QuickJS sandbox', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => {
+      if (resource === 'selection') {
+        return JSON.stringify({
+          selection: '选中段落',
+          excerpt: '前后句上下文 选中段落',
+          expanded: true,
+          selectionLength: 4,
+        })
+      }
+      return JSON.stringify({ toc: [{ label: 'Ch1' }] })
+    })
+    await withCodemodeServer('read-only', readSnapshot, async (client) => {
+      const res = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `
+            const found = JSON.parse(await searchTools('read'));
+            const docs = await describeTool(['montree_read', 'montree_get_selection']);
+            const selObj = await tools.montree_get_selection();
+            const [guide, toc] = await Promise.all([
+              readResource('montree://guides/present/react-artifact'),
+              readResource('montree://document/toc'),
+            ]);
+            return {
+              foundRead: found.some(item => item.name === 'montree_read'),
+              hasBothDocs: docs.includes('montree_read') && docs.includes('montree_get_selection'),
+              hasTypedOutput: docs.includes('selectionLength'),
+              structuredSelection: selObj.selection,
+              hasGuide: guide.includes('react-artifact'),
+              hasToc: toc.includes('Ch1'),
+            };
+          `,
+        },
+      })
+      expect(res.isError).toBeUndefined()
+      expect(JSON.parse((res.content[0] as { text: string }).text)).toEqual({
+        foundRead: true,
+        hasBothDocs: true,
+        hasTypedOutput: true,
+        structuredSelection: '选中段落',
+        hasGuide: true,
+        hasToc: true,
+      })
     })
   }, 20_000)
 })

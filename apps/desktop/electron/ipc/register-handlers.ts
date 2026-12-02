@@ -47,6 +47,8 @@ import type {
 } from '@yitom/contracts'
 import type { WebDocDiscoverTocPayload } from '@yitom/contracts'
 import { WEB_DOC_IMAGE_IPC, type WebDocImagePayload, type WebDocFetchPayloadWithMarkdown } from '../../contracts/web-doc'
+import { FILE_DROP_IPC } from '../../contracts/file-drop'
+import { classifyDroppedPath } from '../services/file-service'
 import { saveBinaryDocument } from '../services/binary-document-service'
 import type { SaveBinaryDocumentPayload } from '@yitom/contracts'
 import { handleSnapshotRequest } from '../services/acp/acp-bridges'
@@ -622,6 +624,12 @@ export function registerIpcHandlers(): void {
   })
 
   // --- 文件 / 工作区：打开、读写、树操作、导出、监听（经 WorkspaceHost 分发） ---
+  ipcMain.handle(FILE_DROP_IPC.classifyPath, (event, targetPath: string) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {
+      return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口解析拖入路径' })
+    }
+    return classifyDroppedPath(targetPath)
+  })
   ipcMain.handle(IPC.FILE_OPEN, (event, options?: OpenDialogOptions) =>
     getWorkspaceHostForWindow(event.sender.id).openDocument(options),
   )

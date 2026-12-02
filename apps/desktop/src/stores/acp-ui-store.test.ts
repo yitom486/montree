@@ -486,6 +486,7 @@ describe('acp-ui-store history + plan', () => {
   })
 
   it('hudDisplayMode 支持 docked / floating / capsule 三态流转与划选自动展开', () => {
+    expect(useAcpUiStore.getState().hudDisplayMode).toBe('docked')
     useAcpUiStore.getState().setHudDisplayMode('docked')
     expect(useAcpUiStore.getState().hudDisplayMode).toBe('docked')
     useAcpUiStore.getState().setHudDisplayMode('floating')

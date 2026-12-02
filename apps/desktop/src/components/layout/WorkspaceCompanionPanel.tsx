@@ -32,7 +32,7 @@ export function WorkspaceCompanionPanel({
     <Tabs
       value={showCards ? 'cards' : 'chat'}
       onValueChange={selectTab}
-      className="flex h-full min-w-0 flex-col gap-0 bg-background"
+      className="flex h-full min-w-0 flex-col gap-0 bg-sidebar"
       data-testid="workspace-companion-panel"
     >
       <div className="flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2">

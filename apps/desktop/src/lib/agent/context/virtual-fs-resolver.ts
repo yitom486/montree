@@ -176,6 +176,11 @@ function buildFocusedSnapshot(): MontreeFocusedSnapshot {
   return { activeDocument, reading: collectReadingState(activeDocument) }
 }
 
+export interface SnapshotResolveOptions {
+  signal?: AbortSignal
+  onProgress?: (update: { progress: number; total?: number; message?: string }) => void
+}
+
 /**
  * 把快照资源序列化成 Agent 能直接读的文本。
  * 全部取自渲染进程内存，不重新解析文件、不落盘。
@@ -183,7 +188,9 @@ function buildFocusedSnapshot(): MontreeFocusedSnapshot {
 export async function resolveMontreeSnapshot(
   resource: MontreeSnapshotResource,
   args?: MontreeSnapshotArgs,
+  options?: SnapshotResolveOptions,
 ): Promise<string> {
+  options?.signal?.throwIfAborted()
   switch (resource) {
     case 'document-save':
     case 'document-undo': {
@@ -233,29 +240,42 @@ export async function resolveMontreeSnapshot(
     case 'chapter.txt': {
       const readOpts = args as { maxChars?: number; offset?: number } | undefined
       if (getDocumentTools()?.kind === 'text') {
-        return JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'document', ...readOpts })))
+        const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'document', ...readOpts })))
+        options?.signal?.throwIfAborted()
+        return text
       }
-      return await readCurrentDocumentText(undefined, readOpts)
+      const text = await readCurrentDocumentText(undefined, readOpts)
+      options?.signal?.throwIfAborted()
+      return text
     }
     case 'viewport.txt': {
       const readOpts = args as { maxChars?: number; offset?: number } | undefined
       if (getDocumentTools()?.kind === 'text') {
-        return JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'viewport', maxChars: readOpts?.maxChars ?? 20000, ...readOpts })))
+        const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'viewport', maxChars: readOpts?.maxChars ?? 20000, ...readOpts })))
+        options?.signal?.throwIfAborted()
+        return text
       }
-      return await readViewportText(undefined, readOpts)
+      const text = await readViewportText(undefined, readOpts)
+      options?.signal?.throwIfAborted()
+      return text
     }
     case 'search':
-      return JSON.stringify(await searchReaderContent(args?.query ?? '', args?.limit), null, 2)
-    case 'content-audit':
-      return inspectIndexedContentForAgent(args?.query ?? '', args?.limit)
+      return JSON.stringify(await searchReaderContent(args?.query ?? '', args?.limit, options), null, 2)
+    case 'content-audit': {
+      const audited = await inspectIndexedContentForAgent(args?.query ?? '', args?.limit)
+      options?.signal?.throwIfAborted()
+      return audited
+    }
     case 'selection':
       return JSON.stringify(await readSelectionWithContext(), null, 2)
     case 'chapter': {
       const chapterArgs = args as { flatIndex?: number; title?: string; offset?: number; maxChars?: number } | undefined
       if (getDocumentTools()?.kind === 'text') {
-        return JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'section', ...(chapterArgs?.flatIndex !== undefined ? { flatIndex: chapterArgs.flatIndex } : {}), ...(chapterArgs?.title !== undefined ? { title: chapterArgs.title } : {}), ...(chapterArgs ?? {}) })))
+        const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'section', ...(chapterArgs?.flatIndex !== undefined ? { flatIndex: chapterArgs.flatIndex } : {}), ...(chapterArgs?.title !== undefined ? { title: chapterArgs.title } : {}), ...(chapterArgs ?? {}) })))
+        options?.signal?.throwIfAborted()
+        return text
       }
-      return JSON.stringify(
+      const chapterText = JSON.stringify(
         await readChapterByRef({
           flatIndex: chapterArgs?.flatIndex,
           title: chapterArgs?.title,
@@ -265,6 +285,8 @@ export async function resolveMontreeSnapshot(
         null,
         2,
       )
+      options?.signal?.throwIfAborted()
+      return chapterText
     }
     case 'marks':
       return JSON.stringify(

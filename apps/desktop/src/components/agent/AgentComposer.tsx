@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useChatComposerController } from '@yitom/chat-ui'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { fileApi } from '@/api/file-api'
+import { getDroppedFilePath } from '@/api/file-drop-api'
 import { extractClipboardImage } from '@/lib/editor/codemirror-paste-image'
 import {
   ACP_MAX_IMAGE_BYTES,
@@ -52,11 +53,6 @@ interface AgentComposerProps {
   onSubmit: (payload: AgentComposerSubmitPayload) => void
   onCancel: () => void
   toolbarStart: ReactNode
-}
-
-function filePathFromFile(file: File): string | undefined {
-  const withPath = file as File & { path?: string }
-  return typeof withPath.path === 'string' && withPath.path ? withPath.path : undefined
 }
 
 export function AgentComposer({
@@ -276,7 +272,7 @@ export function AgentComposer({
       if (files.length === 0) return
 
       for (const file of files) {
-        const path = filePathFromFile(file)
+        const path = getDroppedFilePath(file)
         const mime = file.type || mimeFromFileName(file.name)
 
         if (isImageMimeType(mime)) {
@@ -341,7 +337,7 @@ export function AgentComposer({
     <PromptInput onSubmit={() => { submit() }}
       data-slot="agent-composer"
       className={cn(
-        'relative min-w-0 [&_[data-slot=input-group]]:rounded-2xl [&_[data-slot=input-group]]:border-border/70 [&_[data-slot=input-group]]:bg-background [&_[data-slot=input-group]]:shadow-sm',
+        'relative min-w-0 [&_[data-slot=input-group]]:rounded-2xl [&_[data-slot=input-group]]:border-border/70 [&_[data-slot=input-group]]:bg-card/75 [&_[data-slot=input-group]]:shadow-sm',
         dragOver && 'border-emerald-500/60 ring-2 ring-emerald-500/20',
       )}
       onDragEnter={(e) => {

@@ -421,6 +421,17 @@ export function useFileOperations(onError?: (error: AppError) => void) {
 
   const openFolder = useCallback(() => openFolderMutation.mutateAsync(), [openFolderMutation])
 
+  const openFolderPath = useCallback(async (dirPath: string) => {
+    if (!isLocalWorkspaceId(workspaceIdRef.current)) {
+      await workspaceApi.disconnect()
+    }
+    const result = await rescanWorkspaceMutation.mutateAsync(dirPath)
+    if (isOk(result)) {
+      useAppSettingsStore.getState().setLastOpenedFolderPath(result.value.rootPath)
+    }
+    return result
+  }, [rescanWorkspaceMutation])
+
   const closeWorkspace = useCallback(() => {
     queryClient.setQueryData(queryKeys.workspaceOf(workspaceId), null)
     useAppSettingsStore.getState().setLastWorkspaceRoot(undefined)
@@ -825,6 +836,7 @@ export function useFileOperations(onError?: (error: AppError) => void) {
       saveFileAsMutation.isPending,
     openFile,
     openFolder,
+    openFolderPath,
     closeWorkspace,
     rescanWorkspace,
     openFileFromTree,

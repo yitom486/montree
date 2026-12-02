@@ -3,10 +3,12 @@ import { toast } from 'sonner'
 import { copyTextToClipboard } from '@yitom/reader-core'
 import { useAppSettingsStore, translationTargetLabel, type TranslationTargetLang } from '@/stores/app-settings-store'
 import {
+  formatTranslationError,
   hasUnreadableText,
   sendTranslationPrompt,
   TRANSLATION_MAX_INPUT_CHARS,
 } from '@/lib/agent/translation-session'
+import { TranslationAuthRequiredError, TranslationTransportError } from '@/lib/agent/translation-transport'
 import { translationNote } from '@/lib/agent/translation-result'
 
 import { useReaderTranslationStore, type ReaderTranslationState, type TranslationNoteWriter } from '@/stores/reader-translation-store'
@@ -138,8 +140,17 @@ export function useReaderTranslation(options: {
                 phase: 'error',
                 error:
                   result.status === 'auth-required'
-                    ? '请在设置的翻译区域完成 Agent 认证'
-                    : '翻译失败，请重试',
+                    ? formatTranslationError(new TranslationAuthRequiredError(runtimeId ?? '', []), runtimeId)
+                    : formatTranslationError(
+                        result.errorMessage
+                          ? new TranslationTransportError(
+                              runtimeId ?? '',
+                              result.errorCode ?? 'ACP_PROTOCOL_ERROR',
+                              result.errorMessage,
+                            )
+                          : undefined,
+                        runtimeId,
+                      ),
                 completedAt: Date.now(),
               }
             : previous,
@@ -151,7 +162,10 @@ export function useReaderTranslation(options: {
             ? {
                 ...previous,
                 phase: 'error',
-                error: !sourceReady && cause instanceof Error ? cause.message : '翻译失败，请重试',
+                error:
+                  !sourceReady && cause instanceof Error
+                    ? cause.message
+                    : formatTranslationError(cause, runtimeId),
                 completedAt: Date.now(),
               }
             : previous,

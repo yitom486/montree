@@ -9,13 +9,13 @@ import {
 } from './app-background'
 
 describe('app-background', () => {
-  it('clamps opacity and blur within safe readable bounds', () => {
+  it('clamps opacity and blur within safe readable bounds and defaults applyToReader', () => {
     const normalized = normalizeAppBackground({
       preset: 'aurora-mist',
       opacity: 0.99,
       blur: 100,
       fit: 'corner',
-      applyToReader: true,
+      applyToReader: false,
     })
 
     expect(normalized).toEqual({
@@ -23,9 +23,10 @@ describe('app-background', () => {
       opacity: BACKGROUND_OPACITY_MAX,
       blur: BACKGROUND_BLUR_MAX,
       fit: 'corner',
-      applyToReader: true,
+      applyToReader: false,
     })
 
+    expect(normalizeAppBackground({ preset: 'nebula-glow' }).applyToReader).toBe(true)
     expect(normalizeAppBackground({ preset: 'bogus', opacity: 0.001 }).preset).toBe('none')
     expect(normalizeAppBackground({ opacity: 0.001 }).opacity).toBe(BACKGROUND_OPACITY_MIN)
   })
@@ -41,15 +42,20 @@ describe('app-background', () => {
     ).toBeNull()
   })
 
-  it('builds live styles for built-in presets and custom corner illustration', () => {
-    const aura = resolveBackgroundLayerStyle(
-      { ...DEFAULT_APP_BACKGROUND, preset: 'aurora-mist', opacity: 0.2, blur: 6 },
-      'dark',
-      null,
-    )
-    expect(aura?.opacity).toBe(0.2)
-    expect(aura?.filter).toBe('blur(6px)')
-    expect(aura?.backgroundImage).toContain('radial-gradient')
+  it('builds live styles for all built-in presets and custom corner illustration', () => {
+    for (const appearance of ['light', 'dark'] as const) {
+      for (const preset of ['aurora-mist', 'paper-grain', 'blueprint-grid', 'nebula-glow'] as const) {
+        const style = resolveBackgroundLayerStyle(
+          { ...DEFAULT_APP_BACKGROUND, preset, opacity: 0.28, blur: 4 },
+          appearance,
+          null,
+        )
+        expect(style).not.toBeNull()
+        expect(style?.opacity).toBe(0.28)
+        expect(style?.filter).toBe('blur(4px)')
+        expect(style?.backgroundImage).toBeTruthy()
+      }
+    }
 
     const custom = resolveBackgroundLayerStyle(
       { ...DEFAULT_APP_BACKGROUND, preset: 'custom', fit: 'corner', opacity: 0.3, blur: 0 },

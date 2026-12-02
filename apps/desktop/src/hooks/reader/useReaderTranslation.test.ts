@@ -8,6 +8,7 @@ import { sendTranslationPrompt } from '@/lib/agent/translation-session'
 
 vi.mock('@/lib/agent/translation-session', async () => ({
   ...await import('@/lib/reader/text-quality'),
+  ...await import('@/lib/agent/translation-session'),
   sendTranslationPrompt: vi.fn(), TRANSLATION_MAX_INPUT_CHARS: 4000,
 }))
 vi.mock('@/stores/app-settings-store', () => ({
@@ -212,5 +213,24 @@ describe('translation OCR recovery', () => {
     expect(model.translation).toMatchObject({ phase: 'done', text: '译文', saveError: '磁盘不可写', saving: false })
     await act(async () => { await model.saveNote() })
     expect(model.translation).toMatchObject({ saved: true, saveError: undefined })
+  })
+
+  it('propagates friendly spawn and connection errors to translation card instead of generic failure', async () => {
+    vi.mocked(sendTranslationPrompt).mockResolvedValueOnce({
+      status: 'failed',
+      reply: '',
+      errorCode: 'ACP_SPAWN_ERROR',
+      errorMessage: '未检测到 OpenCode CLI（未找到命令 opencode）。请切换 Agent。',
+    })
+    await act(async () => { await model.translate(position) })
+    expect(model.translation).toMatchObject({
+      phase: 'error',
+      error: '未检测到 OpenCode CLI（未找到命令 opencode）。请切换 Agent。',
+    })
+
+    vi.mocked(sendTranslationPrompt).mockRejectedValueOnce(new Error('ACP connection closed'))
+    await act(async () => { await model.translate(position) })
+    expect(model.translation?.phase).toBe('error')
+    expect(model.translation?.error).toContain('翻译服务连接已中断')
   })
 })

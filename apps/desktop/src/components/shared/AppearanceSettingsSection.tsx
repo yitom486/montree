@@ -318,7 +318,7 @@ export function AppearanceSettingsSection() {
                 className="relative z-10 flex w-24 shrink-0 flex-col gap-1.5 border-r p-2.5"
                 style={{
                   borderColor: activePreset.cssVars['--border'],
-                  backgroundColor: `color-mix(in srgb, ${activePreset.cssVars['--theme-sidebar']} 56%, transparent)`,
+                  backgroundColor: `color-mix(in srgb, ${activePreset.cssVars['--theme-sidebar']} 48%, transparent)`,
                 }}
               >
                 <div className="h-2 w-12 rounded-full bg-current opacity-55" />
@@ -328,7 +328,7 @@ export function AppearanceSettingsSection() {
               <div
                 className="relative z-10 flex min-w-0 flex-1 flex-col justify-between p-2.5"
                 style={{
-                  backgroundColor: `color-mix(in srgb, ${activePreset.cssVars['--theme-editor']} 30%, transparent)`,
+                  backgroundColor: `color-mix(in srgb, ${activePreset.cssVars['--theme-editor']} 28%, transparent)`,
                 }}
               >
                 <div className="space-y-1">
@@ -420,7 +420,7 @@ export function AppearanceSettingsSection() {
 
             <SettingRow
               title="作用于阅读区正文"
-              description="默认仅作用于工作台与 Markdown 编辑区，保护长篇电子书/网页正文纯底阅读对比度。"
+              description="默认随窗口背景一同透出至网页与电子书正文；若使用高对比壁纸时希望正文保持纯色纸面，可关闭此项。"
             >
               <ToggleSwitch
                 checked={background.applyToReader}

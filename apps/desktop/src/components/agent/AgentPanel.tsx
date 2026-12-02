@@ -2,6 +2,7 @@ import { useRenderProbe } from '@/lib/perf/render-probe'
 import { subscribeAgentPrompts } from '@/lib/agent/agent-prompt-bus'
 import {
   ChevronDown,
+  Globe,
   Loader2,
   Settings2,
   Unplug,
@@ -108,16 +109,11 @@ export const AgentPanel = memo(function AgentPanel({
   const setPanelOpen = useAcpUiStore((s) => s.setPanelOpen)
   const setHudDisplayMode = useAcpUiStore((s) => s.setHudDisplayMode)
   const createThread = useAcpUiStore((s) => s.createThread)
-  const setThreadCodeMode = useAcpUiStore((s) => s.setThreadCodeMode)
-  const codeModeSupported = useAcpUiStore((s) => s.codeModeSupported)
   const logoutSupported = useAcpUiStore((s) => s.logoutSupported)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
   const antigravityTrustMontreeMcp = useAcpUiStore((s) => s.antigravityTrustMontreeMcp)
   const setAntigravityTrustMontreeMcp = useAcpUiStore((s) => s.setAntigravityTrustMontreeMcp)
-  const codeMode = useAcpUiStore(
-    (s) => s.threads.find((thread) => thread.id === s.activeThreadId)?.codeMode === true,
-  )
   const {
     connect,
     disconnect,
@@ -450,7 +446,7 @@ export const AgentPanel = memo(function AgentPanel({
       />
       <div className={cn(
         'flex min-h-0 flex-1 flex-col overflow-hidden',
-        embedded ? 'bg-background' : 'm-2 ml-1 rounded-xl border border-border/50 bg-sidebar/95 shadow-sm backdrop-blur-sm',
+        embedded ? 'bg-transparent' : 'm-2 ml-1 rounded-xl border border-border/50 bg-sidebar/95 shadow-sm backdrop-blur-sm',
       )}>
         <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/50 px-3">
         <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -463,7 +459,11 @@ export const AgentPanel = memo(function AgentPanel({
                 <button
                   type="button"
                   className="flex items-center gap-1 rounded px-1 -ml-1 text-sm font-semibold tracking-tight hover:bg-muted/70 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  title="点击切换 Agent 运行时"
+                  title={
+                    view.activeTitle
+                      ? `点击切换 Agent 运行时 · 当前会话：${view.activeTitle}`
+                      : '点击切换 Agent 运行时'
+                  }
                 >
                   <span className="truncate max-w-[130px]">{runtimeName}</span>
                   <ChevronDown className="size-3 text-muted-foreground shrink-0" />
@@ -529,13 +529,21 @@ export const AgentPanel = memo(function AgentPanel({
               <button
                 type="button"
                 onClick={() => setResourceKind('mcp')}
-                title="查看 MCP 连接与工具调用统计"
+                title="已连接 · 点击查看 MCP 与工具调用统计"
                 aria-label="已连接，查看 MCP 与工具详情"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-600 transition-colors hover:bg-emerald-500/25 dark:text-emerald-400"
+                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 transition-colors hover:bg-emerald-500/25 dark:text-emerald-400"
               >
-                <span className="size-1.5 rounded-full bg-emerald-500" />
-                {statusLabel}
+                <span className="size-2 rounded-full bg-emerald-500" />
+                <span className="sr-only">{statusLabel}</span>
               </button>
+            ) : view.status === 'disconnected' ? (
+              <span
+                title="未连接 · 点击右侧连接按钮开始会话"
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-muted"
+              >
+                <span className="size-2 rounded-full bg-muted-foreground/50" />
+                <span className="sr-only">{statusLabel}</span>
+              </span>
             ) : (
               <span
                 className={cn(
@@ -545,7 +553,6 @@ export const AgentPanel = memo(function AgentPanel({
                   view.status === 'awaiting_auth' &&
                     'bg-sky-500/15 text-sky-700 dark:text-sky-400',
                   view.status === 'error' && 'bg-destructive/15 text-destructive',
-                  view.status === 'disconnected' && 'bg-muted text-muted-foreground',
                 )}
               >
                 {view.status === 'connecting' ? (
@@ -555,19 +562,22 @@ export const AgentPanel = memo(function AgentPanel({
                     className={cn(
                       'size-1.5 rounded-full',
                       view.status === 'error' && 'bg-destructive',
-                      view.status === 'disconnected' && 'bg-muted-foreground/50',
                     )}
                   />
                 )}
                 {statusLabel}
               </span>
             )}
+            {!workspaceRoot ? (
+              <span
+                title="网页会话（无本地工作区）：可读在线文档，附加本地文件需先打开文件夹"
+                aria-label="网页会话说明"
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-sky-600/80 dark:text-sky-400/80"
+              >
+                <Globe className="size-3" />
+              </span>
+            ) : null}
           </div>
-          {view.activeTitle ? (
-            <p className="truncate text-[10px] text-muted-foreground" title={view.activeTitle}>
-              {view.activeTitle}
-            </p>
-          ) : null}
         </div>
         <div className="flex items-center gap-0.5">
           {view.status === 'connected' ? (
@@ -607,8 +617,6 @@ export const AgentPanel = memo(function AgentPanel({
             onInspectMcp={() => setResourceKind('mcp')}
             onInspectSkills={() => setResourceKind('skills')}
             actionDisabled={view.prompting}
-            codeModeSupported={codeModeSupported}
-            codeMode={codeMode}
             mcpCodeMode={mcpCodeMode}
             antigravityTrustMontreeMcp={antigravityTrustMontreeMcp}
             onChangeAntigravityMcpTrust={view.selectedRuntimeId === ANTIGRAVITY_RUNTIME_ID || view.selectedRuntimeId === 'agy' ? enabled => {
@@ -631,36 +639,34 @@ export const AgentPanel = memo(function AgentPanel({
               setMcpCodeMode(mode)
               const label =
                 mode === 'read-only'
-                  ? '已设为只读编排（推荐阅读）'
+                  ? '已设为 Code Mode 只读编排（推荐阅读）'
                   : mode === 'full'
-                    ? '已设为读写编排（含文档编辑）'
-                    : '已关闭 MCP 工具编排'
-              toast.message(
-                `${label}，下次连接或重连后生效`,
-                view.status === 'connected' && !view.prompting
-                  ? {
-                      action: {
-                        label: '立即重连',
-                        onClick: () => void syncAgentSessionToActiveThread(true),
-                      },
-                    }
-                  : undefined,
-              )
-            }}
-            onToggleCodeMode={(enabled) => {
-              setThreadCodeMode(useAcpUiStore.getState().activeThreadId, enabled)
-              toast.message(
-                enabled
-                  ? 'Code mode 已开启；仅对下次新建/恢复会话生效'
-                  : 'Code mode 已关闭；仅对下次新建/恢复会话生效',
-              )
+                    ? '已设为 Code Mode 读写编排（全工具精简）'
+                    : '已关闭 Code Mode（展示完整直出工具列表）'
+              if (view.status === 'connected') {
+                void acpApi.setMcpCodeMode(mode).then((result) => {
+                  if (!isOk(result)) {
+                    toast.error(result.error.message)
+                    return
+                  }
+                  toast.message(
+                    `${label}（已通知刷新工具目录）`,
+                    !view.prompting
+                      ? {
+                          action: {
+                            label: '立即重连',
+                            onClick: () => void syncAgentSessionToActiveThread(true),
+                          },
+                        }
+                      : undefined,
+                  )
+                })
+              } else {
+                toast.message(`${label}，下次连接时生效`)
+              }
             }}
             onNewThread={() => {
-              const previousCodeMode = useAcpUiStore
-                .getState()
-                .threads.find((thread) => thread.id === useAcpUiStore.getState().activeThreadId)?.codeMode
-              const nextId = createThread(workspaceRoot)
-              if (previousCodeMode) setThreadCodeMode(nextId, true)
+              createThread(workspaceRoot)
               void syncAgentSessionToActiveThread()
             }}
             onClearMessages={clearMessages}
@@ -687,12 +693,6 @@ export const AgentPanel = memo(function AgentPanel({
           )}
         </div>
       </div>
-
-      {!workspaceRoot ? (
-        <div className="shrink-0 border-b border-border/50 bg-sky-500/10 px-3 py-1.5 text-[10px] text-sky-800 dark:text-sky-300">
-          当前为网页会话（无本地工作区）；可读在线文档，附加本地文件需先打开文件夹
-        </div>
-      ) : null}
 
       <AgentMessageList
         bottomRef={bottomRef}
@@ -841,7 +841,7 @@ export const AgentPanel = memo(function AgentPanel({
                     >
                       <input
                         type="checkbox"
-                        className="size-3.5 accent-[hsl(var(--primary))]"
+                        className="size-3.5 accent-primary"
                         checked={proxySettings?.enabled ?? false}
                         disabled={view.status === 'connected' || view.status === 'connecting' || view.status === 'awaiting_auth'}
                         onChange={(e) => updateProxySettings({ enabled: e.target.checked })}
@@ -948,7 +948,7 @@ export const AgentPanel = memo(function AgentPanel({
                   >
                     <input
                       type="checkbox"
-                      className="size-3.5 shrink-0 accent-[hsl(var(--primary))]"
+                      className="size-3.5 shrink-0 accent-primary"
                       checked={suffixFastChecked}
                       disabled={configsDisabled || !suffixFastAvailable}
                       onChange={(e) => void handleSuffixFastChange(e.target.checked)}
@@ -962,7 +962,7 @@ export const AgentPanel = memo(function AgentPanel({
                   >
                     <input
                       type="checkbox"
-                      className="size-3.5 shrink-0 accent-[hsl(var(--primary))]"
+                      className="size-3.5 shrink-0 accent-primary"
                       checked={Boolean(fastToggle.currentValue)}
                       disabled={configsDisabled}
                       onChange={(e) => void handleConfigChange(fastToggle.configId, e.target.checked)}
@@ -1017,9 +1017,6 @@ export const AgentPanel = memo(function AgentPanel({
                   >
                     <span className="truncate">思考 {readonlyThinking}（只读）</span>
                   </button>
-                ) : null}
-                {view.status === 'connected' && primary.length === 0 ? (
-                  <span className="px-1 text-[10px] text-muted-foreground">无会话配置项</span>
                 ) : null}
               </div>
             </>

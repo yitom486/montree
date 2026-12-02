@@ -196,4 +196,35 @@ describe('normalizeWebDocInlineSvgs', () => {
       expect(doc.querySelector('.chartscatter-plot text')?.classList.contains('web-doc-svg-text')).toBe(true)
     }
   })
+
+  it('buildWebDocReaderDocument 同步 color-scheme 并直接替换背景与主题色板', () => {
+    const html = buildWebDocReaderDocument(
+      { title: 'Surface Test', bodyHtml: '<p>hello <a href="#top">link</a></p>', baseUrl: 'https://example.com' },
+      'dark',
+      undefined,
+      {
+        paletteOverride: {
+          bg: '#282a36',
+          text: '#f8f8f2',
+          muted: '#6272a4',
+          link: '#bd93f9',
+          linkHover: '#ff79c6',
+          border: 'rgba(255,255,255,0.12)',
+          codeBg: '#21222c',
+        },
+        transparentBackground: true,
+      },
+    )
+
+    expect(html).toContain('<meta name="color-scheme" content="dark" />')
+    expect(html).toContain('color-scheme: dark;')
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const styles = Array.from(doc.querySelectorAll('head style')).map((s) => s.textContent ?? '')
+    const layoutStyle = styles.find((s) => s.includes('scrollbar-gutter')) ?? ''
+    expect(layoutStyle).toContain('background-color: transparent;')
+    expect(layoutStyle).not.toContain('background-color: #26272b !important;')
+    expect(layoutStyle).toContain('color: #f8f8f2 !important;')
+    expect(layoutStyle).toContain('color: #bd93f9 !important;')
+    expect(styles[styles.length - 1]).not.toContain('background: transparent !important;')
+  })
 })

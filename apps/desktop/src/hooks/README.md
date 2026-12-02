@@ -78,6 +78,7 @@
 | `useSidebarPanelSync` | 布尔可见性 ↔ `react-resizable-panels` 折叠（`useCollapsiblePanelSync`） |
 | `useGlobalErrorHandlers` | 捕获未处理 Promise / `window.error`，并同步 verbose 日志开关 |
 | `useGitStatus` | 工作区 Git 状态、领先/落后 commit、分支名与一键 Push / Commit 操作（TanStack Query 自动缓存与刷新）；B3 加 `useGitDiff` / `useGitBranches` 独立查询（远端经 Ubuntu 执行） |
+| `useWindowFileDrop` / `.test.ts` | 窗口级外部文件/文件夹拖放打开（文件夹切工作区、文件直开不改现有工作区，自动避让聊天附件区/树拖拽/弹窗） |
 
 ## agent/
 

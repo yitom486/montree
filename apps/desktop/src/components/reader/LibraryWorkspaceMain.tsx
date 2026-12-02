@@ -218,7 +218,7 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
   return (
     <div
       data-testid="library-workspace-main"
-      className="flex h-full min-h-0 w-full flex-col bg-background text-foreground"
+      className="flex h-full min-h-0 w-full flex-col bg-editor text-foreground"
     >
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border/60 px-4">
         <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as LibraryPrimaryTab)}>

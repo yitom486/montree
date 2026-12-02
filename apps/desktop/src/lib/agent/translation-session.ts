@@ -1,8 +1,17 @@
 import { ensureSubsessionSession, sendSubsessionPrompt, type SubsessionEnsureOptions } from './acp-subsession'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
-import { ensureTranslationConnection, translationConnectionEpoch, translationClient, translationAuthError, subscribeTranslationOutput } from './translation-transport'
+import {
+  ensureTranslationConnection,
+  translationConnectionEpoch,
+  translationClient,
+  translationAuthError,
+  subscribeTranslationOutput,
+  TranslationAuthRequiredError,
+  TranslationTransportError,
+} from './translation-transport'
 import type { AcpConfigOption } from '@yitom/contracts'
 import { TRANSLATION_LOWEST_THOUGHT, translationModelOption, translationThoughtPatch } from './translation-config'
+import { findMontreeAcpRuntime } from './acp-runtimes'
 import { applyTranslationOutput, createTranslationTextStream, emptyTranslationOutput, type TranslationDetails } from './translation-result'
 export { hasUnreadableText } from '@/lib/reader/text-quality'
 
@@ -56,12 +65,57 @@ function sessionOptions(config: TranslationConfig, requestId = ''): SubsessionEn
   }
 }
 
+export function resolveTranslationRuntimeName(runtimeId?: string): string {
+  const id = runtimeId?.trim()
+  if (!id) return '翻译 Agent'
+  return findMontreeAcpRuntime(id)?.name ?? id
+}
+
+/** 将翻译链路（连接/启动/认证/超时/响应）的底层异常转为简洁可操作的中文提示。 */
+export function formatTranslationError(cause: unknown, runtimeId?: string): string {
+  const name = resolveTranslationRuntimeName(runtimeId)
+  if (cause instanceof TranslationAuthRequiredError) {
+    const authName = resolveTranslationRuntimeName(cause.runtimeId || runtimeId)
+    return `翻译 Agent（${authName}）尚未登录，请前往「设置 → AI 与 Agent」完成登录或切换其他 Agent。`
+  }
+  const code = cause instanceof TranslationTransportError ? cause.code : undefined
+  const rawMessage = cause instanceof Error ? cause.message.trim() : ''
+
+  if (code === 'UNAUTHORIZED') {
+    return `翻译 Agent（${name}）尚未登录，请前往「设置 → AI 与 Agent」完成登录或切换其他 Agent。`
+  }
+  if (code === 'BUN_NOT_INSTALLED') {
+    return `${name} 需要先安装 Bun 运行环境，请前往「设置 → AI 与 Agent」查看或切换其他翻译 Agent。`
+  }
+  if (code === 'ACP_SPAWN_ERROR' || /\bspawn\s+.+\s+ENOENT\b/i.test(rawMessage)) {
+    if (rawMessage && !/\bspawn\s+.+\s+ENOENT\b/i.test(rawMessage)) return rawMessage
+    return `未检测到 ${name} CLI，请在「设置 → AI 与 Agent」切换其他已安装的翻译 Agent。`
+  }
+  if (code === 'ACP_TIMEOUT' || /超时|timeout/i.test(rawMessage)) {
+    return '翻译请求超时，请检查网络连接或代理设置后重试。'
+  }
+  if (/ACP connection closed|connection closed|Transport closed/i.test(rawMessage)) {
+    return '翻译服务连接已中断，请重试；若持续失败，请在「设置 → AI 与 Agent」检查翻译 Agent 状态。'
+  }
+  if (/模型已不可用|思考档|配置应用失败|无效结果/.test(rawMessage)) {
+    return rawMessage
+  }
+  if (rawMessage && !/^(?:Error|TypeError):/i.test(rawMessage) && /[\u4e00-\u9fff]/.test(rawMessage)) {
+    return rawMessage
+  }
+  return '翻译失败，请重试；若持续失败，请在「设置 → AI 与 Agent」检查翻译 Agent 配置。'
+}
+
 /** 设置页只准备隐藏会话和读取配置，不发送模型请求。 */
 export async function prepareTranslationConfig(config: TranslationConfig): Promise<AcpConfigOption[]> {
+  const runtimeId = config.runtimeId ?? useAppSettingsStore.getState().translationRuntimeId
   const result = await ensureSubsessionSession(sessionOptions(config))
   if ('error' in result) {
-    if (result.error === 'auth-required') throw translationAuthError(config.runtimeId ?? useAppSettingsStore.getState().translationRuntimeId)
-    throw new Error('无法读取翻译模型配置')
+    if (result.error === 'auth-required') throw translationAuthError(runtimeId)
+    if (result.errorMessage) {
+      throw new TranslationTransportError(runtimeId, result.errorCode ?? 'ACP_PROTOCOL_ERROR', result.errorMessage)
+    }
+    throw new Error('暂时无法读取翻译模型列表，可稍后重试或切换其他翻译 Agent')
   }
   return result.configOptions
 }
@@ -101,6 +155,8 @@ export interface TranslationSendResult {
   status: 'ok' | 'auth-required' | 'failed'
   reply: string
   details?: TranslationDetails
+  errorCode?: string
+  errorMessage?: string
 }
 
 export async function sendTranslationPrompt(options: {
@@ -132,7 +188,14 @@ export async function sendTranslationPrompt(options: {
     canRetry: () => !receivedText,
   }, buildTranslationPrompt(text, options.targetLang))
   const translated = await stream.finish(first.reply)
-  if (!translated) return { status: first.status === 'auth-required' ? 'auth-required' : 'failed', reply: '' }
+  if (!translated) {
+    return {
+      status: first.status === 'auth-required' ? 'auth-required' : 'failed',
+      reply: '',
+      errorCode: first.errorCode,
+      errorMessage: first.errorMessage || (first.status === 'ok' ? '翻译服务返回了无效结果，请重试或在设置中切换翻译模型' : undefined),
+    }
+  }
   output = { ...output, text: translated.text, details: { ...output.details, sourceLanguage: translated.sourceLanguage } }
   options.onDetails?.(output.details)
   if (options.isActive?.() === false) return { status: 'ok', reply: output.text, details: output.details }

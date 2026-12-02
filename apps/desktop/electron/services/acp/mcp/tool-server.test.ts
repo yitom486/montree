@@ -1,16 +1,29 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { describe, expect, it, vi } from 'vitest'
+import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
 import { createScopedToolServer } from './montree-mcp-server'
+import { currentSnapshotCallOptions } from './snapshot-call-context'
 
-async function withTools(scope: 'full' | 'toc', readSnapshot: (resource: string) => Promise<string>, run: (client: Client) => Promise<void>) {
-  const { factory } = createScopedToolServer('test', { readSnapshot }, scope)
+async function withTools(
+  scope: 'full' | 'toc',
+  readSnapshot: (resource: string) => Promise<string>,
+  run: (client: Client, extra: { setMode: (mode: MontreeMcpCodeMode) => void; notify: () => Promise<number> }) => Promise<void>,
+  initialMode?: MontreeMcpCodeMode,
+) {
+  let mode: MontreeMcpCodeMode = initialMode ?? 'off'
+  const { factory, notifyToolListChanged } = createScopedToolServer(
+    'test',
+    { readSnapshot },
+    scope,
+    initialMode ? { getCodeMode: () => mode } : undefined,
+  )
   const server = factory()
   const client = new Client({ name: 'montree-test', version: '1' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   await server.connect(serverTransport)
   try {
     await client.connect(clientTransport)
-    await run(client)
+    await run(client, { setMode: (next) => { mode = next }, notify: notifyToolListChanged })
   } finally {
     await client.close()
     await server.close()
@@ -67,5 +80,127 @@ describe('SDK tool catalog', () => {
       expect(await client.callTool({ name: 'montree_read', arguments: { scope: 'toc' } })).toMatchObject({ isError: true })
       expect(readSnapshot).not.toHaveBeenCalled()
     })
+  })
+
+  it('exposes guide specs, live document resources, templates, prompts, structuredContent, and hot listChanged in full scope', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => {
+      if (resource === 'toc.json') return JSON.stringify({ chapterCount: 2, toc: [{ label: '序章' }] })
+      return 'ok'
+    })
+    await withTools('full', readSnapshot, async (client, { setMode, notify }) => {
+      const { resources } = await client.listResources()
+      expect(resources.map(resource => resource.uri)).toEqual([
+        'montree://guides/present',
+        'montree://guides/markdown',
+        'montree://guides/diagram',
+        'montree://document/toc',
+        'montree://document/viewport',
+        'montree://document/selection',
+        'montree://document/marks',
+      ])
+      const present = await client.readResource({ uri: 'montree://guides/present' })
+      expect(present.contents[0]).toMatchObject({
+        uri: 'montree://guides/present',
+        mimeType: 'text/markdown',
+        text: expect.stringContaining('react-artifact'),
+      })
+
+      const { resourceTemplates } = await client.listResourceTemplates()
+      expect(resourceTemplates.map(item => item.uriTemplate)).toEqual([
+        'montree://guides/diagram/{diagramType}',
+        'montree://guides/present/{topic}',
+      ])
+      const templated = await client.readResource({ uri: 'montree://guides/diagram/sequence' })
+      expect(templated.contents[0]).toMatchObject({
+        uri: 'montree://guides/diagram/sequence',
+        text: expect.stringContaining('montree_present'),
+      })
+
+      const liveToc = await client.readResource({ uri: 'montree://document/toc' })
+      expect(liveToc.contents[0]).toMatchObject({
+        uri: 'montree://document/toc',
+        mimeType: 'application/json',
+        text: expect.stringContaining('序章'),
+      })
+      await expect(client.readResource({ uri: 'montree://guides/missing' })).rejects.toThrow('未知资源 URI')
+
+      const { prompts } = await client.listPrompts()
+      expect(prompts.map(item => item.name)).toContain('montree_compare_chapters')
+      const promptResult = await client.getPrompt({ name: 'montree_cross_reference', arguments: { entity: 'Raft' } })
+      expect(promptResult.messages[0]?.content).toMatchObject({ type: 'text', text: expect.stringContaining('Raft') })
+      await expect(client.getPrompt({ name: 'montree_cross_reference', arguments: {} })).rejects.toThrow('缺少必填参数')
+
+      const toolRes = await client.callTool({ name: 'montree_read', arguments: { scope: 'toc' } })
+      expect(toolRes.structuredContent).toEqual({ chapterCount: 2, toc: [{ label: '序章' }] })
+
+      const listChanged = new Promise<void>(resolve => {
+        client.setNotificationHandler('notifications/tools/list_changed', () => {
+          resolve()
+        })
+      })
+      expect((await client.listTools()).tools.map(t => t.name)).toContain('montree_text_edit')
+      setMode('full')
+      expect(await notify()).toBe(1)
+      await listChanged
+      const updatedTools = (await client.listTools()).tools.map(t => t.name)
+      expect(updatedTools).not.toContain('montree_text_edit')
+      expect(updatedTools).toContain('montree_codemode')
+      expect(updatedTools).toContain('montree_get_selection')
+    }, 'read-only')
+  })
+
+  it('exposes outputSchema for single-shape tools, forwards progressToken updates, and propagates AbortSignal', async () => {
+    let seenSignal: AbortSignal | undefined
+    let startSearch!: () => void
+    const searchStarted = new Promise<void>(resolve => { startSearch = resolve })
+    const readSnapshot = vi.fn(async (resource: string) => {
+      const opts = currentSnapshotCallOptions()
+      seenSignal = opts?.signal
+      if (resource === 'toc.json') return JSON.stringify({ toc: [] })
+      if (resource === 'selection') {
+        return JSON.stringify({ selection: '词条', excerpt: '前后 词条 后文', expanded: true, selectionLength: 2 })
+      }
+      if (resource === 'search') {
+        opts?.onProgress?.({ progress: 1, total: 3, message: '第 1 章' })
+        startSearch()
+        await new Promise<void>((resolve, reject) => {
+          if (opts?.signal?.aborted) { reject(new Error('cancelled')); return }
+          opts?.signal?.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })
+        })
+      }
+      return 'ok'
+    })
+
+    await withTools('full', readSnapshot, async (client) => {
+      const { tools } = await client.listTools()
+      const selectionTool = tools.find(tool => tool.name === 'montree_get_selection')
+      const inspectTool = tools.find(tool => tool.name === 'montree_inspect_content')
+      expect(selectionTool?.outputSchema).toMatchObject({ type: 'object', required: expect.arrayContaining(['selection']) })
+      expect(inspectTool?.outputSchema).toMatchObject({ type: 'object', required: expect.arrayContaining(['query', 'hits']) })
+
+      const sel = await client.callTool({ name: 'montree_get_selection' })
+      expect(sel.structuredContent).toEqual({
+        selection: '词条',
+        excerpt: '前后 词条 后文',
+        expanded: true,
+        selectionLength: 2,
+      })
+
+      const progressEvents: unknown[] = []
+      const abortController = new AbortController()
+      const callPromise = client.callTool(
+        { name: 'montree_read', arguments: { scope: 'search', query: '词条' } },
+        {
+          signal: abortController.signal,
+          onprogress: (p) => progressEvents.push(p),
+        },
+      )
+      await searchStarted
+      await expect.poll(() => progressEvents.length).toBe(1)
+      expect(progressEvents[0]).toMatchObject({ progress: 1, total: 3, message: '第 1 章' })
+      abortController.abort()
+      await expect(callPromise).rejects.toThrow()
+      expect(seenSignal?.aborted).toBe(true)
+    }, 'off')
   })
 })

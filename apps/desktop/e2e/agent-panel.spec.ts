@@ -115,7 +115,7 @@ test.describe('Agent 面板壳', () => {
     }
   })
 
-  test('Code mode 开关把 _meta.toolsMode 透传到下一次新会话', async ({}) => {
+  test('统一 Code Mode 菜单默认只读、隐藏旧 PTC 开关，且读写模式可切换并持久化', async ({}) => {
     const app = await launchBuiltApp({
       E2E_ACP_WINDOW_TEST: '1',
       E2E_ACP_COMMAND: process.execPath,
@@ -138,22 +138,23 @@ test.describe('Agent 面板壳', () => {
         location.reload()
       })
       const panel = window.locator('aside[aria-label="Agent 聊天"]:visible').first()
-      const input = panel.locator('textarea')
-      await input.fill('identity')
-      await panel.getByRole('button', { name: '发送', exact: true }).click()
-      await expect(panel.locator('[data-slot="streaming-response"]').last()).toContainText('IDENTITY:')
+      await expect(panel).toBeVisible({ timeout: 10_000 })
 
       const more = panel.getByRole('button', { name: '更多面板操作' })
       await more.click()
-      const codeMode = window.getByRole('menuitemcheckbox', { name: /Code mode/ })
-      await expect(codeMode).toBeVisible()
-      await codeMode.click()
-      await more.click()
-      await window.getByRole('menuitem', { name: '新对话', exact: true }).click()
+      await expect(window.getByRole('menuitemcheckbox', { name: /PTC/ })).toHaveCount(0)
+      const codeModeTrigger = window.getByRole('menuitem', { name: /Code Mode/ })
+      await expect(codeModeTrigger).toContainText('只读')
+      await codeModeTrigger.hover()
+      const fullRadio = window.getByRole('menuitemradio', { name: /读写编排/ })
+      await expect(fullRadio).toBeVisible()
+      await fullRadio.click()
 
-      await input.fill('code-mode-meta')
-      await panel.getByRole('button', { name: '发送', exact: true }).click()
-      await expect(panel.locator('[data-slot="streaming-response"]').last()).toContainText('CODE_MODE:ptc')
+      await expect.poll(async () => window.evaluate(() => {
+        const scopeSuffix = (window.electronAPI?.windowScopeId && window.electronAPI.windowScopeId !== 'main' ? ':' + window.electronAPI.windowScopeId : '')
+        const raw = localStorage.getItem('montree-acp-metadata/v2' + scopeSuffix)
+        return raw ? JSON.parse(raw)?.state?.mcpCodeMode : null
+      })).toBe('full')
     } finally {
       await app.close()
     }

@@ -42,6 +42,7 @@ describe('searchReaderContent', () => {
       expect(result.totalMatches).toBe(1)
       expect(result.hits).toHaveLength(1)
       expect(result.hits[0]?.snippet).toContain('王道计')
+      expect(result.hits[0]?.offset).toBe(2)
       // S2：缺省即 memory，精确总数恒 false
       expect(result.source).toBe('memory')
       expect(result.preciseTotal).toBe(false)
@@ -123,6 +124,59 @@ describe('searchReaderContent', () => {
     })
     try {
       await expect(searchReaderContent('王道计')).rejects.toThrow('罗盘索引无法读取章节')
+    } finally {
+      unregister()
+    }
+  })
+
+  it('outputs structured jump coordinates (flatIndex/page/href/offset), reports progress, and stops on AbortSignal', async () => {
+    const controller = new AbortController()
+    const progress: Array<{ progress: number; total?: number; message?: string }> = []
+    let yieldedSecond = false
+    const unregister = registerReaderContent({
+      filePath: '/book/demo.epub',
+      getCurrentText: () => '',
+      getUnits: () => [{ label: '第一章', href: '#ch1' }, { label: '第二章', href: '#ch2' }],
+      iterateUnits: async function* () {
+        yield { label: '第一章', flatIndex: 0, page: 12, href: '#ch1', text: '引言 王道计 小节' }
+        controller.abort()
+        yieldedSecond = true
+        yield { label: '第二章', flatIndex: 1, page: 24, href: '#ch2', text: '另一处 王道计' }
+      },
+    })
+    try {
+      const noAbort = await searchReaderContent('王道计', 5, {
+        onProgress: (p) => progress.push(p),
+      })
+      expect(noAbort.hits[0]).toMatchObject({
+        label: '第一章',
+        flatIndex: 0,
+        page: 12,
+        href: '#ch1',
+        offset: 3,
+      })
+      expect(progress[0]).toEqual({ progress: 1, total: 2, message: '正在检索：第一章' })
+
+      const abortedCtrl = new AbortController()
+      let unitCount = 0
+      const unregisterSlow = registerReaderContent({
+        filePath: '/book/slow.epub',
+        getCurrentText: () => '',
+        iterateUnits: async function* () {
+          unitCount += 1
+          yield { label: 'Unit 1', flatIndex: 0, text: '无命中' }
+          abortedCtrl.abort()
+          unitCount += 1
+          yield { label: 'Unit 2', flatIndex: 1, text: '王道计' }
+        },
+      })
+      try {
+        await expect(searchReaderContent('王道计', 5, { signal: abortedCtrl.signal })).rejects.toThrow()
+        expect(unitCount).toBe(2)
+      } finally {
+        unregisterSlow()
+      }
+      expect(yieldedSecond).toBe(true)
     } finally {
       unregister()
     }

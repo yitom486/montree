@@ -1,6 +1,7 @@
 import { dialog, BrowserWindow } from 'electron'
 import { dirname, extname, join } from 'path'
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'fs/promises'
+import type { ClassifiedDroppedPath } from '../../contracts/file-drop'
 import {
   ALL_DOCUMENT_EXTENSIONS,
   DATA_EXTENSIONS,
@@ -110,6 +111,27 @@ export async function openDocumentDialog(
     })
   } catch (error) {
     return err(toAppError(error, '打开文件失败'))
+  }
+}
+
+export async function classifyDroppedPath(
+  targetPath: string,
+): Promise<Result<ClassifiedDroppedPath, AppError>> {
+  const trimmed = typeof targetPath === 'string' ? targetPath.trim() : ''
+  if (!trimmed) {
+    return err({ code: 'INVALID_ARGUMENT', message: '拖入路径不能为空' })
+  }
+  try {
+    const info = await stat(trimmed)
+    if (info.isDirectory()) {
+      return ok({ path: trimmed, kind: 'directory' })
+    }
+    if (info.isFile()) {
+      return ok({ path: trimmed, kind: 'file' })
+    }
+    return err({ code: 'UNSUPPORTED_FORMAT', message: '不支持拖入该类型的系统对象' })
+  } catch (error) {
+    return err(toAppError(error, '无法读取拖入路径'))
   }
 }
 

@@ -578,4 +578,40 @@ describe('ACP reconnect', () => {
     expect(!delRes.ok && delRes.error.code).toBe('NOT_SUPPORTED')
   })
 
+  it('冷启动 spawn 触发 ENOENT 时不误报连接被取代，直接返回友好 ACP_SPAWN_ERROR', async () => {
+    mocks.live = null
+    mocks.spawn.mockImplementationOnce((opts: { onExit?: () => void }) => {
+      const handle = processHandle('missing')
+      handle.spawnError = Object.assign(new Error('spawn opencode.exe ENOENT'), { code: 'ENOENT' })
+      handle.spawnErrorCode = 'ACP_SPAWN_ERROR'
+      handle.spawnErrorMessage = '未检测到 OpenCode CLI（未找到命令 opencode.exe）。请先安装 OpenCode 并在终端运行 opencode auth login 完成登录，或切换为其他已安装的 Agent。'
+      setTimeout(() => opts.onExit?.(), 0)
+      return handle
+    })
+    mocks.initialize.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('ACP connection closed')), 15)),
+    )
+
+    const result = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'opencode' }))
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.code).toBe('ACP_SPAWN_ERROR')
+      expect(result.error.message).toContain('未检测到 OpenCode CLI')
+      expect(result.error.message).not.toContain('连接已被更新的请求取代')
+      expect(result.error.message).not.toContain('ACP connection closed')
+    }
+  })
+
+  it('握手失败且仅有连接关闭文案时返回友好中文说明而非裸 ACP connection closed', async () => {
+    mocks.live = null
+    mocks.initialize.mockRejectedValueOnce(new Error('ACP connection closed'))
+
+    const result = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.message).toContain('无法连接到 DeepSeek')
+      expect(result.error.message).not.toBe('ACP connection closed')
+    }
+  })
+
 })

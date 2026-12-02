@@ -8,6 +8,7 @@ import type { Plugin } from 'vite'
 import { copyPdfjsAssetsPlugin } from './electron/vite-plugins/copy-pdfjs-assets'
 import { shikiThemesPlugin } from './electron/vite-plugins/shiki-themes'
 import { reactArtifactRuntimePlugin } from './electron/vite-plugins/react-artifact-runtime'
+import { foliatePaginatorGuardPlugin } from './electron/vite-plugins/foliate-paginator-guard'
 
 const appDir = fileURLToPath(new URL('.', import.meta.url))
 
@@ -34,39 +35,6 @@ function removeCrossOriginPlugin(): Plugin {
     enforce: 'post',
     transformIndexHtml(html) {
       return html.replace(/ crossorigin/g, '')
-    },
-  }
-}
-
-/** 修复 foliate-js paginator 在 iframe 尚未加载完成即触发 ResizeObserver 时读取 null.documentElement 报错 */
-function foliatePaginatorGuardPlugin(): Plugin {
-  return {
-    name: 'foliate-paginator-guard',
-    transform(code, id) {
-      if (id.includes('paginator.js')) {
-        return code
-          .replace(
-            /const setStylesImportant = \(el, styles\) => \{/,
-            'const setStylesImportant = (el, styles) => {\n        if (!el?.style) return',
-          )
-          .replace(
-            /render\(\)\s*\{([\s\S]*?)if \(!this\.#view\) return/,
-            'render() {$1if (!this.#view || !this.#view.document?.documentElement) return',
-          )
-          .replace(
-            /scrolled\(\{ gap, columnWidth \}\)\s*\{([\s\S]*?)const doc = this\.document/,
-            'scrolled({ gap, columnWidth }) {$1const doc = this.document\n        if (!doc?.documentElement || !doc?.body) return',
-          )
-          .replace(
-            /columnize\(\{ width, height, gap, columnWidth \}\)\s*\{([\s\S]*?)const doc = this\.document/,
-            'columnize({ width, height, gap, columnWidth }) {$1const doc = this.document\n        if (!doc?.documentElement || !doc?.body) return',
-          )
-          .replace(
-            /#observer = new ResizeObserver\(\(\) => this\.render\(\)\)/,
-            '#observer = new ResizeObserver(() => requestAnimationFrame(() => this.render()))',
-          )
-      }
-      return null
     },
   }
 }

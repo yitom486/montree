@@ -1,0 +1,285 @@
+import {
+  DIAGRAM_TYPES,
+  diagramDesignGuide,
+  MARKDOWN_COMPONENT_GUIDE,
+  type MontreeSnapshotArgs,
+  type MontreeSnapshotResource,
+} from '@yitom/contracts'
+
+export const PRESENT_GUIDE_TOPICS = [
+  'all',
+  'preset',
+  'chapter-comparison',
+  'html-artifact',
+  'component-ui',
+  'react-artifact',
+] as const
+
+export type PresentGuideTopic = (typeof PRESENT_GUIDE_TOPICS)[number]
+
+export interface MontreeMcpResourceDefinition {
+  uri: string
+  name: string
+  title: string
+  description: string
+  mimeType: string
+  read: () => string | Promise<string>
+}
+
+export interface MontreeMcpResourceTemplateDefinition {
+  uriTemplate: string
+  name: string
+  title: string
+  description: string
+  mimeType: string
+  match: (uri: string) => Record<string, string> | null
+  read: (params: Record<string, string>) => string | Promise<string>
+}
+
+export interface MontreeMcpPromptDefinition {
+  name: string
+  title: string
+  description: string
+  arguments?: Array<{ name: string; description: string; required?: boolean }>
+  buildMessages: (
+    args: Record<string, string>,
+  ) => Array<{ role: 'user'; content: { type: 'text'; text: string } }>
+}
+
+const COMMON_PRESENT_RULES = [
+  '【montree_present 通用契约】',
+  '- 只做聊天内展示声明，不写文件、不改文档；同一输入重放得到同一 id；参数非法或超限整单拒绝。',
+  '- 成功返回后，可在同一回合正文中用独立围栏 ```montree-present 嵌入该结果：围栏正文只写返回的 id，每个结果仅引用一次；未引用的结果保持独立卡片；围栏语法仅限聊天，非 Markdown 正文格式。',
+].join('\n')
+
+const PRESET_GUIDE = [
+  '## 1. kind="preset"（优先使用内置模板，无需提交 ui 或 React/HTML 源码）',
+  '- `preset="diagram"`：先调用 `montree_diagram_guide` 读取目标图表规范，再传 `diagramType`（flowchart/sequence/architecture/mindmap/swimlane/timeline/fishbone/cycle/er）与 `nodes`/`edges` 纯参数（泳道图需 `lanes`，时间线可带 `when`，ER 需 `fields` 与两端基数），返回聊天内联可缩放 SVG。',
+  '- `preset="chapter-comparison"`：多章对比（2–6 个已读章节），传 `chapters` 与 `items`（规范同 `kind="chapter-comparison"`）。',
+  '- `preset="citation-guide"`：引文导览（1–6 个已读章节），传 `citations: [{ label, chapterKey, excerpt, note? }]`；会核对章节原文并提供正文定位与“继续分析”入口。',
+  '- `preset="reading-quiz"`：随堂测验（1–6 个已读章节），传 `questions: [{ question, options }]`（2–6 个不重复选项）；用户选择后提交回当前会话由助手点评，不自动判分。',
+].join('\n')
+
+const CHAPTER_COMPARISON_GUIDE = [
+  '## 2. kind="chapter-comparison"（2–6 个已读章节多维度对比）',
+  '- `chapters`：每项必填 `key`、`label`，以及匹配目录的 `flatIndex` 或 `title`（必须与目录对应，否则整单拒绝）。',
+  '- `items`（最多 30 项）：每项包含 `dimension`、`chapterKey`，以及可选 `id`、`excerpt`、`note`。',
+  '- `excerpt` 须为对应章节原文（请先用 `montree_read` 读取）；验证失败的条目仍保留显示，但不提供原文定位入口。',
+].join('\n')
+
+const HTML_ARTIFACT_GUIDE = [
+  '## 3. kind="html-artifact"（离线单文件 HTML 小应用）',
+  '- `html`：完整单文件 HTML 源码，UTF-8 编码不超过 96 KiB。',
+  '- 严格离线隔离：不得包含外链脚本/样式/图片（CDN/远程 URL）、不得读取本地文件、不得依赖网络请求。',
+].join('\n')
+
+const COMPONENT_UI_GUIDE = [
+  '## 4. kind="component-ui"（白名单生成式交互 UI）',
+  '- `chapters`：1–6 个已读章节（必须先读后呈；组件内 `Evidence` 摘录须为对应章节原文）。',
+  '- `ui`：JSON 组件树 `{ root }`，约束如下：',
+  '  - 组件白名单仅限：`Card`、`Row`、`Column`、`Text`、`Select`、`Button`、`Evidence`。',
+  '  - 树深度 ≤ 12、总节点 ≤ 200、单段文本 ≤ 4000 字符，且至少包含 1 个 `Select`。',
+  '  - `Button.action` 仅允许 `submit-selection` 或 `locate`；禁止传入函数、JSX 或任何 IPC 名称。',
+].join('\n')
+
+const REACT_ARTIFACT_GUIDE = [
+  '## 5. kind="react-artifact"（单文件离线 React 交互组件）',
+  '- `source`：单文件 JSX/TSX，须 `export default` 一个函数组件，UTF-8 不超过 96 KiB；可选 `css`（纯 CSS ≤ 16 KiB）。',
+  '- 运行环境仅预置 `react`、`react/jsx-runtime`、`react-dom/client`；无第三方包、无 CDN/网络、无文件系统/宿主直接 API；编译失败会返回错误信息供修正。',
+  '- 若需向当前会话提议追问，可在用户触发的事件处理器中调用 `window.montreeArtifact.requestAnalysis(text)`（≤ 1536 UTF-8 字节）；该方法仅预填待确认请求，须用户手动确认后才会发送。',
+].join('\n')
+
+const TOPIC_SECTION: Record<Exclude<PresentGuideTopic, 'all'>, string> = {
+  preset: PRESET_GUIDE,
+  'chapter-comparison': CHAPTER_COMPARISON_GUIDE,
+  'html-artifact': HTML_ARTIFACT_GUIDE,
+  'component-ui': COMPONENT_UI_GUIDE,
+  'react-artifact': REACT_ARTIFACT_GUIDE,
+}
+
+/** 按需返回 `montree_present` 的完整参数与安全规范，避免巨型说明常驻 tools/list。 */
+export function presentDesignGuide(topic?: unknown): string {
+  if (typeof topic === 'string' && topic !== 'all' && topic in TOPIC_SECTION) {
+    return `${COMMON_PRESENT_RULES}\n\n${TOPIC_SECTION[topic as Exclude<PresentGuideTopic, 'all'>]}`
+  }
+  return [
+    COMMON_PRESENT_RULES,
+    PRESET_GUIDE,
+    CHAPTER_COMPARISON_GUIDE,
+    HTML_ARTIFACT_GUIDE,
+    COMPONENT_UI_GUIDE,
+    REACT_ARTIFACT_GUIDE,
+  ].join('\n\n')
+}
+
+export const MONTREE_MCP_GUIDE_RESOURCES: readonly MontreeMcpResourceDefinition[] = [
+  {
+    uri: 'montree://guides/present',
+    name: 'montree_present_guide',
+    title: 'Montree 交互展示与小应用规范',
+    description: 'montree_present 的 preset、chapter-comparison、html-artifact、component-ui 与 react-artifact 完整参数和沙箱限制。',
+    mimeType: 'text/markdown',
+    read: () => presentDesignGuide('all'),
+  },
+  {
+    uri: 'montree://guides/markdown',
+    name: 'montree_markdown_guide',
+    title: 'Montree Markdown 内嵌组件规范',
+    description: 'Markdown 文档可嵌入的 montree-diagram / montree-ui JSON 格式、静态降级与编辑规则。',
+    mimeType: 'text/markdown',
+    read: () => MARKDOWN_COMPONENT_GUIDE,
+  },
+  {
+    uri: 'montree://guides/diagram',
+    name: 'montree_diagram_guide',
+    title: 'Montree 内置图解与参数规范',
+    description: '流程图、时序图、架构图、思维导图、泳道图、时间线、鱼骨图、循环图与 ER 图参数模板总览。',
+    mimeType: 'text/markdown',
+    read: () => DIAGRAM_TYPES.map((type) => `## ${type}\n${diagramDesignGuide(type)}`).join('\n\n'),
+  },
+]
+
+const DIAGRAM_TEMPLATE_RE = /^montree:\/\/guides\/diagram\/([a-z-]+)$/
+const PRESENT_TEMPLATE_RE = /^montree:\/\/guides\/present\/([a-z-]+)$/
+
+export const MONTREE_MCP_RESOURCE_TEMPLATES: readonly MontreeMcpResourceTemplateDefinition[] = [
+  {
+    uriTemplate: 'montree://guides/diagram/{diagramType}',
+    name: 'montree_diagram_guide_by_type',
+    title: 'Montree 单类图解参数规范',
+    description: `按 diagramType（${DIAGRAM_TYPES.join(' / ')}）按需读取对应图解的参数约束。`,
+    mimeType: 'text/markdown',
+    match: (uri) => {
+      const m = DIAGRAM_TEMPLATE_RE.exec(uri)
+      if (!m || !DIAGRAM_TYPES.includes(m[1] as (typeof DIAGRAM_TYPES)[number])) return null
+      return { diagramType: m[1]! }
+    },
+    read: (params) => diagramDesignGuide(params.diagramType),
+  },
+  {
+    uriTemplate: 'montree://guides/present/{topic}',
+    name: 'montree_present_guide_by_topic',
+    title: 'Montree 交互展示单项规范',
+    description: `按 topic（${PRESENT_GUIDE_TOPICS.join(' / ')}）读取 montree_present 对应模式的参数规范。`,
+    mimeType: 'text/markdown',
+    match: (uri) => {
+      const m = PRESENT_TEMPLATE_RE.exec(uri)
+      if (!m || !PRESENT_GUIDE_TOPICS.includes(m[1] as PresentGuideTopic)) return null
+      return { topic: m[1]! }
+    },
+    read: (params) => presentDesignGuide(params.topic),
+  },
+]
+
+/** 为当前窗口实时暴露文档只读状态资源，支持 MCP resources/read 与沙箱 readResource()。 */
+export function createMontreeDocumentResources(context: {
+  readSnapshot: (resource: MontreeSnapshotResource, args?: MontreeSnapshotArgs) => Promise<string>
+}): MontreeMcpResourceDefinition[] {
+  return [
+    {
+      uri: 'montree://document/toc',
+      name: 'montree_document_toc',
+      title: '当前文档目录',
+      description: '读取当前打开文档/在线文档的目录结构（JSON）。',
+      mimeType: 'application/json',
+      read: () => context.readSnapshot('toc.json'),
+    },
+    {
+      uri: 'montree://document/viewport',
+      name: 'montree_document_viewport',
+      title: '当前可见阅读区正文',
+      description: '读取用户当前屏幕可见阅读区的纯文本内容。',
+      mimeType: 'text/plain',
+      read: () => context.readSnapshot('viewport.txt'),
+    },
+    {
+      uri: 'montree://document/selection',
+      name: 'montree_document_selection',
+      title: '当前用户选区',
+      description: '读取用户当前在编辑器或阅读器中的最新选区（JSON）。',
+      mimeType: 'application/json',
+      read: () => context.readSnapshot('selection'),
+    },
+    {
+      uri: 'montree://document/marks',
+      name: 'montree_document_marks',
+      title: '当前文档批注与书签',
+      description: '读取当前打开文档的高亮、批注和书签列表（JSON）。',
+      mimeType: 'application/json',
+      read: () => context.readSnapshot('marks'),
+    },
+  ]
+}
+
+export const MONTREE_MCP_PROMPTS: readonly MontreeMcpPromptDefinition[] = [
+  {
+    name: 'montree_compare_chapters',
+    title: '多章节深度对比',
+    description: '围绕当前已读章节做多维度原句对比，并用 montree_present(preset="chapter-comparison") 输出交互对比卡片。',
+    arguments: [
+      { name: 'focus', description: '可选：希望重点对比的维度或主题', required: false },
+    ],
+    buildMessages: (args) => [{
+      role: 'user',
+      content: {
+        type: 'text',
+        text: [
+          '请先通过 Montree 阅读工具获取目录并读取相关章节正文（切勿编造摘录），然后调用 `montree_present(kind="preset", preset="chapter-comparison", ...)` 进行结构化对比。',
+          args.focus?.trim() ? `重点对比方向：${args.focus.trim()}` : '',
+        ].filter(Boolean).join('\n'),
+      },
+    }],
+  },
+  {
+    name: 'montree_cross_reference',
+    title: '全书跨章节引证追踪',
+    description: '追踪指定概念、术语或人物在全书各章的分布、原文摘录与演变脉络。',
+    arguments: [
+      { name: 'entity', description: '需要追踪的概念、术语或实体名称', required: true },
+    ],
+    buildMessages: (args) => [{
+      role: 'user',
+      content: {
+        type: 'text',
+        text: `请调用 \`montree_cross_reference\`（或通过 \`montree_codemode\` 并发检索与读取）追踪「${args.entity}」在各章节中的出现位置、上下文演变与可跳转引证。`,
+      },
+    }],
+  },
+  {
+    name: 'montree_reading_quiz',
+    title: '章节理解互动测验',
+    description: '基于当前章节已读内容生成互动选择题，由 montree_present(preset="reading-quiz") 呈现在聊天区。',
+    arguments: [
+      { name: 'topic', description: '可选：测验聚焦的概念或章节主题', required: false },
+    ],
+    buildMessages: (args) => [{
+      role: 'user',
+      content: {
+        type: 'text',
+        text: [
+          '请基于当前已读章节内容出 3–5 道理解选择题，并调用 `montree_present(kind="preset", preset="reading-quiz", ...)` 呈现卡片（不直接剧透答案，等用户选择后再点评）。',
+          args.topic?.trim() ? `考察主题：${args.topic.trim()}` : '',
+        ].filter(Boolean).join('\n'),
+      },
+    }],
+  },
+  {
+    name: 'montree_visualize',
+    title: '参数化图解生成',
+    description: '先按需读取目标图解规范，再用 montree_present(preset="diagram") 生成可缩放矢量图解。',
+    arguments: [
+      { name: 'diagramType', description: `图解类型（${DIAGRAM_TYPES.join('/')}）`, required: true },
+      { name: 'topic', description: '可选：需要可视化的章节或主题', required: false },
+    ],
+    buildMessages: (args) => [{
+      role: 'user',
+      content: {
+        type: 'text',
+        text: [
+          `请先读取 \`montree://guides/diagram/${args.diagramType}\`（或调用 \`montree_diagram_guide\`），随后用 \`montree_present(kind="preset", preset="diagram", diagramType="${args.diagramType}", ...)\` 提交纯参数生成图解。`,
+          args.topic?.trim() ? `图解主题：${args.topic.trim()}` : '',
+        ].filter(Boolean).join('\n'),
+      },
+    }],
+  },
+]

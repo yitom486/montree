@@ -1,4 +1,4 @@
-/** 与 VS Code 一致：仅在 Markdown 编辑器获得焦点时，Ctrl+B 留给加粗 */
+/** 判断当前焦点是否位于 CodeMirror 编辑器内，供阅读器选区工具条等场景避让。 */
 export function isMarkdownEditorFocused(): boolean {
   const active = document.activeElement
   if (!active) return false

@@ -18,6 +18,7 @@ export function AnchoredSurface({ x, y, children, label, interactive = false, au
       <Popover.Anchor virtualRef={anchor} />
       <Popover.Portal>
         <Popover.Content
+          data-overlay-surface="true"
           role={interactive ? 'dialog' : 'tooltip'} aria-label={label}
           side="top" align="center" sideOffset={8} collisionPadding={8}
           onOpenAutoFocus={(event) => { if (!interactive || !autoFocus) event.preventDefault() }}

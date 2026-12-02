@@ -29,8 +29,20 @@
             document.documentElement.dataset.themePreset = boot.id;
           }
           if (boot?.vars && typeof boot.vars === 'object') {
+            var derivedVars = {
+              '--background': true,
+              '--sidebar': true,
+              '--editor': true,
+              '--preview': true,
+              '--card': true,
+              '--secondary': true,
+              '--muted': true,
+              '--color-bg-base': true,
+              '--color-bg-surface': true,
+              '--color-bg-elevated': true,
+            };
             for (const [prop, val] of Object.entries(boot.vars)) {
-              if (typeof val === 'string') {
+              if (!derivedVars[prop] && typeof val === 'string') {
                 document.documentElement.style.setProperty(prop, val);
               }
             }

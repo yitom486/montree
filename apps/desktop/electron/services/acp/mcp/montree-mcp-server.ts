@@ -15,6 +15,12 @@ import { callDocumentTool, DOCUMENT_TOOLS } from './document-tools'
 import type { McpConnectionHealth } from './connection-health'
 import { TRANSLATION_TOOLS, callTranslationTool } from './translation-tools'
 import { ACP_TOOL_CALL_ID_ARG, createToolServerFactory } from './tool-server'
+import {
+  createMontreeDocumentResources,
+  MONTREE_MCP_GUIDE_RESOURCES,
+  MONTREE_MCP_PROMPTS,
+  MONTREE_MCP_RESOURCE_TEMPLATES,
+} from './present-guide'
 import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
 
 export type MontreeMcpToolContext = ReaderVisualToolContext
@@ -43,6 +49,7 @@ export interface MontreeMcpServerHandle {
   authToken: string
   close: () => Promise<void>
   health?: McpConnectionHealth
+  notifyToolListChanged?: () => Promise<number>
 }
 
 interface WindowServers {
@@ -171,7 +178,7 @@ export function adaptMontreeTools(
             '本地 HTML 返回脚本执行后的可见纯文本和标题目录，不返回 HTML 源码或标签；请勿用原生文件读取或 montree_text_read 解析已打开的 HTML。' +
             '单次返回上限默认 20,000 字（视口默认 20,000 字，章节默认 35,000 字）。' +
             '若文本过长发生截断，可通过指定 offset 参数（如 offset=20000）继续无缝读取后续内容。' +
-            '关键词检索可用 limit 控制返回的命中条数，每条包含位置和短摘录。' +
+            '关键词检索可用 limit 控制返回的命中条数，hits 每项含 label、snippet、count、offset（可用时附带 flatIndex / page / href 可跳转坐标）。' +
             '在线文档与本地书籍使用同一接口：先 scope=toc 取得 index/label/href，再用 scope=chapter 与 flatIndex 或 title 后台读取目标文章，无需用户跳转或手动提供 URL。网页锚点返回对应小节；读取失败明确返回目标 URL 与原因，不是正文。只有当前实际工具列表提供 Web Fetch/Search 时才可用其降级，不能编造未读取的原文。',
         inputSchema: {
           ...toolDef.inputSchema,
@@ -326,9 +333,17 @@ export function createScopedToolServer(
       if (READER_VISUAL_TOOLS.some(tool => tool.name === name)) return callReaderVisualTool(name, context, args)
       return callAdaptedMontreeTool(name, context, args)
     },
-    { getCodeMode: scope === 'full' ? options?.getCodeMode : undefined, health: options?.health },
+    {
+      getCodeMode: scope === 'full' ? options?.getCodeMode : undefined,
+      health: options?.health,
+      resources: scope === 'full'
+        ? [...MONTREE_MCP_GUIDE_RESOURCES, ...createMontreeDocumentResources(context)]
+        : undefined,
+      resourceTemplates: scope === 'full' ? MONTREE_MCP_RESOURCE_TEMPLATES : undefined,
+      prompts: scope === 'full' ? MONTREE_MCP_PROMPTS : undefined,
+    },
   )
-  return { factory, toolCount: tools.length }
+  return { factory, toolCount: tools.length, notifyToolListChanged: factory.notifyToolListChanged }
 }
 
 /** SDK Streamable HTTP endpoint for diagnostics and E2E. */

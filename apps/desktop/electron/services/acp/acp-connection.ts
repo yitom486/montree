@@ -48,8 +48,17 @@ import { flattenGroupedConfigOptions } from './config-options'
 import { normalizeMontreeMcpCodeMode, type MontreeMcpCodeMode } from '../../../contracts/acp'
 import { bindSessionMcp, cancelMcpRecovery, getSessionMcpBinding, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
 import { connectSdkClient, sdkRequest } from './sdk-client'
-import { getLiveAcpProcess, getAcpEarlyExitStderrDetail, isSpawnedAcpProcessAlive, spawnAcpProcess, withAcpEarlyExitDetail, type SpawnedAcpProcess } from './process-manager'
-import { augmentEnvWithUserBinDirs, ensureBunForCommand } from '../bun-runtime'
+import {
+  buildMissingRuntimeCliMessage,
+  getLiveAcpProcess,
+  getAcpEarlyExitStderrDetail,
+  isCommandNotFoundStderr,
+  isSpawnedAcpProcessAlive,
+  spawnAcpProcess,
+  withAcpEarlyExitDetail,
+  type SpawnedAcpProcess,
+} from './process-manager'
+import { augmentEnvWithUserBinDirs, ensureBunForCommand, isLikelyBunMissingMessage } from '../bun-runtime'
 import {
   describeBindingForLog,
   agentResourceTemplateDir,
@@ -164,6 +173,50 @@ function resolveRuntimeTemplate(runtimeId: string): AcpRuntimeInfo | undefined {
   return undefined
 }
 
+/** 仅移除进程管理器合成的管道断开诊断行，保留真实 CLI stderr 输出。 */
+function extractMeaningfulStderr(detail: string | null): string | null {
+  if (!detail) return null
+  const kept = detail
+    .split('\n')
+    .filter((line) => line.trim() && !line.startsWith('[montree] Agent '))
+  return kept.length > 0 ? kept.join('\n') : null
+}
+
+/** 将冷启动 / 握手阶段的底层错误与子进程诊断归纳为可读中文 AppError。 */
+function formatAcpConnectFailure(
+  error: unknown,
+  runtime: AcpRuntimeInfo,
+  failedHandle: SpawnedAcpProcess | null,
+  earlyDetail: string | null,
+): AppError {
+  if (failedHandle?.spawnErrorMessage) {
+    return {
+      code: failedHandle.spawnErrorCode ?? 'ACP_SPAWN_ERROR',
+      message: failedHandle.spawnErrorMessage,
+    }
+  }
+  if (isCommandNotFoundStderr(earlyDetail)) {
+    return {
+      code: isLikelyBunMissingMessage(earlyDetail ?? '') ? 'BUN_NOT_INSTALLED' : 'ACP_SPAWN_ERROR',
+      message: buildMissingRuntimeCliMessage(runtime, runtime.command),
+    }
+  }
+  const protoError = toProtocolError(error, `连接 ${runtime.name} 失败`)
+  if (/^(?:ACP connection closed|connection closed|Transport closed)$/i.test(protoError.message.trim())) {
+    const meaningfulStderr = extractMeaningfulStderr(earlyDetail)
+    return {
+      ...protoError,
+      message: meaningfulStderr
+        ? withAcpEarlyExitDetail(`与 ${runtime.name} 的连接已中断（进程提前退出）`, meaningfulStderr)
+        : `无法连接到 ${runtime.name}（进程提前退出）。请确认 ${runtime.name} 已正确安装并完成登录，或检查网络与代理设置后重试。`,
+    }
+  }
+  return {
+    ...protoError,
+    message: withAcpEarlyExitDetail(protoError.message, earlyDetail),
+  }
+}
+
 /**
  * 给温进程绑定单次退出监听。每次复用都刷新闭包里的代际，
  * 旧监听先摘掉，保证同时只有一个有效监听。
@@ -175,11 +228,17 @@ function watchProcessExit(handle: SpawnedAcpProcess, gen: number): void {
   }
   const listener = bindAcpContext(() => {
     if (gen !== acpState.connectGeneration) return
-    if (
-      acpState.status === 'connected' ||
-      acpState.status === 'connecting' ||
-      acpState.status === 'awaiting_auth'
-    ) {
+    // 连接握手期间不触发 disconnectAcp，避免递增 connectGeneration 掩盖真实启动失败原因；
+    // 仅提前关闭 SDK 连接，使 initialize 立即失败并进入 connectAcpAttempt 的 catch。
+    if (acpState.status === 'connecting') {
+      try {
+        acpState.sdkConn?.close()
+      } catch {
+        // 忽略竞态关闭
+      }
+      return
+    }
+    if (acpState.status === 'connected' || acpState.status === 'awaiting_auth') {
       void disconnectAcp('Agent 进程已退出')
     }
   })
@@ -336,14 +395,21 @@ async function openSessionAfterAuth(
       ...(cb?.profileHash ? { profileHash: cb.profileHash } : {}),
     })
   } catch (error) {
+    const failedHandle = acpState.processHandle
+    const earlyDetail = getAcpEarlyExitStderrDetail(failedHandle)
     if (!options?.keepAliveOnFailure) {
       await disconnectAcpNow(undefined, { killProcess: false })
     }
-    const failure = toProtocolError(error, '创建或恢复会话失败')
+    const rawFailure = toProtocolError(error, '创建或恢复会话失败')
     const classified = safeClassifyRuntimeError(classifyError, error, { stage: 'open_session', method: sessionMethod })
     const authRequired = classified
       ? classified.kind === 'auth_required' || classified.code === 'UNAUTHORIZED'
-      : isAuthenticationRequired(failure.message)
+      : isAuthenticationRequired(rawFailure.message)
+    const runtime = resolveRuntimeTemplate(acpState.runtimeId ?? '')
+    const failure =
+      !authRequired && runtime && /^(?:ACP connection closed|connection closed|Transport closed)$/i.test(rawFailure.message.trim())
+        ? formatAcpConnectFailure(error, runtime, failedHandle, earlyDetail)
+        : rawFailure
     return err(!recovery && authRequired ? { ...failure, code: 'UNAUTHORIZED' } : failure)
   }
 }
@@ -366,6 +432,13 @@ type ConnectPayload = {
 /** 运行中热更新 Antigravity 写入类 MCP 工具免确认开关（无需重启 Agent 进程）。 */
 export function setAntigravityTrustMontreeWrites(enabled: boolean): void {
   acpState.antigravityTrustMontreeWrites = enabled === true
+}
+
+/** 运行中热更新 Montree MCP Code Mode 并通过 MCP 2.0 通知已连接客户端刷新工具目录。 */
+export async function setAcpMcpCodeMode(mode: MontreeMcpCodeMode): Promise<{ notified: number }> {
+  acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(mode)
+  const notified = (await acpState.montreeMcp?.notifyToolListChanged?.()) ?? 0
+  return { notified }
 }
 
 type AcpConnectExtraFields = {
@@ -663,13 +736,21 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
       profileTag: nativeBinding.profileTag,
       onExit: () => {
         if (gen !== acpState.connectGeneration) return
-        if (
-          acpState.status === 'connected' ||
-          acpState.status === 'connecting' ||
-          acpState.status === 'awaiting_auth'
-        ) {
-          // 带上 stderr 尾部（含 stdin 断开原因），UI 显示可恢复错误，用户可直接重连
-          void disconnectAcp(withAcpEarlyExitDetail('Agent 进程已退出', getAcpEarlyExitStderrDetail(acpState.processHandle, Date.now())))
+        // connecting 阶段若直接调 disconnectAcp，会递增 connectGeneration，导致 catch
+        // 误判为“连接已被更新的请求取代”，吞掉 ENOENT / 早退诊断；只关闭 SDK 让握手立刻失败。
+        if (acpState.status === 'connecting') {
+          try {
+            acpState.sdkConn?.close()
+          } catch {
+            // 忽略竞态关闭
+          }
+          return
+        }
+        if (acpState.status === 'connected' || acpState.status === 'awaiting_auth') {
+          const handle = acpState.processHandle
+          const reason = handle?.spawnErrorMessage
+            ?? withAcpEarlyExitDetail('Agent 进程已退出', getAcpEarlyExitStderrDetail(handle, Date.now()))
+          void disconnectAcp(reason)
         }
       },
     })
@@ -945,9 +1026,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     const earlyDetail = getAcpEarlyExitStderrDetail(failedHandle)
     // 未知异常：进程状态不可信，杀掉避免下次复用毒进程
     await disconnectAcpNow(undefined, { killProcess: true })
-    const protoError = toProtocolError(error, '连接 ACP Agent 失败')
-    const messageWithTail = withAcpEarlyExitDetail(protoError.message, earlyDetail)
-    const finalError = { ...protoError, message: messageWithTail }
+    const finalError = formatAcpConnectFailure(error, runtime, failedHandle, earlyDetail)
     setStatus('error', finalError.message)
     return err(finalError)
   }

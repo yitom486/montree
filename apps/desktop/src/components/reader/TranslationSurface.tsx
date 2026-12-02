@@ -78,7 +78,11 @@ export function TranslationSurface({ x, y, floatingPosition, onMove, children }:
   }, [element])
   return (
     <Dialog open modal={false}>
-      <DialogContent ref={setElement} showCloseButton={false} aria-describedby={undefined}
+      <DialogContent
+        ref={setElement}
+        data-overlay-surface="true"
+        showCloseButton={false}
+        aria-describedby={undefined}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => event.preventDefault()}

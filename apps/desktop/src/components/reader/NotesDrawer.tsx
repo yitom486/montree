@@ -343,6 +343,7 @@ ${m.aiSummary ? `- **AI 洞见**: ${m.aiSummary}` : ''}
       {/* 侧滑抽屉（支持宽屏自适应、视口宽度限制与折叠切换） */}
       <div
         id="notes-cardbox-drawer"
+        data-overlay-surface="true"
         className={cn(
           'relative z-10 h-full max-w-[100vw] sm:max-w-[calc(100vw-2.5rem)] flex flex-col shadow-2xl border-l border-border/70 bg-card/95 backdrop-blur-2xl text-foreground transition-all duration-300 animate-in slide-in-from-right overflow-hidden',
           isWide ? 'w-full sm:w-[720px] md:w-[860px]' : 'w-full sm:w-[540px] md:w-[600px]',

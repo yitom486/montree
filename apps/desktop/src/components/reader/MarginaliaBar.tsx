@@ -210,7 +210,7 @@ export const MarginaliaBar: React.FC<MarginaliaBarProps> = ({
       id="marginalia-notes-stream"
       ref={railRef}
       aria-label="页边知识卡片流"
-      className={cn('w-80 min-w-0 shrink-0 space-y-3 px-3 pt-4 pb-8 select-none bg-background overflow-y-auto', className)}
+      className={cn('w-80 min-w-0 shrink-0 space-y-3 px-3 pt-4 pb-8 select-none bg-transparent overflow-y-auto', className)}
     >
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">

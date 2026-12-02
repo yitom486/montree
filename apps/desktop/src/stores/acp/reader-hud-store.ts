@@ -90,7 +90,7 @@ const getDefaultFloatingPosition = () => {
 export const useReaderHudUiStore = create<ReaderHudUiState>()(
   persist(
     (set, get) => ({
-      hudDisplayMode: 'floating',
+      hudDisplayMode: 'docked',
       panelOpen: false,
       floatingPosition: getDefaultFloatingPosition(),
       floatingSize: { width: 450, height: 580 },

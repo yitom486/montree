@@ -80,6 +80,7 @@ export const LibraryDrawer: React.FC<LibraryDrawerProps> = ({
       {/* 侧滑抽屉（左侧滑出） */}
       <div
         id="library-shelf-drawer"
+        data-overlay-surface="true"
         className="relative z-10 w-full sm:w-[400px] h-full flex flex-col shadow-2xl border-r border-border/70 bg-card/95 backdrop-blur-xl text-foreground transition-all duration-300 animate-in slide-in-from-left duration-200"
       >
         {/* 抽屉头部 */}

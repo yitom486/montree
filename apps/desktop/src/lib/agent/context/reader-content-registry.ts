@@ -19,6 +19,10 @@ export interface ReaderUnitText {
   text: string
   /** 标题层级；HTML/Markdown 标题可用于目录折叠与顶层摘要。 */
   level?: number
+  /** 与 toc.entries[].index 对齐的可跳转目录索引（可用时）。 */
+  flatIndex?: number
+  /** 1 基页码（PDF / 分页索引可用时）。 */
+  page?: number
   /** Original chapter link, when available. */
   href?: string
 }

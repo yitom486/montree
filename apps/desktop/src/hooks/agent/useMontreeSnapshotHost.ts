@@ -16,7 +16,13 @@ import { useAnnotationAgentStore } from '@/stores/annotation-agent-store'
  */
 export function useMontreeSnapshotHost(): void {
   useEffect(() => {
-    return acpApi.onSnapshotRequest((event) => {
+    const inFlight = new Map<number, AbortController>()
+    const unsubscribeCancel = acpApi.onSnapshotCancel(({ requestId }) => {
+      inFlight.get(requestId)?.abort()
+    })
+    const unsubscribeRequest = acpApi.onSnapshotRequest((event) => {
+      const controller = new AbortController()
+      inFlight.set(event.requestId, controller)
       void (async () => {
         const started = performance.now()
         const isMarkProposal =
@@ -31,7 +37,15 @@ export function useMontreeSnapshotHost(): void {
           })
         }
         try {
-          const content = await resolveMontreeSnapshot(event.resource, event.args)
+          const content = await resolveMontreeSnapshot(event.resource, event.args, {
+            signal: controller.signal,
+            onProgress: (update) => {
+              if (!controller.signal.aborted) {
+                acpApi.reportSnapshotProgress({ requestId: event.requestId, ...update })
+              }
+            },
+          })
+          if (controller.signal.aborted) return
           if (isMarkProposal) {
             markProposalDevLog('snapshot:ok', {
               resource: event.resource,
@@ -49,6 +63,7 @@ export function useMontreeSnapshotHost(): void {
           }
           acpApi.respondSnapshot({ requestId: event.requestId, ok: true, content })
         } catch (error) {
+          if (controller.signal.aborted) return
           if (isMarkProposal) {
             markProposalDevFail('snapshot:fail', error, {
               resource: event.resource,
@@ -62,8 +77,16 @@ export function useMontreeSnapshotHost(): void {
             ok: false,
             message: error instanceof Error ? error.message : '快照生成失败',
           })
+        } finally {
+          inFlight.delete(event.requestId)
         }
       })()
     })
+    return () => {
+      unsubscribeCancel()
+      unsubscribeRequest()
+      for (const controller of inFlight.values()) controller.abort()
+      inFlight.clear()
+    }
   }, [])
 }

@@ -13,8 +13,12 @@ export interface InkdownMcpToolContext {
 
 export interface InkdownMcpToolDefinition {
   name: string
+  /** MCP 2.0 人类可读工具标题（独立于 annotations，便于客户端展示） */
+  title?: string
   description: string
   inputSchema: Record<string, unknown>
+  /** MCP 2.0 结构化输出声明（用于单形态工具直出 structuredContent 与 QuickJS 类型提示） */
+  outputSchema?: Record<string, unknown>
   /** MCP tool annotations consumed by capable agents for safety/parallelism hints. */
   annotations?: InkdownMcpToolAnnotations
 }
@@ -121,6 +125,21 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
       required: ['query'],
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        total: { type: 'integer' },
+        truncated: { type: 'boolean' },
+        limit: { type: 'integer' },
+        hits: {
+          type: 'array',
+          items: { type: 'object', additionalProperties: true },
+        },
+      },
+      required: ['query', 'total', 'truncated', 'hits'],
+      additionalProperties: true,
+    },
   },
   {
     name: 'inkdown_get_selection',
@@ -139,6 +158,18 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
       type: 'object',
       properties: {},
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        selection: { type: 'string' },
+        excerpt: { type: 'string' },
+        expanded: { type: 'boolean' },
+        selectionLength: { type: 'integer' },
+        target: { type: 'object', additionalProperties: true },
+      },
+      required: ['selection', 'excerpt', 'expanded', 'selectionLength'],
+      additionalProperties: true,
     },
   },
   {
@@ -163,6 +194,20 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
         },
       },
       additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        documentPath: { type: 'string' },
+        filter: { type: 'string', enum: ['all', 'highlights', 'bookmarks'] },
+        count: { type: 'integer' },
+        marks: {
+          type: 'array',
+          items: { type: 'object', additionalProperties: true },
+        },
+      },
+      required: ['documentPath', 'filter', 'count', 'marks'],
+      additionalProperties: true,
     },
   },
   {
@@ -278,6 +323,7 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
   },
   {
     name: 'inkdown_generate_diagram',
+    title: 'Mermaid 可视化卡片',
     annotations: {
       title: 'Generate visualization diagram',
       readOnlyHint: true,
@@ -286,10 +332,8 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
       openWorldHint: false,
     },
     description:
-      '生成 Mermaid 可视化图解（时序图、流程图、状态机、实体关系网络或章节思维导图）。' +
-      '当读者询问复杂交互时序（如握手协议流程）、概念实体网络、算法状态机或全章宏观导图时调用。' +
-      '客户端将渲染悬浮卡片并支持双向高亮与「钉入正文」。' +
-      'mermaidCode 仅提供图表纯语法，不要包含 ```mermaid 围栏标记。',
+      '标准参数化图解请优先 montree_present(kind=preset,preset=diagram)；需 Mermaid 语法或交互步骤流时用本工具（sequence/flowchart/mindmap/stateDiagram/classDiagram/erDiagram）。' +
+      '客户端将渲染悬浮卡片并支持双向高亮与「钉入正文」。mermaidCode 仅传纯语法，勿含 ```mermaid 围栏。',
     inputSchema: {
       type: 'object',
       properties: {

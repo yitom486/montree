@@ -27,7 +27,7 @@ export const createHudSlice: StateCreator<
   HudSlice
 > = (set, get) => ({
   panelOpen: false,
-  hudDisplayMode: 'floating',
+  hudDisplayMode: 'docked',
   composerFocusNonce: 0,
   composerInsertNonce: 0,
 

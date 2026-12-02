@@ -7,9 +7,9 @@ import {
   setAcpPermissionBridge, setAcpSnapshotBridge,
   connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
-  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites,
+  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode,
 } from '../services/acp/acp-client'
-import { ACP_V1_IPC } from '../../contracts/acp'
+import { ACP_V1_IPC, type AcpSnapshotProgressPayload } from '../../contracts/acp'
 import { currentAcpContext, getAcpContext, listAcpContexts, runInAcpContext, forgetAcpContext, type AcpContext } from '../services/acp/acp-context'
 import { disposeContextAcpProcesses } from '../services/acp/process-manager'
 import { captureReaderViewport } from '../services/reader-screenshot-service'
@@ -47,10 +47,23 @@ function createSnapshotGate(maxInflight: number) {
       }
     },
     /** 排队等放行。被唤醒后仍需 tryAcquire（槽位可能被新到请求先拿走，
-     * 此时重新排队；active 只增不超，无超发、无丢失唤醒）。 */
-    waitForSlot(): Promise<void> {
-      return new Promise<void>((resolve) => {
-        waiters.push(resolve)
+     * 此时重新排队；active 只增不超，无超发、无丢失唤醒）。支持 AbortSignal 及时退队。 */
+    waitForSlot(signal?: AbortSignal): Promise<void> {
+      if (signal?.aborted) {
+        return Promise.reject(new Error('Montree 快照请求已取消'))
+      }
+      return new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          const index = waiters.indexOf(wake)
+          if (index >= 0) waiters.splice(index, 1)
+          reject(new Error('Montree 快照请求已取消'))
+        }
+        const wake = () => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve()
+        }
+        waiters.push(wake)
+        signal?.addEventListener('abort', onAbort, { once: true })
       })
     },
   }
@@ -110,14 +123,16 @@ export function withAcpWindow<T>(sender: WebContents, callback: () => T, transla
         const toolCall = params.toolCall as Record<string, unknown> | undefined
         send(IPC.ACP_PERMISSION_REQUEST, { requestId, sessionId, toolCall, options: params.options, rawParams: params, summary: toolCall?.title ?? '工具调用' })
       }))
-      setAcpSnapshotBridge(async ({ requestId, resource, args }) => {
+      setAcpSnapshotBridge(async ({ requestId, resource, args, signal, onProgress }) => {
         if (translationRuntime) throw new Error('翻译会话仅使用选中文字')
+        if (signal?.aborted) throw new Error('Montree 快照请求已取消')
         // 先取槽位再计时：排队等待不消耗快照超时
         let release = snapshotGate.tryAcquire()
         while (!release) {
-          await snapshotGate.waitForSlot()
+          await snapshotGate.waitForSlot(signal)
           release = snapshotGate.tryAcquire()
         }
+        if (signal?.aborted) { release(); throw new Error('Montree 快照请求已取消') }
         if (sender.isDestroyed() || context.closed) { release(); throw new Error('Agent 所属窗口已关闭') }
         const content = await new Promise<string>((resolve, reject) => {
           let settled = false
@@ -128,18 +143,30 @@ export function withAcpWindow<T>(sender: WebContents, callback: () => T, transla
             release()
             clearTimeout(timer)
             ipcMain.removeListener(IPC.ACP_SNAPSHOT_RESPONSE, handler)
+            ipcMain.removeListener(ACP_V1_IPC.snapshotProgress, progressHandler)
             sender.removeListener('destroyed', destroyed)
+            signal?.removeEventListener('abort', onAbort)
             if (error) reject(error)
             else resolve(text ?? '')
           }
           const destroyed = () => finish(new Error('Agent 所属窗口已关闭'))
+          const onAbort = () => {
+            send(ACP_V1_IPC.snapshotCancel, { requestId })
+            finish(new Error('Montree 快照请求已取消'))
+          }
           const handler = (event: Electron.IpcMainEvent, payload: AcpSnapshotResponsePayload) => {
             if (event.sender.id !== sender.id || payload?.requestId !== requestId) return
             if (payload.ok) finish(undefined, payload.content)
             else finish(new Error(payload.message))
           }
+          const progressHandler = (event: Electron.IpcMainEvent, payload: AcpSnapshotProgressPayload) => {
+            if (event.sender.id !== sender.id || payload?.requestId !== requestId) return
+            onProgress?.({ progress: payload.progress, total: payload.total, message: payload.message })
+          }
           ipcMain.on(IPC.ACP_SNAPSHOT_RESPONSE, handler)
+          ipcMain.on(ACP_V1_IPC.snapshotProgress, progressHandler)
           sender.once('destroyed', destroyed)
+          signal?.addEventListener('abort', onAbort, { once: true })
           send(IPC.ACP_SNAPSHOT_REQUEST, { requestId, resource, args })
         })
         return resource === 'viewport-image' ? JSON.stringify(await captureReaderViewport(sender, content)) : content
@@ -235,6 +262,7 @@ export function registerAcpWindowHandlers(): void {
     setAntigravityTrustMontreeWrites(enabled === true)
     return ok(undefined)
   }))
+  ipcMain.handle(ACP_V1_IPC.setMcpCodeMode, (event, mode) => withAcpWindow(event.sender, async () => ok(await setAcpMcpCodeMode(mode))))
   const translation = <T>(event: IpcMainInvokeEvent, runtimeId: string, action: () => T) => {
     if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {
       return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口使用翻译' })

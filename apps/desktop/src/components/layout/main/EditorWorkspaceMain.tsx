@@ -540,7 +540,7 @@ export const EditorWorkspaceMain = forwardRef<
       ) : null}
 
       <WorkspaceDocumentArea mainRef={dataRoot} readerViewport footer={isMarkdown && filePath ? (
-        <div className="flex h-8 shrink-0 items-center border-t border-border/40 bg-editor px-3" role="toolbar" aria-label="文档编辑模式">
+        <div className="flex h-8 shrink-0 items-center border-t border-border/40 bg-transparent px-3" role="toolbar" aria-label="文档编辑模式">
           <EditorModeToggle mode={markdownEditorMode} onChange={changeMarkdownMode} />
           <Button variant="ghost" size="xs" className="h-6 gap-1.5 px-1.5 text-[11px] font-normal text-muted-foreground" aria-label={viewMode === 'preview' ? '返回编辑' : '预览'} aria-pressed={viewMode === 'preview'}
             onClick={() => viewMode === 'preview' ? changeMarkdownMode('live-preview') : openMarkdownPreview()}>

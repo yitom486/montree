@@ -41,7 +41,10 @@ export function AgentContextMenu({ children, textareaRef, selectionRoot, onDraft
           start: input?.selectionStart ?? 0, end: input?.selectionEnd ?? 0, value: input?.value ?? '', threadId: useAcpUiStore.getState().activeThreadId, message: id ? getMessage?.(id) : undefined })
       }}>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content aria-label={textareaRef ? '输入框操作' : '聊天操作'} collisionPadding={8}
+        <ContextMenu.Content
+          data-overlay-surface="true"
+          aria-label={textareaRef ? '输入框操作' : '聊天操作'}
+          collisionPadding={8}
           onCloseAutoFocus={(event) => { event.preventDefault(); if (document.activeElement === document.body && origin.current?.isConnected) origin.current.focus({ preventScroll: true }) }}
           className="z-[70] min-w-44 max-h-[var(--radix-context-menu-content-available-height)] overflow-y-auto rounded-xl border border-border/70 bg-popover p-1.5 text-popover-foreground shadow-xl origin-[var(--radix-context-menu-content-transform-origin)] motion-safe:animate-[surface-in_160ms_ease-out] motion-reduce:animate-none">
           <ContextMenu.Item className={ITEM} disabled={!snapshot.text} onSelect={() => void copy(snapshot.text)}>复制选中文字</ContextMenu.Item>

@@ -143,4 +143,20 @@ describe('AgentHeaderOverflowMenu', () => {
     await clickItem('退出 Agent 登录')
     expect(onLogout).toHaveBeenCalledTimes(1)
   })
+
+  it('renders unified Code Mode submenu without legacy PTC checkbox', async () => {
+    const onChangeMcpCodeMode = vi.fn()
+    await renderMenu({
+      ...handlers(),
+      floating: false,
+      mcpCodeMode: 'read-only',
+      onChangeMcpCodeMode,
+    })
+    await ensureOpen()
+    const names = menuItems().map((el) => el.textContent ?? '')
+    expect(names.some((name) => name.includes('Code Mode') && name.includes('只读'))).toBe(true)
+    const checkboxes = Array.from(document.body.querySelectorAll('[role="menuitemcheckbox"]'))
+      .map((node) => node.textContent ?? '')
+    expect(checkboxes.some((label) => label.includes('PTC'))).toBe(false)
+  })
 })

@@ -71,12 +71,13 @@ export interface SubsessionSendOptions extends SubsessionEnsureOptions {
 
 export type SubsessionEnsureResult =
   | { sessionId: string; configOptions: AcpConfigOption[]; fresh: boolean }
-  | { error: 'auth-required' | 'unavailable' }
+  | { error: 'auth-required' | 'unavailable'; errorCode?: string; errorMessage?: string }
 
 export type SubsessionSendResult = {
   status: 'ok' | 'auth-required' | 'failed'
   reply: string
   errorCode?: string
+  errorMessage?: string
 }
 
 interface SubsessionEntry extends SubsessionPersistedState {
@@ -317,7 +318,7 @@ async function createSubsessionSession(
   })
   if (!isOk(created)) {
     console.info(`[subsession] ensure:create-failed purpose=${purpose} key=${keyTail(key)}`)
-    return { error: 'unavailable' }
+    return { error: 'unavailable', errorCode: created.error.code, errorMessage: created.error.message }
   }
   const sid = created.value.sessionId
   let configOptions = created.value.configOptions ?? []
@@ -430,7 +431,9 @@ export async function ensureSubsessionSession(
   return createSubsessionSession(opts, mapKey, now)
 }
 
-type PromptOnceResult = { reply: string } | { error: true; errorCode?: string; retryable: boolean }
+type PromptOnceResult =
+  | { reply: string }
+  | { error: true; errorCode?: string; errorMessage?: string; retryable: boolean }
 
 const TRAILING_QUIET_MS = 120
 const TRAILING_MAX_MS = 1500
@@ -488,7 +491,12 @@ async function promptOnce(
     const result = await (opts.client ?? acpApi).prompt({ sessionId, prompt: blocks })
     if (!isOk(result)) {
       // ACP_TIMEOUT 表示服务端可能仍在跑（toc 调用方要等工具草稿），不算会话已死，不自转
-      return { error: true, errorCode: result.error.code, retryable: result.error.code !== 'ACP_TIMEOUT' }
+      return {
+        error: true,
+        errorCode: result.error.code,
+        errorMessage: result.error.message,
+        retryable: result.error.code !== 'ACP_TIMEOUT',
+      }
     }
     // prompt 应答与 session/update 通知走不同通道：ACP SDK 先结算应答、通知在异步处理队列里，
     // 应答可能先于最后几段（短回复时是全部）文本到达渲染端。等增量静默后再取 replyBuffer。
@@ -496,8 +504,12 @@ async function promptOnce(
     entry.promptCount += 1
     entry.lastUsedAt = Date.now()
     return { reply: entry.replyBuffer.trim() }
-  } catch {
-    return { error: true, retryable: false }
+  } catch (error) {
+    return {
+      error: true,
+      errorMessage: error instanceof Error ? error.message : undefined,
+      retryable: false,
+    }
   } finally {
     entry.prompting = false
     entry.onDelta = undefined
@@ -535,7 +547,12 @@ export async function sendSubsessionPrompt(
       console.info(
         `[subsession] send:abort purpose=${purpose} key=${keyTail(key)} reason=${ensured.error}`,
       )
-      return { status: ensured.error === 'auth-required' ? 'auth-required' : 'failed', reply: '' }
+      return {
+        status: ensured.error === 'auth-required' ? 'auth-required' : 'failed',
+        reply: '',
+        errorCode: ensured.errorCode,
+        errorMessage: ensured.errorMessage,
+      }
     }
     targetSessionId = ensured.sessionId
   }
@@ -552,7 +569,7 @@ export async function sendSubsessionPrompt(
     console.info(
       `[subsession] send:return purpose=${purpose} key=${keyTail(key)} outcome=failed error=${first.errorCode ?? 'thrown'}`,
     )
-    return { status: 'failed', reply: '', errorCode: first.errorCode }
+    return { status: 'failed', reply: '', errorCode: first.errorCode, errorMessage: first.errorMessage }
   }
 
   // 旧会话已死（prompt 拒收）时删 entry 自转一次重试（沿制卡逻辑）
@@ -563,7 +580,7 @@ export async function sendSubsessionPrompt(
     console.info(
       `[subsession] send:abort purpose=${purpose} key=${keyTail(key)} reason=rotate-failed`,
     )
-    return { status: 'failed', reply: '' }
+    return { status: 'failed', reply: '', errorCode: recreated.errorCode, errorMessage: recreated.errorMessage }
   }
   const retried = await promptOnce(mapKey, recreated.sessionId, opts, promptText)
   if (!('error' in retried)) {
@@ -576,7 +593,7 @@ export async function sendSubsessionPrompt(
   console.info(
     `[subsession] send:return purpose=${purpose} key=${keyTail(key)} outcome=failed error=${retried.errorCode ?? 'thrown'}`,
   )
-  return { status: 'failed', reply: '', errorCode: retried.errorCode }
+  return { status: 'failed', reply: '', errorCode: retried.errorCode, errorMessage: retried.errorMessage }
 }
 
 /** 删内存 entry（store 行保留，下次 ensure 覆盖） */

@@ -15,6 +15,7 @@ import {
 import type { SdkStreamHandle } from './sdk-client'
 import type { SpawnedAcpProcess } from './process-manager'
 import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
+import type { MontreeSnapshotProgress } from './mcp/snapshot-call-context'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
 import type { SdkRequestActivityController } from '@yitom/acp-client/plugin'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
@@ -41,6 +42,8 @@ export type AcpSnapshotBridge = (payload: {
   requestId: number
   resource: MontreeSnapshotResource
   args?: MontreeSnapshotArgs
+  signal?: AbortSignal
+  onProgress?: (update: MontreeSnapshotProgress) => void
 }) => Promise<string>
 
 /**

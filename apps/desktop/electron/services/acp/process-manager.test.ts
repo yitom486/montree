@@ -6,6 +6,7 @@ import {
   ACP_EARLY_EXIT_STDERR_TAIL_LINES,
   getAcpEarlyExitStderrDetail,
   getLiveAcpProcess,
+  isCommandNotFoundStderr,
   isSpawnedAcpProcessAlive,
   spawnAcpProcess,
   withAcpEarlyExitDetail,
@@ -226,5 +227,45 @@ describe('resolveAcpExecution', () => {
       handle.kill()
       rmSync(tempHome, { recursive: true, force: true })
     }
+  })
+
+  it('缺失可执行文件触发 ENOENT 时不产生 uncaughtException，生成中文提示并触发一次 onExit', async () => {
+    const uncaught: unknown[] = []
+    const onUncaught = (error: unknown) => { uncaught.push(error) }
+    process.on('uncaughtException', onUncaught)
+
+    const onExit = vi.fn()
+    const missingCmd = `nonexistent-opencode-cmd-${Date.now()}`
+    const runtime = {
+      id: 'opencode',
+      name: 'OpenCode',
+      description: 'OpenCode missing CLI probe',
+      command: missingCmd,
+      args: ['acp'],
+      requiredEnvKeys: [],
+    }
+    const handle = spawnAcpProcess({ runtime, cwd: process.cwd(), onExit })
+    try {
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1), { timeout: 5_000 })
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      expect(uncaught).toEqual([])
+      expect(handle.spawnError?.code).toBe('ENOENT')
+      expect(handle.spawnErrorCode).toBe('ACP_SPAWN_ERROR')
+      expect(handle.spawnErrorMessage).toContain('OpenCode CLI')
+      expect(handle.spawnErrorMessage).toContain(missingCmd)
+      expect(isSpawnedAcpProcessAlive(handle)).toBe(false)
+      expect(getLiveAcpProcess(runtime.id)).toBeUndefined()
+    } finally {
+      process.off('uncaughtException', onUncaught)
+      handle.kill()
+    }
+  })
+
+  it('isCommandNotFoundStderr 准确识别 Windows / POSIX 缺失命令 stderr', () => {
+    expect(isCommandNotFoundStderr("'gemini.cmd' is not recognized as an internal or external command")).toBe(true)
+    expect(isCommandNotFoundStderr("'opencode' 不是内部或外部命令，也不是可运行的程序")).toBe(true)
+    expect(isCommandNotFoundStderr('sh: copilot: command not found')).toBe(true)
+    expect(isCommandNotFoundStderr('normal warning line\nlistening on stdio')).toBe(false)
+    expect(isCommandNotFoundStderr(null)).toBe(false)
   })
 })

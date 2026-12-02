@@ -132,7 +132,7 @@ export const useAcpUiStore = create<AcpUiStore>()(
           ...current,
           ...p,
           panelOpen: Boolean(p.panelOpen),
-          hudDisplayMode: (p.hudDisplayMode as AcpHudDisplayMode) ?? 'floating',
+          hudDisplayMode: (p.hudDisplayMode as AcpHudDisplayMode) ?? 'docked',
           threads: ensured,
           activeThreadId,
           selectedRuntimeId,

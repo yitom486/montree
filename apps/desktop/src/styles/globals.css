@@ -73,9 +73,23 @@
   --radius: 0.625rem;
 
   /* 纸张白 · 人文雅致 (Paper White - Default) */
-  --color-bg-base: #f6f4ee;          /* 温暖柔和的浅燕麦纸底色 */
-  --color-bg-surface: #ffffff;       /* 纯净书籍页面与卡片 */
-  --color-bg-elevated: #edeae2;      /* 浅暖石灰 / 侧边栏与浮层底色 */
+  --theme-background: #f6f4ee;
+  --theme-sidebar: #edeae2;
+  --theme-editor: #ffffff;
+  --theme-preview: #ffffff;
+  --theme-card: #ffffff;
+  --theme-popover: #edeae2;
+
+  /* 由原色令牌派生的语义表面（无行内覆盖，窗口背景开启时可直接降透明） */
+  --background: var(--theme-background);
+  --sidebar: var(--theme-sidebar);
+  --editor: var(--theme-editor);
+  --preview: var(--theme-preview);
+  --color-bg-base: var(--theme-background);
+  --color-bg-surface: var(--theme-editor);
+  --color-bg-elevated: var(--theme-sidebar);
+  --surface-overlay: var(--theme-popover);
+  --surface-dialog: var(--theme-background);
   --color-hud-bg: rgba(255, 255, 255, 0.98);
   --color-hud-border: rgba(0, 0, 0, 0.08);
   --color-border-subtle: rgba(0, 0, 0, 0.07);
@@ -114,17 +128,16 @@
   --card-question-text: #8c5a2b;
 
   /* 映射 shadcn UI 基础变量 */
-  --background: #f6f4ee;
   --foreground: #1f1e1b;
-  --card: #ffffff;
+  --card: var(--theme-card);
   --card-foreground: #1f1e1b;
   --popover: #edeae2;
   --popover-foreground: #1f1e1b;
   --primary: #244638;
   --primary-foreground: #ffffff;
-  --secondary: #edeae2;
+  --secondary: var(--theme-sidebar);
   --secondary-foreground: #1f1e1b;
-  --muted: #edeae2;
+  --muted: var(--theme-sidebar);
   --muted-foreground: #88847c;
   --accent: rgba(36, 70, 56, 0.08);
   --accent-foreground: #244638;
@@ -135,9 +148,12 @@
   --border: rgba(0, 0, 0, 0.09);
   --input: rgba(0, 0, 0, 0.09);
   --ring: #244638;
-  --sidebar: #edeae2;
-  --editor: #ffffff;
-  --preview: #ffffff;
+
+  color-scheme: light;
+}
+
+.light {
+  /* 纸张白与 :root 完全对齐 */
   --theme-background: #f6f4ee;
   --theme-sidebar: #edeae2;
   --theme-editor: #ffffff;
@@ -145,14 +161,15 @@
   --theme-card: #ffffff;
   --theme-popover: #edeae2;
 
-  color-scheme: light;
-}
-
-.light {
-  /* 纸张白与 :root 完全对齐 */
-  --color-bg-base: #f6f4ee;
-  --color-bg-surface: #ffffff;
-  --color-bg-elevated: #edeae2;
+  --background: var(--theme-background);
+  --sidebar: var(--theme-sidebar);
+  --editor: var(--theme-editor);
+  --preview: var(--theme-preview);
+  --color-bg-base: var(--theme-background);
+  --color-bg-surface: var(--theme-editor);
+  --color-bg-elevated: var(--theme-sidebar);
+  --surface-overlay: var(--theme-popover);
+  --surface-dialog: var(--theme-background);
   --color-hud-bg: rgba(255, 255, 255, 0.98);
   --color-hud-border: rgba(0, 0, 0, 0.08);
   --color-border-subtle: rgba(0, 0, 0, 0.07);
@@ -177,17 +194,16 @@
   --color-mark-purple: #eddff2;
   --color-mark-purple-text: #593266;
 
-  --background: #f6f4ee;
   --foreground: #1f1e1b;
-  --card: #ffffff;
+  --card: var(--theme-card);
   --card-foreground: #1f1e1b;
   --popover: #edeae2;
   --popover-foreground: #1f1e1b;
   --primary: #244638;
   --primary-foreground: #ffffff;
-  --secondary: #edeae2;
+  --secondary: var(--theme-sidebar);
   --secondary-foreground: #1f1e1b;
-  --muted: #edeae2;
+  --muted: var(--theme-sidebar);
   --muted-foreground: #88847c;
   --accent: rgba(36, 70, 56, 0.08);
   --accent-foreground: #244638;
@@ -198,24 +214,28 @@
   --border: rgba(0, 0, 0, 0.09);
   --input: rgba(0, 0, 0, 0.09);
   --ring: #244638;
-  --sidebar: #edeae2;
-  --editor: #ffffff;
-  --preview: #ffffff;
-  --theme-background: #f6f4ee;
-  --theme-sidebar: #edeae2;
-  --theme-editor: #ffffff;
-  --theme-preview: #ffffff;
-  --theme-card: #ffffff;
-  --theme-popover: #edeae2;
 
   color-scheme: light;
 }
 
 .dark {
   /* 深色 · 沉稳石墨岩灰 (Deep Slate Charcoal) */
-  --color-bg-base: #1e1f22;          /* 哑光岩灰，杜绝刺目纯黑 */
-  --color-bg-surface: #26272b;       /* 暗石墨面板与卡片 */
-  --color-bg-elevated: #2e3035;      /* 浮层与栏目底色 */
+  --theme-background: #1e1f22;
+  --theme-sidebar: #26272b;
+  --theme-editor: #26272b;
+  --theme-preview: #26272b;
+  --theme-card: #26272b;
+  --theme-popover: #2e3035;
+
+  --background: var(--theme-background);
+  --sidebar: var(--theme-sidebar);
+  --editor: var(--theme-editor);
+  --preview: var(--theme-preview);
+  --color-bg-base: var(--theme-background);          /* 哑光岩灰，杜绝刺目纯黑 */
+  --color-bg-surface: var(--theme-editor);           /* 暗石墨面板与卡片 */
+  --color-bg-elevated: var(--theme-sidebar);         /* 浮层与栏目底色 */
+  --surface-overlay: var(--theme-popover);
+  --surface-dialog: var(--theme-background);
   --color-hud-bg: rgba(38, 39, 43, 0.98);
   --color-hud-border: rgba(255, 255, 255, 0.08);
   --color-border-subtle: rgba(255, 255, 255, 0.07);
@@ -251,17 +271,16 @@
   --card-question-bg: #2a2217;
   --card-question-text: #dfa872;
 
-  --background: #1e1f22;
   --foreground: #ece9e2;
-  --card: #26272b;
+  --card: var(--theme-card);
   --card-foreground: #ece9e2;
   --popover: #2e3035;
   --popover-foreground: #ece9e2;
   --primary: #528c74;
   --primary-foreground: #1e1f22;
-  --secondary: #2e3035;
+  --secondary: var(--theme-sidebar);
   --secondary-foreground: #ece9e2;
-  --muted: #2e3035;
+  --muted: var(--theme-sidebar);
   --muted-foreground: #a8a69f;
   --accent: rgba(82, 140, 116, 0.16);
   --accent-foreground: #ece9e2;
@@ -272,39 +291,55 @@
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.12);
   --ring: #528c74;
-  --sidebar: #26272b;
-  --editor: #26272b;
-  --preview: #26272b;
-  --theme-background: #1e1f22;
-  --theme-sidebar: #26272b;
-  --theme-editor: #26272b;
-  --theme-preview: #26272b;
-  --theme-card: #26272b;
-  --theme-popover: #2e3035;
 
   color-scheme: dark;
 }
 
-/* 自定义/内置窗口背景激活态：底板保持纯色，界面层可控微透，弹窗与弹出菜单维持实底高对比 */
+/* 自定义/内置窗口背景激活态：L0 纯色+背景层 / L1 轻透壳层 / L2 阅读雾面 / L3 高对比毛玻璃浮层 */
 html[data-has-background='true'] {
-  --background: color-mix(in srgb, var(--theme-background) 28%, transparent);
-  --sidebar: color-mix(in srgb, var(--theme-sidebar) 52%, transparent);
-  --editor: color-mix(in srgb, var(--theme-editor) 24%, transparent);
-  --preview: color-mix(in srgb, var(--theme-preview) 24%, transparent);
-  --color-bg-base: color-mix(in srgb, var(--theme-background) 28%, transparent);
+  --background: color-mix(in srgb, var(--theme-background) 38%, transparent);
+  --sidebar: color-mix(in srgb, var(--theme-sidebar) 48%, transparent);
+  --editor: color-mix(in srgb, var(--theme-editor) 28%, transparent);
+  --preview: color-mix(in srgb, var(--theme-preview) 28%, transparent);
+  --card: color-mix(in srgb, var(--theme-card) 58%, transparent);
+  --secondary: color-mix(in srgb, var(--theme-sidebar) 64%, transparent);
+  --muted: color-mix(in srgb, var(--theme-sidebar) 54%, transparent);
+  --color-bg-base: color-mix(in srgb, var(--theme-background) 38%, transparent);
   --color-bg-surface: color-mix(in srgb, var(--theme-editor) 32%, transparent);
-  --color-bg-elevated: color-mix(in srgb, var(--theme-sidebar) 52%, transparent);
+  --color-bg-elevated: color-mix(in srgb, var(--theme-sidebar) 48%, transparent);
+  --surface-overlay: color-mix(in srgb, var(--theme-popover) 84%, transparent);
+  --surface-dialog: color-mix(in srgb, var(--theme-background) 90%, transparent);
 }
 
-html[data-has-background='true'] [data-slot='dialog-content'] {
-  background-color: var(--theme-background);
+html[data-has-background='true'] [data-app-shell='true'] {
+  background-color: transparent;
 }
 
+html[data-has-background='true'] .cm-editor,
+html[data-has-background='true'] .cm-gutters {
+  background-color: transparent;
+}
+
+html[data-has-background='true'][data-bg-reader='true'] [data-reader-surface='true'] {
+  background-color: color-mix(in srgb, var(--theme-editor) 22%, transparent);
+}
+
+html[data-has-background='true'] [data-slot='dialog-content']:not([data-overlay-surface='true']),
+html[data-has-background='true'] [data-slot='alert-dialog-content'] {
+  background-color: var(--surface-dialog);
+  backdrop-filter: blur(20px);
+}
+
+html[data-has-background='true'] [data-overlay-surface='true'],
 html[data-has-background='true'] [data-slot='dropdown-menu-content'],
 html[data-has-background='true'] [data-slot='dropdown-menu-sub-content'],
+html[data-has-background='true'] [data-slot='menubar-content'],
+html[data-has-background='true'] [data-slot='menubar-sub-content'],
+html[data-has-background='true'] [data-slot='hover-card-content'],
 html[data-has-background='true'] [data-slot='popover-content'],
 html[data-has-background='true'] [data-slot='tooltip-content'] {
-  background-color: var(--theme-popover);
+  background-color: var(--surface-overlay);
+  backdrop-filter: blur(16px);
 }
 
 html[data-has-background='true']:not([data-bg-reader='true']) [data-reader-surface='true'] {
@@ -312,12 +347,16 @@ html[data-has-background='true']:not([data-bg-reader='true']) [data-reader-surfa
 }
 
 html[data-settings-bg-peek='true'] [data-slot='dialog-overlay'] {
-  background-color: transparent !important;
+  background-color: transparent;
 }
 
 html[data-settings-bg-peek='true'] [data-slot='dialog-content'] {
-  opacity: 0.14 !important;
+  opacity: 0.14;
   transition: opacity 150ms ease;
+}
+
+html[data-file-dragging='true'] iframe {
+  pointer-events: none;
 }
 
 @layer base {
@@ -403,12 +442,12 @@ html[data-settings-bg-peek='true'] [data-slot='dialog-content'] {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(150, 140, 130, 0.24);
+  background: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(150, 140, 130, 0.42);
+  background: color-mix(in srgb, var(--muted-foreground) 52%, transparent);
 }
 
 /* TTS 智能朗读正文句子高亮微光样式 */
@@ -433,7 +472,6 @@ html[data-settings-bg-peek='true'] [data-slot='dialog-content'] {
 /* 数据表格专属滚动条：上下左右清晰可见，带转角与平滑手感 */
 .montree-sheet-scroll {
   scrollbar-gutter: stable;
-  scrollbar-color: hsl(var(--muted-foreground) / 0.5) hsl(var(--muted) / 0.5);
 }
 
 .montree-sheet-scroll::-webkit-scrollbar {
@@ -442,24 +480,24 @@ html[data-settings-bg-peek='true'] [data-slot='dialog-content'] {
 }
 
 .montree-sheet-scroll::-webkit-scrollbar-track {
-  background: hsl(var(--muted) / 0.5);
-  border-top: 1px solid hsl(var(--border) / 0.6);
-  border-left: 1px solid hsl(var(--border) / 0.6);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 
 .montree-sheet-scroll::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.45);
+  background: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
   border-radius: 6px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 
 .montree-sheet-scroll::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--primary) / 0.85);
+  background: color-mix(in srgb, var(--primary) 85%, transparent);
 }
 
 .montree-sheet-scroll::-webkit-scrollbar-corner {
-  background: hsl(var(--muted) / 0.5);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
 }
 
 @keyframes fade-slide-in {
@@ -647,12 +685,6 @@ html[data-settings-bg-peek='true'] [data-slot='dialog-content'] {
   to { opacity: 1; scale: 1; }
 }
 
-/* 右侧文档目录：细滚动条，长目录不挤压正文 */
-.outline-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent) transparent;
-}
-
 .outline-scroll::-webkit-scrollbar {
   width: 6px;
 }
@@ -663,11 +695,11 @@ html[data-settings-bg-peek='true'] [data-slot='dialog-content'] {
 
 .outline-scroll::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  background: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
 }
 
 .outline-scroll::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklch, var(--muted-foreground) 48%, transparent);
+  background: color-mix(in srgb, var(--muted-foreground) 48%, transparent);
 }
 
 

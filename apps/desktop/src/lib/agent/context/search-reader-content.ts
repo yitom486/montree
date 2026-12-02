@@ -13,6 +13,19 @@ export interface ReaderSearchHit {
   snippet: string
   /** 该单元内的命中次数 */
   count: number
+  /** 首次命中在该单元纯文本中的 0 基字符偏移量 */
+  offset?: number
+  /** 与 toc.entries[].index 对齐的可跳转目录索引（可用时） */
+  flatIndex?: number
+  /** 1 基页码（PDF / 分页索引可用时） */
+  page?: number
+  /** 原始章节或网页链接（可用时） */
+  href?: string
+}
+
+export interface SearchReaderContentOptions {
+  signal?: AbortSignal
+  onProgress?: (update: { progress: number; total?: number; message?: string }) => void
 }
 
 export interface ReaderSearchResult {
@@ -58,11 +71,20 @@ export function searchUnit(unit: ReaderUnitText, query: string): ReaderSearchHit
   return {
     label: unit.label,
     snippet: buildSnippet(unit.text, at, query.length),
-    count: countOccurrences(unit.text.toLowerCase(), query.toLowerCase()),
+    count: countOccurrences(unit.text.toLowerCase(), query.length ? query.toLowerCase() : ''),
+    offset: at,
+    ...(typeof unit.flatIndex === 'number' ? { flatIndex: unit.flatIndex } : {}),
+    ...(typeof unit.page === 'number' ? { page: unit.page } : {}),
+    ...(unit.href ? { href: unit.href } : {}),
   }
 }
 
-export async function searchReaderContent(rawQuery: string, limit = READER_SEARCH_MAX_HITS): Promise<ReaderSearchResult> {
+export async function searchReaderContent(
+  rawQuery: string,
+  limit = READER_SEARCH_MAX_HITS,
+  options?: SearchReaderContentOptions,
+): Promise<ReaderSearchResult> {
+  options?.signal?.throwIfAborted()
   const query = rawQuery.trim()
   if (!query) throw new Error('检索词不能为空')
 
@@ -74,11 +96,21 @@ export async function searchReaderContent(rawQuery: string, limit = READER_SEARC
   if (!provider.iterateUnits) throw new Error('当前文档格式暂不支持全文检索')
   const maxHits = Number.isInteger(limit) ? Math.max(1, Math.min(limit, READER_SEARCH_MAX_HITS)) : READER_SEARCH_MAX_HITS
 
+  const totalUnits = provider.getUnits?.().length
+  const total = typeof totalUnits === 'number' && totalUnits > 0 ? totalUnits : undefined
   const hits: ReaderSearchHit[] = []
   let totalMatches = 0
   let truncated = false
+  let scanned = 0
 
   for await (const unit of provider.iterateUnits()) {
+    options?.signal?.throwIfAborted()
+    scanned += 1
+    options?.onProgress?.({
+      progress: scanned,
+      ...(total ? { total } : {}),
+      message: `正在检索：${unit.label}`,
+    })
     const hit = searchUnit(unit, query)
     if (!hit) continue
     hits.push(hit)

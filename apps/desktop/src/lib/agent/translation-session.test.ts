@@ -4,18 +4,23 @@ import { ok, err } from '@yitom/contracts'
 import { translationApi } from '@/api/translation-api'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { TRANSLATION_LOWEST_THOUGHT, TRANSLATION_DEFAULT_THOUGHT } from './translation-config'
-import { buildTranslationPrompt, hasUnreadableText, sendTranslationPrompt } from './translation-session'
-import { subscribeTranslationOutput } from './translation-transport'
+import { buildTranslationPrompt, formatTranslationError, hasUnreadableText, sendTranslationPrompt } from './translation-session'
+import { subscribeTranslationOutput, TranslationAuthRequiredError, TranslationTransportError } from './translation-transport'
 import { sendSubsessionPrompt } from './acp-subsession'
 
 vi.mock('./acp-subsession', () => ({
   sendSubsessionPrompt: vi.fn(async () => ({ status: 'ok', reply: '译文' })),
 }))
 vi.mock('@/api/translation-api', () => ({ translationApi: { setConfigOption: vi.fn() } }))
-vi.mock('./translation-transport', () => ({
-  subscribeTranslationOutput: vi.fn(() => vi.fn()), translationConnectionEpoch: () => 0,
-  translationClient: (runtimeId: string) => ({ setConfigOption: (payload: object) => translationApi.setConfigOption({ ...payload, runtimeId } as never) }),
-}))
+vi.mock('./translation-transport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./translation-transport')>()
+  return {
+    ...actual,
+    subscribeTranslationOutput: vi.fn(() => vi.fn()),
+    translationConnectionEpoch: () => 0,
+    translationClient: (runtimeId: string) => ({ setConfigOption: (payload: object) => translationApi.setConfigOption({ ...payload, runtimeId } as never) }),
+  }
+})
 
 const models: AcpConfigOption = {
   configId: 'language-model', category: 'model', name: 'Model', type: 'select', currentValue: 'large',
@@ -45,7 +50,7 @@ describe('translation-session', () => {
     expect(sendSubsessionPrompt).toHaveBeenCalledWith(
       expect.objectContaining({
         purpose: 'translate',
-        key: JSON.stringify(['opencode', '', TRANSLATION_LOWEST_THOUGHT, 0, 'stream-v2']),
+        key: JSON.stringify(['codex-acp', '', TRANSLATION_LOWEST_THOUGHT, 0, 'stream-v2']),
         inheritConfigPreferences: false,
       }),
       expect.stringContaining('English'),
@@ -70,7 +75,7 @@ describe('translation-session', () => {
         expect(request.onDelta).toBeUndefined()
         expect(prompt).toContain('do NOT translate or repeat it')
         const emit = vi.mocked(subscribeTranslationOutput).mock.calls.at(-1)![2]
-        const envelope = { runtimeId: 'opencode', sessionId: 'translation', requestId: 'test', sequence: 0 }
+        const envelope = { runtimeId: 'codex-acp', sessionId: 'translation', requestId: 'test', sequence: 0 }
         emit({ ...envelope, event: { type: 'phrase', text: 'Hello', meaning: '问候' } })
         expect(onDetails).toHaveBeenLastCalledWith(expect.objectContaining({ phrases: [{ text: 'Hello', meaning: '问候' }] }))
         emit({ ...envelope, sequence: 1, event: { type: 'term', text: 'World', meaning: '此处所指的世界' } })
@@ -174,5 +179,28 @@ describe('translation-session', () => {
     const result = await sendTranslationPrompt({ text: '   ', targetLang: 'English' })
     expect(result.status).toBe('failed')
     expect(sendSubsessionPrompt).not.toHaveBeenCalled()
+  })
+
+  it('formats missing CLI, auth required, and closed transport into friendly messages', () => {
+    expect(formatTranslationError(
+      new TranslationTransportError('opencode', 'ACP_SPAWN_ERROR', '未检测到 OpenCode CLI（未找到命令 opencode）。'),
+      'opencode',
+    )).toContain('OpenCode CLI')
+    expect(formatTranslationError(
+      new Error('spawn opencode.exe ENOENT'),
+      'opencode',
+    )).toContain('未检测到 OpenCode CLI')
+    expect(formatTranslationError(
+      new TranslationTransportError('codex-acp', 'BUN_NOT_INSTALLED', 'missing bun'),
+      'codex-acp',
+    )).toContain('ChatGPT')
+    expect(formatTranslationError(
+      new TranslationAuthRequiredError('codex-acp', []),
+      'codex-acp',
+    )).toContain('尚未登录')
+    expect(formatTranslationError(
+      new Error('ACP connection closed'),
+      'codex-acp',
+    )).toContain('翻译服务连接已中断')
   })
 })

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useEditorUiStore } from './editor-ui-store'
-import { DEFAULT_APP_BACKGROUND } from '@/lib/editor/app-background'
+import { BACKGROUND_OPACITY_MAX, DEFAULT_APP_BACKGROUND } from '@/lib/editor/app-background'
 
 describe('editor-ui-store', () => {
   beforeEach(() => {
@@ -51,7 +51,7 @@ describe('editor-ui-store', () => {
     expect(state.theme).toBe('light')
     expect(state.themePreset).toBe('paper-white')
     expect(state.background.preset).toBe('aurora-mist')
-    expect(state.background.opacity).toBe(0.45)
+    expect(state.background.opacity).toBe(BACKGROUND_OPACITY_MAX)
     expect(state.background.blur).toBe(20)
   })
 })

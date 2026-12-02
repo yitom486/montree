@@ -33,6 +33,7 @@ vi.mock('../services/acp/acp-connection', async (importOriginal) => {
     logoutAcp: mocks.logout,
     detachSdkStreamNow: actual.detachSdkStreamNow,
     setAntigravityTrustMontreeWrites: actual.setAntigravityTrustMontreeWrites,
+    setAcpMcpCodeMode: actual.setAcpMcpCodeMode,
   }
 })
 vi.mock('../services/acp/process-manager', async (importOriginal) => ({
@@ -297,5 +298,39 @@ describe('window-owned ACP IPC', () => {
     expect((await invoke(a, ACP_V1_IPC.setAntigravityMcpWriteTrust, true)).ok).toBe(true)
     expect(withAcpWindow(a.webContents, () => acpState.antigravityTrustMontreeWrites)).toBe(true)
     expect(withAcpWindow(b.webContents, () => acpState.antigravityTrustMontreeWrites)).toBe(false)
+    expect((await invoke(a, ACP_V1_IPC.setMcpCodeMode, 'full')).ok).toBe(true)
+    expect(withAcpWindow(a.webContents, () => acpState.mcpCodeMode)).toBe('full')
+    expect(withAcpWindow(b.webContents, () => acpState.mcpCodeMode)).toBe('read-only')
+  })
+
+  it('threads snapshot progress and AbortSignal cancellation between main and renderer', async () => {
+    const win = window()
+    const abortController = new AbortController()
+    const progress: Array<{ progress: number; total?: number; message?: string }> = []
+    const { runWithSnapshotCallOptions } = await import('../services/acp/mcp/snapshot-call-context')
+
+    const bridged = withAcpWindow(win.webContents, () =>
+      runWithSnapshotCallOptions(
+        {
+          signal: abortController.signal,
+          onProgress: (update) => progress.push(update),
+        },
+        () => handleSnapshotRequest('search', { query: 'hello' }),
+      ),
+    )
+
+    const req = win.sent.find((item) => item.channel === IPC.ACP_SNAPSHOT_REQUEST && item.payload.args?.query === 'hello')!
+    expect(req).toBeDefined()
+    ipcMain.emit(ACP_V1_IPC.snapshotProgress, { sender: win.webContents }, {
+      requestId: req.payload.requestId,
+      progress: 2,
+      total: 10,
+      message: '第 2 章',
+    })
+    expect(progress).toEqual([{ progress: 2, total: 10, message: '第 2 章' }])
+
+    abortController.abort()
+    await expect(bridged).rejects.toThrow('取消')
+    expect(win.sent.some((item) => item.channel === ACP_V1_IPC.snapshotCancel && item.payload.requestId === req.payload.requestId)).toBe(true)
   })
 })

@@ -32,7 +32,7 @@ export function insertMarkdownLink(view: EditorView): boolean {
 }
 
 export const markdownFormattingKeymap = [
-  { key: 'Mod-b', run: (view: EditorView) => wrapMarkdownMarkers(view, '**', '**') },
+  { key: 'Mod-Shift-b', run: (view: EditorView) => wrapMarkdownMarkers(view, '**', '**') },
   { key: 'Mod-i', run: (view: EditorView) => wrapMarkdownMarkers(view, '*', '*') },
   { key: 'Mod-k', run: (view: EditorView) => insertMarkdownLink(view) },
 ]

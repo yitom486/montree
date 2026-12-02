@@ -53,12 +53,6 @@ function activeThreadHasLocalHistory(): boolean {
   return selectActiveThreadHasSubstantiveMessages(useAcpUiStore.getState())
 }
 
-/** 会话级 code mode（PTC）按线程保存；只影响下一次 new/resume。 */
-function activeThreadCodeMode(): boolean {
-  const state = useAcpUiStore.getState()
-  return state.threads.find((thread) => thread.id === state.activeThreadId)?.codeMode === true
-}
-
 function activeMcpCodeMode() {
   return useAcpUiStore.getState().mcpCodeMode
 }
@@ -323,7 +317,6 @@ export function useAcpSession(workspaceRoot?: string) {
       cwd,
       resumeSessionId,
       hasLocalHistory: activeThreadHasLocalHistory(),
-      ...(activeThreadCodeMode() ? { codeMode: true } : {}),
       mcpCodeMode: activeMcpCodeMode(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
@@ -497,7 +490,6 @@ export function useAcpSession(workspaceRoot?: string) {
           cwd,
           resumeSessionId,
           hasLocalHistory: activeThreadHasLocalHistory(),
-      ...(activeThreadCodeMode() ? { codeMode: true } : {}),
       mcpCodeMode: activeMcpCodeMode(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
@@ -624,7 +616,6 @@ export function useAcpSession(workspaceRoot?: string) {
       cwd,
       resumeSessionId,
       hasLocalHistory: activeThreadHasLocalHistory(),
-      ...(activeThreadCodeMode() ? { codeMode: true } : {}),
       mcpCodeMode: activeMcpCodeMode(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
       recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
