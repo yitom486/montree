@@ -4,12 +4,27 @@ import { useShallow } from 'zustand/react/shallow'
 import { scopeDocumentKey } from '@yitom/contracts'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
 import { applyThemeWithViewTransition } from '@/lib/editor/theme-transition'
+import {
+  DEFAULT_DARK_PRESET,
+  DEFAULT_LIGHT_PRESET,
+  applyThemePresetToRoot,
+  getThemePreset,
+  isThemePresetId,
+  normalizeThemePreset,
+  type ThemeAppearance,
+  type ThemePresetId,
+} from '@/lib/editor/theme-presets'
+import {
+  DEFAULT_APP_BACKGROUND,
+  normalizeAppBackground,
+  type AppBackgroundSettings,
+} from '@/lib/editor/app-background'
 
 /** 编辑区布局：仅源码 / 仅预览 / 左右分栏 */
 export type EditorViewMode = 'editor' | 'preview' | 'split'
 
-/** 应用外观；支持纸张白、石墨极夜、羊皮纸暖调三态 */
-export type AppTheme = 'light' | 'dark' | 'sepia'
+/** 应用外观基调（由所选内置主题预设自动决定） */
+export type AppTheme = ThemeAppearance
 
 export interface FileUiState {
   viewMode: EditorViewMode
@@ -35,6 +50,10 @@ function resolveFileKey(filePath?: string, workspaceId?: string): string {
 
 interface EditorUiStore {
   theme: AppTheme
+  themePreset: ThemePresetId
+  lastLightPreset: ThemePresetId
+  lastDarkPreset: ThemePresetId
+  background: AppBackgroundSettings
   outlineVisible: boolean
   webDocExpanded: boolean
   fileTreeExpanded: boolean
@@ -43,8 +62,11 @@ interface EditorUiStore {
   revealDirectory: (path: string) => void
   fileStates: Record<string, FileUiState>
   setTheme: (theme: AppTheme) => void
+  setThemePreset: (presetId: ThemePresetId) => void
   toggleTheme: () => void
   cycleTheme: () => void
+  setBackground: (patch: Partial<AppBackgroundSettings>) => void
+  resetBackground: () => void
   setOutlineVisible: (visible: boolean) => void
   toggleOutlineVisible: () => void
   setWebDocExpanded: (expanded: boolean) => void
@@ -65,35 +87,59 @@ export const useEditorUiStore = create<EditorUiStore>()(
   persist(
     (set, get) => ({
       theme: 'light',
+      themePreset: DEFAULT_LIGHT_PRESET,
+      lastLightPreset: DEFAULT_LIGHT_PRESET,
+      lastDarkPreset: DEFAULT_DARK_PRESET,
+      background: { ...DEFAULT_APP_BACKGROUND },
       outlineVisible: true,
       webDocExpanded: true,
       fileTreeExpanded: true,
       sidebarVisible: true,
       directoryReveal: null,
-      revealDirectory: (path) => set((state) => ({ directoryReveal: { path, version: (state.directoryReveal?.version ?? 0) + 1 }, sidebarVisible: true, fileTreeExpanded: true })),
+      revealDirectory: (path) =>
+        set((state) => ({
+          directoryReveal: { path, version: (state.directoryReveal?.version ?? 0) + 1 },
+          sidebarVisible: true,
+          fileTreeExpanded: true,
+        })),
       fileStates: {},
 
+      setThemePreset: (presetId) => {
+        const preset = getThemePreset(presetId)
+        applyThemeWithViewTransition(preset.appearance, () => {
+          applyThemePresetToRoot(preset.id)
+          set({
+            theme: preset.appearance,
+            themePreset: preset.id,
+            ...(preset.appearance === 'dark'
+              ? { lastDarkPreset: preset.id }
+              : { lastLightPreset: preset.id }),
+          })
+        })
+      },
+
       setTheme: (theme) => {
-        applyThemeWithViewTransition(theme, () => {
-          set({ theme })
-        })
+        const targetPreset =
+          theme === 'dark' ? get().lastDarkPreset : get().lastLightPreset
+        get().setThemePreset(targetPreset)
       },
+
       toggleTheme: () => {
-        const current = get().theme
-        const next: AppTheme =
-          current === 'light' ? 'sepia' : current === 'sepia' ? 'dark' : 'light'
-        applyThemeWithViewTransition(next, () => {
-          set({ theme: next })
-        })
+        const nextAppearance: AppTheme = get().theme === 'dark' ? 'light' : 'dark'
+        get().setTheme(nextAppearance)
       },
+
       cycleTheme: () => {
-        const current = get().theme
-        const next: AppTheme =
-          current === 'light' ? 'sepia' : current === 'sepia' ? 'dark' : 'light'
-        applyThemeWithViewTransition(next, () => {
-          set({ theme: next })
-        })
+        const nextAppearance: AppTheme = get().theme === 'dark' ? 'light' : 'dark'
+        get().setTheme(nextAppearance)
       },
+
+      setBackground: (patch) =>
+        set((state) => ({
+          background: normalizeAppBackground({ ...state.background, ...patch }),
+        })),
+
+      resetBackground: () => set({ background: { ...DEFAULT_APP_BACKGROUND } }),
 
       setOutlineVisible: (visible) => set({ outlineVisible: visible }),
       toggleOutlineVisible: () => set((state) => ({ outlineVisible: !state.outlineVisible })),
@@ -155,12 +201,45 @@ export const useEditorUiStore = create<EditorUiStore>()(
       name: 'markdown-editor-ui',
       partialize: (state) => ({
         theme: state.theme,
+        themePreset: state.themePreset,
+        lastLightPreset: state.lastLightPreset,
+        lastDarkPreset: state.lastDarkPreset,
+        background: state.background,
         outlineVisible: state.outlineVisible,
         webDocExpanded: state.webDocExpanded,
         fileTreeExpanded: state.fileTreeExpanded,
         sidebarVisible: state.sidebarVisible,
         fileStates: state.fileStates,
       }),
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<EditorUiStore> & { theme?: unknown }
+        const themePreset = normalizeThemePreset(p.themePreset, p.theme)
+        const activePreset = getThemePreset(themePreset)
+        const lastLightPreset =
+          isThemePresetId(p.lastLightPreset) &&
+          getThemePreset(p.lastLightPreset).appearance === 'light'
+            ? p.lastLightPreset
+            : activePreset.appearance === 'light'
+              ? activePreset.id
+              : DEFAULT_LIGHT_PRESET
+        const lastDarkPreset =
+          isThemePresetId(p.lastDarkPreset) &&
+          getThemePreset(p.lastDarkPreset).appearance === 'dark'
+            ? p.lastDarkPreset
+            : activePreset.appearance === 'dark'
+              ? activePreset.id
+              : DEFAULT_DARK_PRESET
+
+        return {
+          ...current,
+          ...p,
+          theme: activePreset.appearance,
+          themePreset: activePreset.id,
+          lastLightPreset,
+          lastDarkPreset,
+          background: normalizeAppBackground(p.background),
+        }
+      },
     },
   ),
 )

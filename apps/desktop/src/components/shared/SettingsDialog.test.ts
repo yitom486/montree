@@ -59,8 +59,30 @@ describe('SettingsDialog', () => {
       '诊断与调试',
     ])
 
-    expect(document.body.textContent).toContain('主题')
+    expect(document.body.textContent).toContain('外观主题')
+    expect(document.body.textContent).not.toContain('羊皮纸')
     expect(document.body.textContent).not.toContain('编辑器字号')
+
+    const themeTrigger = document.body.querySelector('[aria-label="外观主题"]') as HTMLButtonElement
+    expect(themeTrigger).not.toBeNull()
+    await act(async () => {
+      themeTrigger.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(document.body.textContent).toContain('Dracula')
+    expect(document.body.textContent).toContain('GitHub 浅色')
+    expect(document.body.textContent).toContain('Catppuccin 摩卡')
+    expect(document.body.textContent).toContain('Nord 北欧极光')
+
+    const auraBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '极光柔雾',
+    ) as HTMLButtonElement | undefined
+    expect(auraBtn).toBeDefined()
+    await act(async () => {
+      auraBtn?.click()
+    })
+    expect(document.body.querySelector('[aria-label="背景透明度"]')).not.toBeNull()
+    expect(document.body.querySelector('[aria-label="背景模糊度"]')).not.toBeNull()
 
     const editorTab = tabs.find((tab) => tab.textContent?.trim() === '编辑器') as HTMLButtonElement
     await act(async () => {

@@ -20,6 +20,7 @@ import {
 import { useCollapsiblePanelSync } from '@/hooks/workspace/useSidebarPanelSync'
 import type { MarkdownHeading } from '@/lib/editor/markdown-headings'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
+import { AppBackgroundLayer } from '@/components/shared/AppBackgroundLayer'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import type { FileTreeNode } from '@yitom/contracts'
 import type { useFileTreeActions } from '@/hooks/workspace/useFileTreeActions'
@@ -219,7 +220,9 @@ export function WorkspaceShell({
   }, [handleToggleAgentPanel, zenMode, setZenMode, toggleZenMode])
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
+    <>
+    <AppBackgroundLayer />
+    <div className="relative z-10 flex h-screen flex-col bg-background text-foreground overflow-hidden">
       {!zenMode && (
         <AppTitleBar
           activeFilePath={isLibraryOpen ? '阅读馆' : activeFilePath}
@@ -443,5 +446,6 @@ export function WorkspaceShell({
         diagram={selectedDiagram}
       />
     </div>
+    </>
   )
 }

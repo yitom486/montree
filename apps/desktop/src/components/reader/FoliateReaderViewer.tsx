@@ -249,6 +249,7 @@ export function FoliateReaderViewer({
               ref={containerRef}
               className="foliate-reader-host relative h-full min-h-0 overflow-hidden bg-[var(--color-bg-base)]"
               data-reader-viewport
+              data-reader-surface="true"
               onClick={(event) => {
                 if (isReaderBlankClick(event.nativeEvent, event.currentTarget)) interactions.selectionActions.dismissTranslation()
               }}

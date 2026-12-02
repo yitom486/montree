@@ -37,7 +37,7 @@ import { reportAppError } from '@/lib/workspace/report-error'
 import { isNavIntentLocked, useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useReadingProgressStore } from '@/stores/reading-progress-store'
 import { appApi } from '@/api/app-api'
-import type { AppTheme } from '@/stores/editor-ui-store'
+import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
 import type { ReadingMark, AppError } from '@yitom/contracts'
 import type { CreateMarkAtParams } from '@/lib/agent/context/reader-marks-registry'
 import {
@@ -194,8 +194,16 @@ export function useFoliateBookSession({
   )
   const typographyRef = useRef(typography)
   typographyRef.current = typography
+  const themePreset = useEditorUiStore((s) => s.themePreset)
+  const applyReaderBg = useEditorUiStore(
+    (s) => s.background.preset !== 'none' && s.background.applyToReader,
+  )
   const themeRef = useRef(theme)
   themeRef.current = theme
+  const themePresetRef = useRef(themePreset)
+  themePresetRef.current = themePreset
+  const applyReaderBgRef = useRef(applyReaderBg)
+  applyReaderBgRef.current = applyReaderBg
   const kindRef = useRef(documentKind)
   kindRef.current = documentKind
   const filePathRef = useRef(filePath)
@@ -607,7 +615,10 @@ export function useFoliateBookSession({
     const onLoad = (event: CustomEvent) => {
       const detail = event.detail as { doc: Document; index: number }
       if (cancelled) return
-      applyDocTheme(detail.doc, themeRef.current, typographyRef.current)
+      applyDocTheme(detail.doc, themeRef.current, typographyRef.current, {
+        themePreset: themePresetRef.current,
+        transparentBg: applyReaderBgRef.current,
+      })
       docCleanups.get(detail.doc)?.()
       const unbindInteractions = callbacksRef.current.bindSectionDocInteractions?.(detail.doc, detail.index) ?? (() => {})
       const unbindRailFollow = bindRailFollow(detail.doc, detail.index)
@@ -816,13 +827,16 @@ export function useFoliateBookSession({
     syncChapterNav,
   ])
 
-  // 3. 主题与排版动态更新
+  // 3. 主题、预设与排版动态更新
   useEffect(() => {
     if (!ready) return
     getRenderedDocs().forEach(({ doc }) => {
-      applyDocTheme(doc, theme, typography)
+      applyDocTheme(doc, theme, typography, {
+        themePreset,
+        transparentBg: applyReaderBg,
+      })
     })
-  }, [getRenderedDocs, ready, theme, typography])
+  }, [applyReaderBg, getRenderedDocs, ready, theme, themePreset, typography])
 
   // 4. 内容注册提供给 Agent 与听书
   useEffect(() => {

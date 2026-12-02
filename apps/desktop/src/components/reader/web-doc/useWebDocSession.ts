@@ -39,7 +39,8 @@ import {
 import { useDeferredReaderLayout } from '@/hooks/reader/useDeferredReaderLayout'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
-import type { AppTheme } from '@/stores/editor-ui-store'
+import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
+import { DEFAULT_DARK_PRESET, DEFAULT_LIGHT_PRESET, getThemePreset } from '@/lib/editor/theme-presets'
 import { appApi } from '@/api/app-api'
 import { reportRuntimeError } from '@/lib/workspace/error-reporter'
 import { waitForDom } from '@/lib/reader/wait-for-dom'
@@ -155,6 +156,10 @@ export function useWebDocSession({
 
   const readerFontSize = useAppSettingsStore((state) => state.readerFontSize)
   const readerLineHeight = useAppSettingsStore((state) => state.readerLineHeight)
+  const themePreset = useEditorUiStore((state) => state.themePreset)
+  const applyReaderBg = useEditorUiStore(
+    (s) => s.background.preset !== 'none' && s.background.applyToReader,
+  )
 
   const saveProgressTimerRef = useRef<number | null>(null)
   const lastInContentNavRef = useRef<{ href: string; at: number } | null>(null)
@@ -162,11 +167,23 @@ export function useWebDocSession({
 
   const readerDocument = useMemo(() => {
     if (!data) return ''
-    return buildWebDocReaderDocument(data.content, theme, {
-      fontSize: readerFontSize,
-      lineHeight: readerLineHeight,
-    })
-  }, [data, readerFontSize, readerLineHeight, theme])
+    const paletteOverride =
+      themePreset !== DEFAULT_LIGHT_PRESET && themePreset !== DEFAULT_DARK_PRESET
+        ? getThemePreset(themePreset).readerPalette
+        : undefined
+    return buildWebDocReaderDocument(
+      data.content,
+      theme,
+      {
+        fontSize: readerFontSize,
+        lineHeight: readerLineHeight,
+      },
+      {
+        paletteOverride,
+        transparentBackground: applyReaderBg,
+      },
+    )
+  }, [applyReaderBg, data, readerFontSize, readerLineHeight, theme, themePreset])
 
   const readerDocumentRef = useRef(readerDocument)
   readerDocumentRef.current = readerDocument

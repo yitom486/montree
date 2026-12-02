@@ -1,19 +1,16 @@
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
-import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
+import { useEditorUiStore } from '@/stores/editor-ui-store'
+import { applyThemePresetToRoot, type ThemePresetId } from '@/lib/editor/theme-presets'
 
-export function useApplyTheme(theme: AppTheme) {
+export function useApplyTheme(themePreset: ThemePresetId) {
   useEffect(() => {
-    const root = document.documentElement
-    if (!root.classList.contains(theme)) {
-      root.classList.remove('light', 'sepia', 'dark')
-      root.classList.add(theme)
-    }
-  }, [theme])
+    applyThemePresetToRoot(themePreset)
+  }, [themePreset])
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const theme = useEditorUiStore((state) => state.theme)
-  useApplyTheme(theme)
+  const themePreset = useEditorUiStore((state) => state.themePreset)
+  useApplyTheme(themePreset)
   return children
 }

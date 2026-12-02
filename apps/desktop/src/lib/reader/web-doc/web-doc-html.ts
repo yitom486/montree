@@ -18,6 +18,7 @@ import {
   stripWebDocChrome,
 } from '@/lib/reader/web-doc/web-doc-chrome'
 import { buildReaderLayoutCss, READER_PALETTE, type EpubThemeMode } from '@yitom/reader-core'
+import type { ThemeReaderPalette } from '@/lib/editor/theme-presets'
 import { DEFAULT_READER_TYPOGRAPHY, type ReaderTypography } from '@yitom/reader-core'
 import { buildWebDocCodeBlockCss, buildWebDocTabsRuntimeScript, enhanceWebDocCodeBlocks } from '@/lib/reader/web-doc/web-doc-code-blocks'
 import { buildWebDocCompatTableCss } from '@/lib/reader/web-doc/web-doc-compat'
@@ -40,6 +41,10 @@ import {
   WEB_DOC_READER_MARKER_VALUE,
 } from '@/lib/reader/web-doc/web-doc-link'
 import { ensureWebDocHeadingIds } from '@/lib/reader/web-doc/web-doc-outline'
+import {
+  buildWebDocInlineSvgCss,
+  normalizeWebDocInlineSvgs,
+} from '@/lib/reader/web-doc/web-doc-svg'
 import {
   extractPeopleDailyTitle,
   pickPeopleDailyArticleRoot,
@@ -1371,10 +1376,16 @@ export function buildWebDocPlaygroundCss(theme: EpubThemeMode): string {
  */
 export { buildWebDocPlaygroundRuntimeScript } from './web-doc-runtime-scripts'
 
+export interface WebDocReaderDocumentOptions {
+  paletteOverride?: ThemeReaderPalette
+  transparentBackground?: boolean
+}
+
 export function buildWebDocReaderDocument(
   content: Pick<WebDocPageContent, 'title' | 'bodyHtml' | 'baseUrl'>,
   theme: EpubThemeMode,
   typography: ReaderTypography = DEFAULT_READER_TYPOGRAPHY,
+  options?: WebDocReaderDocumentOptions,
 ): string {
   const layoutCss = buildReaderLayoutCss(theme, typography)
   const codeBlockCss = buildWebDocCodeBlockCss(theme)
@@ -1389,6 +1400,7 @@ export function buildWebDocReaderDocument(
   const embedCss = buildWebDocEmbedCss(theme)
   const playgroundCss = buildWebDocPlaygroundCss(theme)
   const hnDiscussionCss = buildWebDocHnDiscussionCss(theme)
+  const inlineSvgCss = buildWebDocInlineSvgCss()
   const safeTitle = DOMPurify.sanitize(content.title)
   // Query cache/HMR 可能让旧版 bodyHtml 在一次会话内继续存在；在最终生成
   // srcdoc 前再归一化一次，确保旧片段也不会把 display:contents 卡片撑坏。
@@ -1408,6 +1420,7 @@ export function buildWebDocReaderDocument(
     normalizeWebDocStandaloneFigures(root)
     normalizeWebDocSandpackPlaygrounds(root)
     normalizeLatexmlTransformedBlocks(root)
+    normalizeWebDocInlineSvgs(root)
     // 缓存里可能有修复前生成的 bodyHtml（演示区带同源沙箱或 srcdoc），生成阅读文档前统一收紧
     root.querySelectorAll('iframe').forEach(hardenWebDocIframe)
     root.querySelectorAll('table').forEach((table) => {
@@ -1448,6 +1461,7 @@ export function buildWebDocReaderDocument(
   <style>${embedCss}</style>
   <style>${playgroundCss}</style>
   <style>${hnDiscussionCss}</style>
+  <style>${inlineSvgCss}</style>
   <style>
     body { margin: 0; padding: 1.25rem 1.5rem 2rem; }
     a { word-break: break-word; }
@@ -1555,6 +1569,20 @@ export function buildWebDocReaderDocument(
       text-decoration: underline;
       opacity: 1;
     }
+    ${options?.paletteOverride ? `
+    html, body {
+      background: ${options.paletteOverride.bg} !important;
+      color: ${options.paletteOverride.text} !important;
+    }
+    body a { color: ${options.paletteOverride.link} !important; }
+    body a:hover { color: ${options.paletteOverride.linkHover} !important; }
+    ` : ''}
+    ${options?.transparentBackground ? `
+    html, body {
+      background: transparent !important;
+      background-color: transparent !important;
+    }
+    ` : ''}
   </style>
 </head>
 <body><main id="montree-web-doc-content" class="web-doc-reader-content">${body}</main>${buildWebDocTabsRuntimeScript()}${buildWebDocPlaygroundRuntimeScript()}</body>

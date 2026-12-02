@@ -30,11 +30,11 @@ describe('applyThemeWithViewTransition', () => {
     const participant = vi.fn(() => new Promise<void>((resolve) => { confirm = resolve }))
     const unregister = registerThemeParticipant(participant)
     try {
-      applyThemeWithViewTransition('sepia', vi.fn())
+      applyThemeWithViewTransition('light', vi.fn())
       let settled = false
       const update = Promise.resolve(callback!()).then(() => { settled = true })
       await Promise.resolve()
-      expect(participant).toHaveBeenCalledWith('sepia')
+      expect(participant).toHaveBeenCalledWith('light')
       expect(settled).toBe(false)
       confirm()
       await update
@@ -61,11 +61,11 @@ describe('applyThemeWithViewTransition', () => {
       dispatchEvent: vi.fn(),
     }))
 
-    applyThemeWithViewTransition('sepia', applyFn)
+    applyThemeWithViewTransition('dark', applyFn)
 
     expect(applyFn).toHaveBeenCalledTimes(1)
     expect(document.startViewTransition).not.toHaveBeenCalled()
-    expect(document.documentElement.classList.contains('sepia')).toBe(true)
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
   })
 
   it('支持 startViewTransition 时添加 theme-transitioning 并在结束后两帧移除', async () => {

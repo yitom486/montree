@@ -433,10 +433,10 @@ test.describe('富结果生产链路 S2', () => {
       // 原生用户主题入口：切到深色后打开预览，截图记录实际主题效果。
       const theme = window.locator('button[aria-label="切换主题"]')
       const html = window.locator('html')
-      for (let i = 0; i < 3; i += 1) {
+      for (let i = 0; i < 2; i += 1) {
         const current = (await html.getAttribute('class')) ?? ''
         if (current.split(/\s+/).includes('dark')) break
-        const next = current.split(/\s+/).includes('light') ? 'sepia' : current.split(/\s+/).includes('sepia') ? 'dark' : 'light'
+        const next = current.split(/\s+/).includes('dark') ? 'light' : 'dark'
         await theme.click()
         // View Transitions 在下一帧才改 class；等本次切换落定再决定是否继续点，避免多点一次又转回浅色。
         await expect(html).toHaveClass(new RegExp(`(?:^|\\s)${next}(?:\\s|$)`))

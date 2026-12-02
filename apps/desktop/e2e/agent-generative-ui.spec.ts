@@ -314,14 +314,13 @@ test.describe('生成式 UI 生产链路 G4', () => {
       const iframe = flow.locator('[data-testid="svg-diagram-frame"]')
       await iframe.evaluate((el) => { (window as any).__svgFrame = el })
       await window.evaluate(() => { (window as any).__themeAcks = 0; window.addEventListener('message', (event) => { if (event.data?.type === 'artifact-theme-applied') (window as any).__themeAcks++ }) })
-      for (let i = 0; i < 3 && !(await window.locator('html').getAttribute('class'))?.split(' ').includes('dark'); i++) {
+      for (let i = 0; i < 2 && !(await window.locator('html').getAttribute('class'))?.split(' ').includes('dark'); i++) {
         const before = await window.locator('html').getAttribute('class')
-        const theme = before?.split(' ').includes('light') ? 'sepia' : before?.split(' ').includes('sepia') ? 'dark' : 'light'
+        const theme = before?.split(' ').includes('dark') ? 'light' : 'dark'
         await window.getByRole('button', { name: '切换主题', exact: true }).click()
         // theme-transitioning is added before the actual theme class changes.
         await expect(window.locator('html')).toHaveClass(new RegExp(`(?:^|\\s)${theme}(?:\\s|$)`))
         await expect(flow.frameLocator('iframe').locator('html')).toHaveAttribute('data-theme', theme)
-        if (theme === 'sepia') await expect.poll(() => flow.frameLocator('iframe').locator('body').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(244, 236, 216)')
       }
       await expect.poll(() => window.evaluate(() => (window as any).__themeAcks)).toBeGreaterThan(0)
       await expect(flow.frameLocator('iframe').locator('html')).toHaveAttribute('data-theme', 'dark')

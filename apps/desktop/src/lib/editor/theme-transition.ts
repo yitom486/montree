@@ -1,4 +1,4 @@
-export type ThemeTransitionTarget = 'light' | 'dark' | 'sepia'
+export type ThemeTransitionTarget = 'light' | 'dark'
 
 const themeParticipants = new Set<(theme: ThemeTransitionTarget) => Promise<void>>()
 let themeRevision = 0

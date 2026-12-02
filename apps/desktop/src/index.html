@@ -17,13 +17,32 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <script>
       try {
-        const raw = localStorage.getItem('markdown-editor-ui');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const theme = parsed?.state?.theme;
-          if (theme === 'dark' || theme === 'sepia') {
-            document.documentElement.classList.remove('light');
-            document.documentElement.classList.add(theme);
+        const bootRaw = localStorage.getItem('montree-theme-boot');
+        if (bootRaw) {
+          const boot = JSON.parse(bootRaw);
+          if (boot?.appearance === 'dark' || boot?.appearance === 'light') {
+            document.documentElement.classList.remove('light', 'sepia', 'dark');
+            document.documentElement.classList.add(boot.appearance);
+            document.documentElement.style.colorScheme = boot.appearance;
+          }
+          if (typeof boot?.id === 'string' && boot.id) {
+            document.documentElement.dataset.themePreset = boot.id;
+          }
+          if (boot?.vars && typeof boot.vars === 'object') {
+            for (const [prop, val] of Object.entries(boot.vars)) {
+              if (typeof val === 'string') {
+                document.documentElement.style.setProperty(prop, val);
+              }
+            }
+          }
+        } else {
+          const raw = localStorage.getItem('markdown-editor-ui');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.state?.theme === 'dark') {
+              document.documentElement.classList.remove('light', 'sepia');
+              document.documentElement.classList.add('dark');
+            }
           }
         }
       } catch {}

@@ -551,6 +551,7 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
             ref={containerRef}
             className="h-full min-h-0 overflow-auto bg-[var(--color-bg-base)]"
             data-reader-viewport
+            data-reader-surface="true"
             onClick={(event) => {
               if (isReaderBlankClick(event.nativeEvent, event.currentTarget)) selectionActions.dismissTranslation()
             }}

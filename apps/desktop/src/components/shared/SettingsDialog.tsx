@@ -41,7 +41,7 @@ import {
   type PdfOcrScale,
   type TranslationTargetLang,
 } from '@/stores/app-settings-store'
-import { useEditorUiStore, type AppTheme, type EditorViewMode } from '@/stores/editor-ui-store'
+import { useEditorUiStore, type EditorViewMode } from '@/stores/editor-ui-store'
 import { useTranslationConfig } from '@/hooks/reader/useTranslationConfig'
 import { AgentAuthDialog } from '@/components/agent/AgentAuthDialog'
 import { MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES } from '@/lib/agent/acp-runtimes'
@@ -55,6 +55,7 @@ import { SyncSettingsSection } from './SyncSettingsSection'
 import { TtsSettingsSection } from './TtsSettingsSection'
 import { InlineCompletionProviderSettings } from './InlineCompletionProviderSettings'
 import { AgentSettingsSection } from './AgentSettingsSection'
+import { AppearanceSettingsSection } from './AppearanceSettingsSection'
 import { OptionButtons, SettingRow, ToggleSwitch } from './SettingsPrimitives'
 import { isWslPath } from '@yitom/contracts'
 import { toast } from 'sonner'
@@ -135,9 +136,6 @@ export function SettingsDialog({
       contentRef.current.scrollTop = 0
     }
   }, [activeTab])
-
-  const theme = useEditorUiStore((state) => state.theme)
-  const setTheme = useEditorUiStore((state) => state.setTheme)
 
   const autoSaveEnabled = useAppSettingsStore((state) => state.autoSaveEnabled)
   const autoSaveIntervalMs = useAppSettingsStore((state) => state.autoSaveIntervalMs)
@@ -229,12 +227,6 @@ export function SettingsDialog({
     }
   }
 
-  const themeOptions: Array<{ value: AppTheme; label: string }> = [
-    { value: 'light', label: '纸质白' },
-    { value: 'sepia', label: '羊皮纸' },
-    { value: 'dark', label: '石墨黑' },
-  ]
-
   const recentLimitOptions = RECENT_FILES_LIMIT_OPTIONS.map((value) => ({
     value,
     label: String(value),
@@ -316,16 +308,7 @@ export function SettingsDialog({
 
             {activeTab === 'general' ? (
               <div className="space-y-4">
-                <section>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">外观</h3>
-                  <SettingRow title="主题" description="同步编辑器、预览与界面配色。">
-                    <OptionButtons<AppTheme>
-                      value={theme}
-                      options={themeOptions}
-                      onChange={setTheme}
-                    />
-                  </SettingRow>
-                </section>
+                <AppearanceSettingsSection />
 
                 <Separator />
 

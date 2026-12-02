@@ -5,4 +5,4 @@
 | 文件 | 功能 |
 |------|------|
 | `QueryProvider` | TanStack QueryClient |
-| `ThemeProvider` | 亮/暗主题与 DOM class 同步 |
+| `ThemeProvider` | 亮/暗主题与内置 `themePreset` CSS 变量全量同步 |

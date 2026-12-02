@@ -53,7 +53,10 @@
 | `editor-focus` | 判断 Markdown 编辑器是否聚焦 |
 | `text-normalize` | 换行规范化 |
 | `text-document` / `.test.ts` | Markdown/TXT/Typst 原始缓冲区行/章节/范围查询、版本与原文校验的原子编辑、精确多选区；Typst 复用文本与跨视图撤销历史，源码按行保留，不解析为 Markdown 章节 |
-| `theme-transition` / `.test.ts` | View Transitions 原生主题平滑切换（GPU 贴图合成、180ms 交叉淡化、两帧延迟卸载屏蔽类） |
+| `theme-transition` / `.test.ts` | View Transitions 原生主题平滑切换（light / dark GPU 贴图合成、180ms 交叉淡化、两帧延迟卸载屏蔽类） |
+| `theme-presets` / `.test.ts` | 内置 10 套浅/深色经典主题色板（纸质白、GitHub、Catppuccin、Solarized、Dracula、Tokyo Night、Nord）、旧版 `sepia` 兼容迁移与 CSS 变量应用 |
+| `app-background` / `.test.ts` | 窗口背景配置归一化、内置氛围预设（极光柔雾/宣纸肌理/微光网格/星云光晕）与自定义图片铺排样式计算 |
+| `background-image-store` | 自定义背景图片 IndexedDB 本地存储（12 MB 上限）、内存同步镜像与实时订阅广播 |
 | `typst-lsp` / `.test.ts` | Typst UTF-16 位置/文本修改/诊断映射、预览 loopback URL 校验；按 Windows/POSIX 路径边界选择项目根，独立文件与跨目录另存为回落自身目录 |
 | `typst-session` / `.test.ts` | Typst 会话生命周期与有序内存同步：版本守卫、初始诊断缓存、过期请求丢弃、显式导出与延迟打开清理 |
 

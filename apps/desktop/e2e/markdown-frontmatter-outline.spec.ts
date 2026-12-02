@@ -105,9 +105,9 @@ test('Frontmatter 预览省略、所见即所得卡片、右侧目录与图片�
     await screenshotWithoutToasts(page, info.outputPath('outline-integrated-narrow.png'))
     for (let i = 0; i < 3; i++) {
       if (await page.locator('html').evaluate((element) => element.classList.contains('dark'))) break
-      const previousTheme = await page.locator('html').evaluate((element) => ['light', 'sepia', 'dark'].find((theme) => element.classList.contains(theme)))
+      const previousTheme = await page.locator('html').evaluate((element) => ['light', 'dark'].find((theme) => element.classList.contains(theme)))
       await page.getByRole('button', { name: '切换主题', exact: true }).click()
-      await expect.poll(() => page.locator('html').evaluate((element) => ['light', 'sepia', 'dark'].find((theme) => element.classList.contains(theme)))).not.toBe(previousTheme)
+      await expect.poll(() => page.locator('html').evaluate((element) => ['light', 'dark'].find((theme) => element.classList.contains(theme)))).not.toBe(previousTheme)
     }
     await expect(page.locator('html')).toHaveClass(/dark/)
     await expect.poll(() => page.locator('html').evaluate((element) => element.classList.contains('theme-transitioning'))).toBe(false)

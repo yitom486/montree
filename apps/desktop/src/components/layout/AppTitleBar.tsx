@@ -1,7 +1,6 @@
 import { useEffect, useState, useMemo } from 'react'
 import {
   BookOpen,
-  Coffee,
   FileText,
   Image as ImageIcon,
   Moon,
@@ -15,7 +14,8 @@ import { appApi } from '@/api/app-api'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isImagePath } from '@/lib/workspace/image-types'
-import type { AppTheme } from '@/stores/editor-ui-store'
+import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
+import { getThemePreset } from '@/lib/editor/theme-presets'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { cn } from '@/lib/utils'
 
@@ -67,6 +67,7 @@ export function AppTitleBar({
   onOpenSettings,
 }: AppTitleBarProps) {
   const [isMaximized, setIsMaximized] = useState(false)
+  const themePreset = useEditorUiStore((s) => s.themePreset)
   const acpStatus = useAcpUiStore((s) => s.status)
   const isAcpConnected = acpStatus === 'connected'
 
@@ -200,15 +201,13 @@ export function AppTitleBar({
                 >
                   {theme === 'dark' ? (
                     <Moon className="size-3.5" />
-                  ) : theme === 'sepia' ? (
-                    <Coffee className="size-3.5" />
                   ) : (
                     <Sun className="size-3.5" />
                   )}
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={6}>
-                外观主题：{theme === 'dark' ? '石墨极夜' : theme === 'sepia' ? '羊皮纸' : '纸张白'} (点击切换)
+                外观主题：{getThemePreset(themePreset).name}（点击切换明暗）
               </TooltipContent>
             </Tooltip>
           )}

@@ -115,6 +115,7 @@ function resetStore(initialWorkspace?: string): string {
     sessionId: null,
     prompting: false,
     mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
+    antigravityTrustMontreeMcp: false,
     threads: store.threads.filter((t) => t.id === fresh),
     activeThreadId: fresh,
   })
