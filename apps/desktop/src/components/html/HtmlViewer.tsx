@@ -24,7 +24,7 @@ import { appApi } from '@/api/app-api'
 import { toast } from 'sonner'
 import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Transaction } from '@codemirror/state'
 import {
   EditorView,
   lineNumbers,
@@ -38,6 +38,7 @@ import { html } from '@codemirror/lang-html'
 import { buildThemeExtensions } from '@/lib/editor/codemirror-theme'
 import { takeLocalAnchor } from '@/lib/workspace/resolve-local-link'
 import { readHtmlReaderContent } from '@/lib/html/reader-content'
+import type { TextDocument } from '@/lib/editor/text-document'
 import {
   clearReaderSelection,
   commitReaderSelection,
@@ -64,6 +65,7 @@ interface HtmlViewerProps {
   onOpenLocalFile?: (path: string, anchor?: string) => void
   readOnly?: boolean
   className?: string
+  textDocument?: TextDocument
 }
 
 interface HtmlSourceEditorProps {
@@ -71,6 +73,7 @@ interface HtmlSourceEditorProps {
   onChange?: (val: string) => void
   readOnly?: boolean
   theme: AppTheme
+  textDocument?: TextDocument
 }
 
 /** 解析为惰性文档（不执行脚本、不加载资源），并剔除脚本/样式/模板，供阅读正文提取。 */
@@ -94,6 +97,7 @@ const HtmlSourceEditor = memo(function HtmlSourceEditor({
   onChange,
   readOnly = false,
   theme,
+  textDocument,
 }: HtmlSourceEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -104,42 +108,44 @@ const HtmlSourceEditor = memo(function HtmlSourceEditor({
   useEffect(() => {
     if (!containerRef.current) return
 
-    const state = EditorState.create({
-      doc: value,
-      extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
-        highlightActiveLine(),
-        history(),
-        bracketMatching(),
-        foldGutter(),
-        indentOnInput(),
-        html(),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-        buildThemeExtensions(theme, 13),
-        EditorView.editable.of(!readOnly),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && !isInternalChangeRef.current) {
-            const next = update.state.doc.toString()
-            onChangeRef.current?.(next)
-          }
-        }),
-      ],
-    })
+    const extensions = [
+      lineNumbers(),
+      highlightActiveLineGutter(),
+      highlightActiveLine(),
+      history(),
+      bracketMatching(),
+      foldGutter(),
+      indentOnInput(),
+      html(),
+      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      buildThemeExtensions(theme, 13),
+      EditorView.editable.of(!readOnly),
+      EditorView.updateListener.of((update) => {
+        textDocument?.accept(update.state, update.changes)
+        if (update.docChanged && !isInternalChangeRef.current && !update.transactions.every((transaction) => transaction.annotation(Transaction.remote))) {
+          onChangeRef.current?.(update.state.doc.toString())
+        }
+      }),
+    ]
+    const state = textDocument
+      ? textDocument.createEditorState({ extensions })
+      : EditorState.create({ doc: value, extensions })
 
     const view = new EditorView({
       state,
       parent: containerRef.current,
     })
     viewRef.current = view
+    const detach = textDocument?.attach(view)
 
     return () => {
+      detach?.()
       view.destroy()
       viewRef.current = null
     }
-  }, [readOnly, theme])
+  }, [readOnly, theme, textDocument])
 
-  // 外部值变化时同步回编辑器（例如重新加载、撤销）
+  // 外部值变化时同步回编辑器（例如重新加载、撤销、Agent 编辑）
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
@@ -149,6 +155,7 @@ const HtmlSourceEditor = memo(function HtmlSourceEditor({
       isInternalChangeRef.current = true
       view.dispatch({
         changes: { from: 0, to: currentDoc.length, insert: value },
+        annotations: Transaction.remote.of(true),
       })
       isInternalChangeRef.current = false
     }
@@ -169,6 +176,7 @@ export const HtmlViewer = memo(function HtmlViewer({
   onOpenLocalFile,
   readOnly = false,
   className,
+  textDocument,
 }: HtmlViewerProps) {
   const appTheme = useEditorUiStore((state) => state.theme)
   const [viewMode, setViewMode] = useState<HtmlViewMode>('preview')
@@ -258,13 +266,17 @@ export const HtmlViewer = memo(function HtmlViewer({
     selectionRef.current = ''
     const dispose = registerSelectionProvider({
       filePath,
-      getSelectionText: () => (viewModeRef.current !== 'source' && selectionRef.current) || null,
+      getSelectionText: () => {
+        if (viewModeRef.current !== 'source') return selectionRef.current || null
+        return textDocument?.selection()?.ranges.map((range) => range.text).join('\n') ?? null
+      },
+      getSelectionTarget: () => viewModeRef.current === 'source' ? textDocument?.selectionSnapshot() ?? null : null,
     })
     return () => {
       dispose()
       clearReaderSelection()
     }
-  }, [filePath])
+  }, [filePath, textDocument])
 
   // 每个文件一个预览会话；主文档由下方推送当前文本（含未保存修改），iframe 以版本号重新加载
   const [preview, setPreview] = useState<(HtmlPreviewRegistration & { filePath: string }) | null>(null)
@@ -609,6 +621,7 @@ export const HtmlViewer = memo(function HtmlViewer({
             onChange={onChange}
             readOnly={readOnly}
             theme={appTheme}
+            textDocument={textDocument}
           />
         ) : (
           <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0">
@@ -618,6 +631,7 @@ export const HtmlViewer = memo(function HtmlViewer({
                 onChange={onChange}
                 readOnly={readOnly}
                 theme={appTheme}
+                textDocument={textDocument}
               />
             </ResizablePanel>
             <ResizableHandle withHandle />

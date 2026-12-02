@@ -148,3 +148,23 @@ describe('loaded Markdown/TXT tool document', () => {
     await expect(doc.save()).rejects.toThrow('external conflict'); expect(doc.isDirty()).toBe(true)
   })
 })
+
+describe('loaded HTML source document', () => {
+  it('treats HTML as source, not Markdown, and edits stay unsaved until persist', async () => {
+    const source = '<h1>Visible</h1>\n<p>Hello</p>'
+    const { doc, edit, persist } = fixture(source, 'D:/sites/page.html')
+    expect(doc.read({ target: 'metadata' })).toMatchObject({ format: 'html', dirty: false })
+    expect(doc.units()[0]?.label).toContain('行')
+    const revision = doc.revision
+    expect(() => edit([{ from: 0, to: 3, expectedText: 'wrong', text: 'zzz' }])).toThrow('expectedText')
+    expect(doc.text).toBe(source)
+    expect(doc.revision).toBe(revision)
+    edit([{ from: source.indexOf('Hello'), to: source.indexOf('Hello') + 5, expectedText: 'Hello', text: 'World' }])
+    expect(doc.text).toContain('World')
+    expect(doc.isDirty()).toBe(true)
+    expect(persist).not.toHaveBeenCalled()
+    await doc.save()
+    expect(persist).toHaveBeenCalledTimes(1)
+    expect(doc.isDirty()).toBe(false)
+  })
+})

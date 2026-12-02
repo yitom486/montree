@@ -73,3 +73,36 @@ describe('Typst shared text document', () => {
     } finally { await act(async () => { root.unmount() }); container.remove() }
   })
 })
+
+describe('HTML source text tools', () => {
+  it('registers HTML source tools against the unsaved buffer', async () => {
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    let model: ReturnType<typeof useTextDocumentTools>
+    const disk = '<h1>Title</h1>\n<p>Hello</p>'
+    let content = disk
+    const options = {
+      filePath: 'D:/sites/page.html',
+      content,
+      savedContent: disk,
+      diskContent: disk,
+      session: 1,
+      onChange: (text: string) => { content = text },
+      onSaved: vi.fn(),
+    }
+    function Harness() { model = useTextDocumentTools({ ...options, content }); return null }
+    try {
+      await act(async () => { root.render(createElement(Harness)) })
+      const provider = getDocumentTools(options.filePath)
+      expect(provider?.kind).toBe('text')
+      const metadata = provider!.read({ documentPath: options.filePath, target: 'metadata' }) as { format: string }
+      expect(metadata.format).toBe('html')
+      const unsaved = '<h1>Title</h1>\n<p>Unsaved</p>'
+      await act(async () => { model!.sync(unsaved) })
+      const read = provider!.read({ documentPath: options.filePath, target: 'document' }) as { text: string; dirty: boolean }
+      expect(read.text).toBe(unsaved)
+      expect(read.dirty).toBe(true)
+      expect(read.text).not.toContain('Hello')
+    } finally { await act(async () => { root.unmount() }); container.remove() }
+  })
+})

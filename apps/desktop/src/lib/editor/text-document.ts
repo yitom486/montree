@@ -137,7 +137,7 @@ export class TextDocument {
   }
   private buildUnits() {
     const doc = this.state.doc
-    if (/\.(txt|typ)$/i.test(this.filePath)) return Array.from({ length: Math.ceil(doc.lines / 200) }, (_, index) => {
+    if (/\.(txt|typ|html?)$/i.test(this.filePath)) return Array.from({ length: Math.ceil(doc.lines / 200) }, (_, index) => {
       const startLine = index * 200 + 1, endLine = Math.min(doc.lines, startLine + 199)
       return { label: `第 ${startLine}–${endLine} 行`, level: 0, from: doc.line(startLine).from, to: doc.line(endLine).to }
     })
@@ -170,7 +170,8 @@ export class TextDocument {
   read = (args: Record<string, unknown>) => {
     keys(args, ['documentPath', 'target', 'from', 'to', 'startLine', 'endLine', 'flatIndex', 'title', 'maxChars'])
     const doc = this.state.doc
-    const base = { documentPath: this.filePath, format: /\.typ$/i.test(this.filePath) ? 'typst' : /\.txt$/i.test(this.filePath) ? 'txt' : 'markdown', revision: this.revision,
+    const format = /\.typ$/i.test(this.filePath) ? 'typst' : /\.txt$/i.test(this.filePath) ? 'txt' : /\.html?$/i.test(this.filePath) ? 'html' : 'markdown'
+    const base = { documentPath: this.filePath, format, revision: this.revision,
       source: 'editor-buffer', offsetUnit: 'UTF-16', lineBase: 1, length: doc.length, lineCount: doc.lines, dirty: this.isDirty(), selection: this.selectionSnapshot() }
     const target = args.target ?? 'metadata'
     const maxChars = args.maxChars === undefined ? MAX_TEXT : integer(args.maxChars, 'maxChars', 1, MAX_TEXT)

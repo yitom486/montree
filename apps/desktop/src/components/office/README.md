@@ -4,7 +4,7 @@ Office 文档渲染与编辑组件（DOCX / XLSX / PPTX）。
 
 | 文件 | 用途 |
 |------|------|
-| [`DocxViewer.tsx`](./DocxViewer.tsx) | 基于社区成熟工业级 `docx-preview` 实现纯前端 DOCX 高保真分页与样式渲染 |
+| [`DocxViewer.tsx`](./DocxViewer.tsx) | 基于 `docx-preview` 的 DOCX 高保真预览；内存模型支持 `montree_docx_read` / `montree_docx_edit_text` 正文局部替换、撤销和保存，并保留「Word 中编辑」 |
 | [`SpreadsheetViewer.tsx`](./SpreadsheetViewer.tsx) | CSV/TSV/XLSX 原地址模型、多选、区域 MCP 编辑、撤销和保存；筛选保留原始地址，画布使用同一工作簿只读预览 |
 | [`UniverSheetViewer.tsx`](./UniverSheetViewer.tsx) | 基于社区顶流 **Univer 1.0**（`@univerjs/presets`）实现的工业级 Canvas Excel 画布，带公式栏、选区、样式与原生暗黑模式 |
 | [`PptxViewer.tsx`](./PptxViewer.tsx) | 原稿预览、连续/单页浏览、全屏放映与退出恢复、组合内部 ID 多选及 MCP 查询/精细编辑、图表/现有母版版式/基础动画工具、撤销和保存 |

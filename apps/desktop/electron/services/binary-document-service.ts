@@ -12,7 +12,7 @@ const saving = new Set<string>()
 
 /** 同目录临时文件替换；对比打开时的摘要，防止覆盖其他程序修改。 */
 export async function saveBinaryDocument(payload: SaveBinaryDocumentPayload): Promise<Result<SaveBinaryDocumentResult, AppError>> {
-  if (!payload || !['.xlsx', '.pptx'].includes(extname(payload.filePath ?? '').toLowerCase()) ||
+  if (!payload || !['.xlsx', '.pptx', '.docx'].includes(extname(payload.filePath ?? '').toLowerCase()) ||
     !ArrayBuffer.isView(payload.data) || Object.prototype.toString.call(payload.data) !== '[object Uint8Array]' || payload.data.length < 4 || payload.data.length > 100 * 1024 * 1024 ||
     payload.data[0] !== 0x50 || payload.data[1] !== 0x4b || !/^[a-f0-9]{64}$/.test(payload.expectedHash ?? '')) {
     return err({ code: 'INVALID_ARGUMENT', message: '无效的 Office 保存参数' })

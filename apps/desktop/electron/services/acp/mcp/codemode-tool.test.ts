@@ -1,6 +1,6 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { describe, expect, it, vi } from 'vitest'
-import type { MontreeMcpCodeMode } from '../../../../contracts/acp'
+import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../contracts/acp'
 import {
   createMontreeCodemodeDefinition,
   createMontreeToolCatalog,
@@ -25,12 +25,13 @@ async function withCodemodeServer(
   readSnapshot: (resource: string, args?: Record<string, unknown>) => Promise<string>,
   run: (client: Client) => Promise<void>,
   health?: McpConnectionHealth,
+  documentProfile: MontreeMcpDocumentProfile = 'all',
 ) {
   const { factory } = createScopedToolServer(
     'test',
     { readSnapshot },
     'full',
-    { getCodeMode: () => mode, health },
+    { getCodeMode: () => mode, getDocumentProfile: () => documentProfile, health },
   )
   const server = factory()
   const client = new Client({ name: 'montree-codemode-test', version: '1' })
@@ -124,6 +125,31 @@ describe('montree_codemode tool filtering and annotations', () => {
   })
 })
 
+  it('keeps Word and HTML write tools deferred for the reader profile under full Code Mode', () => {
+    const topLevel = createMontreeToolCatalog(ALL_FULL_TOOLS, 'full', 'reader').tools.map((tool) => tool.name)
+    expect(topLevel).toEqual(expect.arrayContaining([
+      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', MONTREE_CODEMODE_TOOL_NAME,
+    ]))
+    expect(topLevel).not.toContain('montree_text_edit')
+    expect(topLevel).not.toContain('montree_docx_read')
+    expect(topLevel).not.toContain('montree_docx_edit_text')
+    expect(topLevel).not.toContain('montree_document_save')
+    expect(topLevel).not.toContain('montree_document_undo')
+    expect(topLevel).not.toContain('montree_ppt_edit')
+
+    const catalog = selectCodemodeTools(ALL_FULL_TOOLS, 'full').map((tool) => tool.name)
+    expect(catalog).toContain('montree_text_edit')
+    expect(catalog).toContain('montree_docx_read')
+    expect(catalog).toContain('montree_docx_edit_text')
+    expect(catalog).toContain('montree_document_save')
+    expect(catalog).toContain('montree_document_undo')
+    expect(catalog).not.toContain('montree_text_propose')
+
+    const definition = createMontreeCodemodeDefinition(ALL_FULL_TOOLS, 'full')
+    expect(definition?.description).toContain('montree_docx_edit_text')
+    expect(definition?.description).toContain('montree_text_edit')
+  })
+
 describe('montree_codemode QuickJS sandbox integration', () => {
   it('does not expose montree_codemode when mode is off', async () => {
     const readSnapshot = vi.fn(async () => 'ok')
@@ -132,6 +158,37 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       expect(tools.map(tool => tool.name)).toEqual(ALL_FULL_TOOLS.map(tool => tool.name))
     })
   })
+
+  it('full Code Mode + reader profile keeps write tools in the catalog, not tools/list', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => `snap:${resource}`)
+    await withCodemodeServer('full', readSnapshot, async (client) => {
+      const { tools } = await client.listTools()
+      const names = tools.map((tool) => tool.name)
+      expect(names).toEqual(expect.arrayContaining([MONTREE_CODEMODE_TOOL_NAME, 'montree_read']))
+      expect(names).not.toContain('montree_text_edit')
+      expect(names).not.toContain('montree_docx_read')
+      expect(names).not.toContain('montree_docx_edit_text')
+      expect(names).not.toContain('montree_document_save')
+
+      const res = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `
+            const names = ALL_TOOLS.map(tool => tool.name);
+            const sig = await describeTool('montree_docx_edit_text');
+            const edited = await tools.montree_docx_edit_text({ documentPath: '/a.docx', revision: 1, expectedCount: 1, edits: [{ paragraphId: 'p1', expectedText: 'A', text: 'B' }] });
+            return { names, hasSig: sig.includes('expectedText'), edited };
+          `,
+        },
+      })
+      expect(res.isError).toBeUndefined()
+      const payload = JSON.parse(res.content.filter((block) => block.type === 'text').at(-1)!.text)
+      expect(payload.names).toEqual(expect.arrayContaining(['montree_docx_read', 'montree_docx_edit_text']))
+      expect(payload.hasSig).toBe(true)
+      expect(payload.edited).toBe('snap:docx-edit')
+      expect(readSnapshot).toHaveBeenCalledWith('docx-edit', expect.objectContaining({ documentPath: '/a.docx' }))
+    }, undefined, 'reader')
+  }, 20_000)
 
   it('executes parallel read-only calls, describeTool, and persistent store in read-only mode', async () => {
     const readSnapshot = vi.fn(async (resource: string) => `snap:${resource}`)

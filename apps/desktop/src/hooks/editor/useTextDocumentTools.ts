@@ -19,7 +19,7 @@ export function useTextDocumentTools(options: {
   const modelKey = kind === 'typst' ? 'typst' : options.filePath
   const model = useMemo(() => {
     const { filePath, content, savedContent, diskContent, session } = latest.current
-    if (!filePath || !['markdown', 'typst'].includes(getDocumentKind(filePath))) return undefined
+    if (!filePath || !['markdown', 'typst', 'html'].includes(getDocumentKind(filePath))) return undefined
     const model = new TextDocument(filePath, content, savedContent, diskContent,
       (text) => {
         if (latest.current.filePath === model.filePath && latest.current.session === session) {
