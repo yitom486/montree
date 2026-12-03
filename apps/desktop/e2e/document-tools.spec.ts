@@ -191,16 +191,20 @@ test('PPT按原稿渲染段落默认样式、字号比例和显式换行，编�
   } finally { await app.close() }
 })
 
+function wordFixture(): Uint8Array {
+  return zipSync({
+    '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
+    '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
+    'word/document.xml': strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Word needle</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>'),
+  })
+}
+
 test('JSON、LOG、本地HTML和Word接入通用正文、目录与搜索', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'montree-doc-read-'))
   await writeFile(join(workspace, 'config.json'), JSON.stringify({ name: 'JSON needle', nested: { enabled: true } }))
   await writeFile(join(workspace, 'server.log'), '2026-10-10 INFO LOG needle\nnext line')
   await writeFile(join(workspace, 'page.html'), '<!doctype html><html><body><h1>HTML heading</h1><p>HTML needle</p></body></html>')
-  await writeFile(join(workspace, 'report.docx'), zipSync({
-    '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
-    '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
-    'word/document.xml': strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Word needle</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>'),
-  }))
+  await writeFile(join(workspace, 'report.docx'), wordFixture())
   const { app, page } = await workspaceApp(workspace)
   try {
     for (const [name, text] of [['config.json', 'JSON needle'], ['server.log', 'LOG needle'], ['page.html', 'HTML needle'], ['report.docx', 'Word needle']]) {
@@ -211,4 +215,43 @@ test('JSON、LOG、本地HTML和Word接入通用正文、目录与搜索', async
       expect(JSON.parse(await snapshot(app, 'toc.json')).entries.length).toBeGreaterThan(0)
     }
   } finally { await app.close() }
+})
+
+test('Word 工具修改预览、撤销、不提前写盘、保存后重新打开', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'montree-word-edit-'))
+  const documentPath = join(workspace, 'report.docx')
+  const original = wordFixture()
+  await writeFile(documentPath, original)
+  const { app, page } = await workspaceApp(workspace)
+  try {
+    await open(page, 'report.docx')
+    const preview = page.locator('.docx-preview-container')
+    await expect(preview).toContainText('Word needle')
+    let state = await tool(app, 'montree_docx_read', { documentPath })
+    expect(state.paragraphs[0].text).toBe('Word needle')
+    const edit = (text: string) => tool(app, 'montree_docx_edit_text', {
+      documentPath, revision: state.revision, expectedCount: 1,
+      edits: [{ paragraphId: 'p1', expectedText: 'Word needle', text }],
+    })
+    state = await edit('Word unsaved')
+    await expect(preview).toContainText('Word unsaved')
+    expect(await readFile(documentPath)).toEqual(Buffer.from(original))
+    state = await tool(app, 'montree_document_undo', { documentPath, revision: state.revision })
+    await expect(preview).toContainText('Word needle')
+    expect(await readFile(documentPath)).toEqual(Buffer.from(original))
+    state = await edit('Word persisted')
+    await expect(preview).toContainText('Word persisted')
+    await tool(app, 'montree_document_save', { documentPath, revision: state.revision })
+    const saved = unzipSync(await readFile(documentPath))
+    expect(strFromU8(saved['word/document.xml'])).toContain('Word persisted')
+    expect(saved['[Content_Types].xml']).toEqual(unzipSync(original)['[Content_Types].xml'])
+  } finally { await app.close() }
+  const reopened = await workspaceApp(workspace)
+  try {
+    await open(reopened.page, 'report.docx')
+    await expect(reopened.page.locator('.docx-preview-container')).toContainText('Word persisted')
+    const state = await tool(reopened.app, 'montree_docx_read', { documentPath })
+    expect(state.paragraphs[0].text).toBe('Word persisted')
+    expect(state.dirty).toBe(false)
+  } finally { await reopened.app.close() }
 })

@@ -23,7 +23,11 @@ export type BinaryDocumentOpenState = {
   retry: () => void
 }
 
-export function useBinaryDocumentOpen(filePath?: string, enabled = true): BinaryDocumentOpenState {
+export function useBinaryDocumentOpen(
+  filePath?: string,
+  enabled = true,
+  options?: { preserveBuffer?: boolean },
+): BinaryDocumentOpenState {
   const queryClient = useQueryClient()
   const [attempt, setAttempt] = useState(0)
   const [confirmed, setConfirmed] = useState(false)
@@ -101,6 +105,9 @@ export function useBinaryDocumentOpen(filePath?: string, enabled = true): Binary
     enabled: active && confirmed && !cancelled && Boolean(filePath),
     staleTime: Infinity,
     retry: false,
+    // An open edit buffer must not be replaced by a background refetch after saving.
+    refetchOnWindowFocus: options?.preserveBuffer ? false : undefined,
+    refetchOnReconnect: options?.preserveBuffer ? false : undefined,
   })
 
   const confirmOpen = useCallback(() => {

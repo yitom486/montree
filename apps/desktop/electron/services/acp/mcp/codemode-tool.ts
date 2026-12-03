@@ -57,11 +57,16 @@ const DOCUMENT_LIFECYCLE_WRITE_TOOLS = new Set([
   'montree_document_save',
 ])
 
+const DOCX_WRITE_TOOLS = new Set([
+  'montree_docx_edit_text',
+])
+
 function isTopLevelToolVisibleForProfile(name: string, profile: MontreeMcpDocumentProfile): boolean {
   if (profile === 'all') return true
   if (PPT_WRITE_TOOLS.has(name)) return profile === 'pptx'
   if (TABLE_WRITE_TOOLS.has(name)) return profile === 'table'
   if (TEXT_WRITE_TOOLS.has(name)) return profile === 'text'
+  if (DOCX_WRITE_TOOLS.has(name)) return false
   if (DOCUMENT_LIFECYCLE_WRITE_TOOLS.has(name)) return profile === 'text' || profile === 'table' || profile === 'pptx'
   return true
 }

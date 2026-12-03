@@ -1,7 +1,8 @@
-import type {
-  MontreeSnapshotArgs,
-  MontreeSnapshotResource,
-  ReadingMarkCategory,
+import {
+  getDocumentKind,
+  type MontreeSnapshotArgs,
+  type MontreeSnapshotResource,
+  type ReadingMarkCategory,
 } from '@yitom/contracts'
 import type { MarkProposalItem, MarkProposalKind, MarkProposalPayload } from '@yitom/annotations'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
@@ -181,12 +182,16 @@ export interface SnapshotResolveOptions {
   onProgress?: (update: { progress: number; total?: number; message?: string }) => void
 }
 
+function usesTextToolsForReader(provider = getDocumentTools()): boolean {
+  return provider?.kind === 'text' && getDocumentKind(provider.filePath) !== 'html'
+}
+
 /**
  * 把快照资源序列化成 Agent 能直接读的文本。
  * 全部取自渲染进程内存，不重新解析文件、不落盘。
  */
 export async function resolveMontreeSnapshot(
-  resource: MontreeSnapshotResource,
+  resource: MontreeSnapshotResource | 'docx-read' | 'docx-edit',
   args?: MontreeSnapshotArgs,
   options?: SnapshotResolveOptions,
 ): Promise<string> {
@@ -215,13 +220,13 @@ export async function resolveMontreeSnapshot(
     case 'text-read':
     case 'text-edit':
     case 'slide-read':
-    case 'slide-edit': {
+    case 'slide-edit':
+    case 'docx-read':
+    case 'docx-edit': {
       const values = (args ?? {}) as Record<string, unknown>
-      if (resource === 'text-read' && !getDocumentTools() && collectActiveDocument()?.kind === 'html') {
-        throw new Error('本地 HTML 请使用 montree_read 读取渲染后的纯文本；montree_text_read 仅用于 Markdown/TXT/Typst 源码')
-      }
       const acpToolCallId = takeAcpToolCallId(values)
-      const provider = requireDocumentTools(resource.startsWith('text') ? 'text' : resource.startsWith('table') ? 'table' : 'slide', values)
+      const kind = resource.startsWith('text') ? 'text' : resource.startsWith('table') ? 'table' : resource.startsWith('docx') ? 'docx' : 'slide'
+      const provider = requireDocumentTools(kind, values)
       const result = resource.endsWith('read') ? provider.read(values)
         : resource === 'text-edit' ? provider.edit(values, currentProposalOrigin('montree_text_edit', acpToolCallId)) : provider.edit(values)
       return JSON.stringify(resource === 'text-read' ? await withTextImages(result) : result)
@@ -239,7 +244,7 @@ export async function resolveMontreeSnapshot(
       return JSON.stringify(buildFocusedSnapshot(), null, 2)
     case 'chapter.txt': {
       const readOpts = args as { maxChars?: number; offset?: number } | undefined
-      if (getDocumentTools()?.kind === 'text') {
+      if (usesTextToolsForReader()) {
         const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'document', ...readOpts })))
         options?.signal?.throwIfAborted()
         return text
@@ -250,7 +255,7 @@ export async function resolveMontreeSnapshot(
     }
     case 'viewport.txt': {
       const readOpts = args as { maxChars?: number; offset?: number } | undefined
-      if (getDocumentTools()?.kind === 'text') {
+      if (usesTextToolsForReader()) {
         const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'viewport', maxChars: readOpts?.maxChars ?? 20000, ...readOpts })))
         options?.signal?.throwIfAborted()
         return text
@@ -270,7 +275,7 @@ export async function resolveMontreeSnapshot(
       return JSON.stringify(await readSelectionWithContext(), null, 2)
     case 'chapter': {
       const chapterArgs = args as { flatIndex?: number; title?: string; offset?: number; maxChars?: number } | undefined
-      if (getDocumentTools()?.kind === 'text') {
+      if (usesTextToolsForReader()) {
         const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'section', ...(chapterArgs?.flatIndex !== undefined ? { flatIndex: chapterArgs.flatIndex } : {}), ...(chapterArgs?.title !== undefined ? { title: chapterArgs.title } : {}), ...(chapterArgs ?? {}) })))
         options?.signal?.throwIfAborted()
         return text

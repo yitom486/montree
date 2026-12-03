@@ -26,6 +26,7 @@ describe('DOCUMENT_TOOLS read-only annotations', () => {
       'montree_text_read',
       'montree_table_read',
       'montree_ppt_read',
+      'montree_docx_read',
       'montree_present',
     ]
     for (const name of readOnlyNames) {
@@ -44,5 +45,18 @@ describe('DOCUMENT_TOOLS read-only annotations', () => {
       const tool = DOCUMENT_TOOLS.find((entry) => entry.name === name)
       expect(tool?.annotations).toMatchObject({ readOnlyHint: false })
     }
+  })
+})
+
+describe('montree_docx tools', () => {
+  it('routes Word read/edit to docx snapshot resources', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => `snap:${resource}`)
+    const args = { documentPath: '/a.docx', revision: 1, expectedCount: 1, edits: [{ paragraphId: 'p1', expectedText: 'A', text: 'B' }] }
+    expect((await callDocumentTool('montree_docx_read', { readSnapshot }, { documentPath: '/a.docx' })).content[0].text).toBe('snap:docx-read')
+    expect(readSnapshot).toHaveBeenCalledWith('docx-read', { documentPath: '/a.docx' })
+    expect((await callDocumentTool('montree_docx_edit_text', { readSnapshot }, args)).content[0].text).toBe('snap:docx-edit')
+    expect(readSnapshot).toHaveBeenCalledWith('docx-edit', args)
+    const edit = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_docx_edit_text')
+    expect(edit?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
   })
 })

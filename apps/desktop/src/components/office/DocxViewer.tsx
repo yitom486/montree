@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { isOk } from '@yitom/contracts'
+import { fileApi } from '@/api/file-api'
+import { queryKeys } from '@/api/query-keys'
 import { renderAsync } from 'docx-preview'
 import '@/styles/docx-viewer.css'
 import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
@@ -23,6 +27,9 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
+import { WordDocument } from '@/lib/data/word-document'
+import { notifyDocumentTools, registerDocumentTools } from '@/lib/agent/context/document-tool-registry'
 import { Input } from '@/components/ui/input'
 import { useDocumentReader } from '@/hooks/agent/useDocumentReader'
 import {
@@ -42,9 +49,13 @@ export type DocxPaperTheme = 'auto' | 'dark' | 'sepia' | 'print'
 
 export function DocxViewer({ filePath, className }: DocxViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const model = useRef<WordDocument | null>(null)
+  const hash = useRef('')
+  const queryClient = useQueryClient()
   const appTheme = useEditorUiStore((state) => state.theme)
-  const binaryOpen = useBinaryDocumentOpen(filePath)
+  const binaryOpen = useBinaryDocumentOpen(filePath, true, { preserveBuffer: true })
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [zoom, setZoom] = useState(100)
   const [paperTheme, setPaperTheme] = useState<DocxPaperTheme>('auto')
@@ -53,57 +64,114 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
   const [findIndex, setFindIndex] = useState(0)
   const [findCount, setFindCount] = useState(0)
   const scrollerRef = useRef<HTMLDivElement>(null)
-  useDocumentReader({ filePath, root: () => loading || error ? null : containerRef.current,
+  const [revision, setRevision] = useState(0)
+  const dirty = Boolean(model.current?.dirty)
+  useDocumentReader({ filePath, root: () => loading || error || !model.current ? null : containerRef.current,
     units: () => Array.from(containerRef.current?.querySelectorAll('.docx-document-wrapper > section, .docx-document-wrapper > article') ?? [])
       .map((page, i) => ({ label: `第 ${i + 1} 页`, text: (page as HTMLElement).innerText ?? page.textContent ?? '' })) })
 
-  const loadAndRenderDocx = useCallback(async () => {
-    if (!filePath || !containerRef.current) return
-    const opened = binaryOpen.data
-    if (binaryOpen.status !== 'ready' || !opened) return
+  const renderBytes = useCallback(async (bytes: Uint8Array) => {
+    if (!containerRef.current) return
+    containerRef.current.innerHTML = ''
+    const mountNode = document.createElement('div')
+    mountNode.className = 'docx-render-host'
+    containerRef.current.appendChild(mountNode)
+    const copy = bytes.slice()
+    await renderAsync(copy.buffer, mountNode, undefined, {
+      className: 'docx-document-wrapper',
+      inWrapper: true,
+      ignoreWidth: false,
+      ignoreHeight: false,
+      breakPages: true,
+      renderChanges: false,
+      experimental: true,
+    })
+    const pages = mountNode.querySelectorAll('.docx-document-wrapper > section, .docx-document-wrapper > article')
+    if (mountNode.isConnected) setPageCount(pages.length > 0 ? pages.length : null)
+  }, [])
+
+  const update = useCallback(() => {
+    setRevision((value) => value + 1)
+    notifyDocumentTools()
+  }, [])
+
+  const renderCurrent = useCallback(async () => {
+    const doc = model.current
+    if (!doc || !containerRef.current) return
     setLoading(true)
     setError(null)
-
     try {
-
-      // 清理前一次渲染的 DOM
-      containerRef.current.innerHTML = ''
-
-      // 创建文档专用的挂载子容器
-      const mountNode = document.createElement('div')
-      mountNode.className = 'docx-render-host'
-      containerRef.current.appendChild(mountNode)
-
-      // 纯前端高保真渲染
-      await renderAsync(opened.data.buffer, mountNode, undefined, {
-        className: 'docx-document-wrapper',
-        inWrapper: true,
-        ignoreWidth: false,
-        ignoreHeight: false,
-        breakPages: true,
-        renderChanges: false,
-        experimental: true,
-      })
-
-      // 统计分页数量
-      const pages = mountNode.querySelectorAll('.docx-document-wrapper > section, .docx-document-wrapper > article')
-      if (pages.length > 0) {
-        setPageCount(pages.length)
-      } else {
-        setPageCount(null)
-      }
-
-      setLoading(false)
+      await renderBytes(doc.serialize())
     } catch (err: unknown) {
       console.error('[DocxViewer] Render failed:', err)
       setError(err instanceof Error ? err.message : 'DOCX 文档解析失败')
+    } finally {
       setLoading(false)
     }
-  }, [filePath, binaryOpen.status, binaryOpen.data])
+  }, [renderBytes])
+
+  const edit = useCallback((args: Record<string, unknown>) => {
+    if (!model.current) throw new Error('Word 文档尚未就绪')
+    const result = model.current.edit(args)
+    update()
+    void renderCurrent()
+    return result
+  }, [renderCurrent, update])
+
+  const save = useCallback(async () => {
+    const doc = model.current
+    if (!doc) throw new Error('Word 文档尚未就绪')
+    const bytes = doc.serialize()
+    setSaving(true)
+    try {
+      const result = await fileApi.saveBinaryDocument({ filePath, data: bytes, expectedHash: hash.current })
+      if (!isOk(result)) throw new Error(result.error.message)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.readBinary(filePath), exact: true, refetchType: 'none' })
+      if (model.current === doc) {
+        hash.current = result.value.hash
+        doc.markSaved(bytes)
+        update()
+      }
+    } finally {
+      setSaving(false)
+    }
+  }, [filePath, queryClient, update])
 
   useEffect(() => {
-    void loadAndRenderDocx()
-  }, [loadAndRenderDocx])
+    let cancelled = false
+    let dispose: (() => void) | undefined
+    model.current = null
+    setError(null)
+    setLoading(true)
+    const opened = binaryOpen.data
+    if (binaryOpen.status !== 'ready' || !opened) return
+    void (async () => {
+      try {
+        hash.current = opened.hash ?? ''
+        const doc = new WordDocument(filePath, opened.data)
+        model.current = doc
+        await renderBytes(opened.data)
+        if (cancelled) return
+        dispose = registerDocumentTools({
+          filePath,
+          kind: 'docx',
+          isDirty: () => doc.dirty,
+          read: doc.read,
+          edit,
+          save,
+          undo: () => { doc.undo(); update(); void renderCurrent() },
+        })
+        setLoading(false)
+        update()
+      } catch (err: unknown) {
+        if (cancelled) return
+        console.error('[DocxViewer] Load failed:', err)
+        setError(err instanceof Error ? err.message : 'DOCX 文档解析失败')
+        setLoading(false)
+      }
+    })()
+    return () => { cancelled = true; dispose?.() }
+  }, [filePath, binaryOpen.status, binaryOpen.data, edit, save, renderBytes, renderCurrent, update])
 
   const fileName = filePath.split(/[/\\]/).pop() ?? filePath
 
@@ -158,7 +226,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
     setFindCount(matches.length)
     setFindIndex((index) => matches.length ? Math.min(index, matches.length - 1) : 0)
     if (!findQuery.trim()) clearHtmlFind(root)
-  }, [findQuery, loading, error, filePath])
+  }, [findQuery, loading, error, filePath, revision])
 
   useEffect(() => {
     if (loading || error || !findCount) return
@@ -175,7 +243,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
   }
 
   return (
-    <div className={cn('relative flex h-full w-full flex-col bg-background text-foreground', className)}>
+    <div data-docx-revision={revision} className={cn('relative flex h-full w-full flex-col bg-background text-foreground', className)}>
       {/* 顶部现代化操作条 */}
       <div className="flex flex-wrap items-center justify-between border-b border-border bg-muted/40 px-3 py-2 text-xs backdrop-blur-sm">
         {/* 左侧：文件信息与分页 */}
@@ -183,7 +251,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
           <span className="flex items-center gap-1.5 font-medium text-foreground">
             <FileText className="size-4 text-primary" />
             <span className="max-w-[240px] truncate" title={fileName}>
-              {fileName}
+              {fileName}{dirty ? ' · 未保存' : ''}
             </span>
           </span>
           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-primary">
@@ -276,6 +344,33 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
             </Button>
           </div>
 
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={!model.current || loading}
+            onClick={() => {
+              try {
+                model.current!.undo()
+                update()
+                void renderCurrent()
+              } catch (reason) {
+                toast.error(reason instanceof Error ? reason.message : String(reason))
+              }
+            }}
+            className="h-7 text-[11px]"
+          >
+            撤销
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={!dirty || saving || loading}
+            onClick={() => void save().then(() => toast.success('Word 文档已保存')).catch((reason: Error) => toast.error(reason.message))}
+            className="h-7 text-[11px]"
+          >
+            {saving ? '保存中…' : '保存'}
+          </Button>
+
           {/* 系统应用打开（无损深度编辑） */}
           <Button
             variant="ghost"
@@ -291,7 +386,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
           <Button
             variant="ghost"
             size="icon-xs"
-            onClick={() => void loadAndRenderDocx()}
+            onClick={() => void renderCurrent()}
             title="重新渲染"
             disabled={loading}
             className="size-7 text-muted-foreground hover:text-foreground"
@@ -320,7 +415,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
             <AlertCircle className="size-8 text-destructive" />
             <div className="text-sm font-medium text-destructive">{error}</div>
-            <Button variant="outline" size="sm" onClick={() => void loadAndRenderDocx()} className="gap-1.5">
+            <Button variant="outline" size="sm" onClick={() => model.current ? void renderCurrent() : binaryOpen.retry()} className="gap-1.5">
               <RefreshCw className="size-3.5" />
               重试加载
             </Button>

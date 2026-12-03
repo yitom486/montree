@@ -6,7 +6,7 @@ export interface DocumentToolProvider {
   filePath: string
   /** 工作区身份；缺省为本机（local），与历史裸路径匹配兼容。 */
   workspaceId?: string
-  kind: 'table' | 'slide' | 'text'
+  kind: 'table' | 'slide' | 'text' | 'docx'
   isDirty: () => boolean
   save: () => Promise<void>
   undo: () => void

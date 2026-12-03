@@ -595,7 +595,7 @@ export const EditorWorkspaceMain = forwardRef<
           </Suspense>
         ) : documentKind === 'html' && filePath ? (
           <Suspense fallback={<div className="flex h-full items-center justify-center text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />正在加载 HTML 视图…</div>}>
-            <HtmlViewer filePath={filePath} content={content} onChange={onContentChange} onOpenLocalFile={openLocalFile} />
+            <HtmlViewer filePath={filePath} content={content} onChange={onContentChange} onOpenLocalFile={openLocalFile} textDocument={textDocument} />
           </Suspense>
         ) : documentKind === 'docx' && filePath ? (
           <Suspense fallback={<div className="flex h-full items-center justify-center text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />正在加载 DOCX 视图…</div>}>

@@ -4,7 +4,7 @@ Office 文档渲染与编辑组件（DOCX / XLSX / PPTX）。
 
 | 文件 | 用途 |
 |------|------|
-| [`DocxViewer.tsx`](./DocxViewer.tsx) | 基于 `docx-preview` 的只读 DOCX 预览：分页渲染、纸张主题、布局参与的缩放、页内查找；深度编辑仍打开系统 Word / WPS |
+| [`DocxViewer.tsx`](./DocxViewer.tsx) | 基于 `docx-preview` 的 DOCX 预览（分页、主题、缩放、查找）；正文支持 Agent 局部替换、撤销和保存，深度编辑仍打开系统 Word / WPS |
 | [`SpreadsheetViewer.tsx`](./SpreadsheetViewer.tsx) | CSV/TSV/XLSX 原地址模型、多选、区域 MCP 编辑、撤销和保存；网格按可视区域窗口化，搜索扫整表；大表默认只读画布预览，可切回网格编辑 |
 | [`UniverSheetViewer.tsx`](./UniverSheetViewer.tsx) | 基于社区顶流 **Univer 1.0**（`@univerjs/presets`）实现的工业级 Canvas Excel 画布，带公式栏、选区、样式与原生暗黑模式；只读预览会标明，引擎失败时重试只重新初始化画布，不刷新整窗 |
 | [`PptxViewer.tsx`](./PptxViewer.tsx) | 浏览预览默认用 `@silurus/ooxml` 画布（表格/形状/图表）；失败时回退自研预览。连续/单页浏览、全屏放映（自研 DOM 以保留基础动画）、组合内部 ID 多选及 MCP 查询/精细编辑、撤销和保存 |
