@@ -187,6 +187,8 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | `presentation-advanced.test` | 真实嵌套组合/图表/内嵌工作簿/母版/动画的保存重开、保留部件及原子拒绝回归 |
 | `presentation-test-fixture` | 仅供测试的真实 PPTX 图表/内嵌工作簿/母版/嵌套组合生成器，模型与 E2E 共用 |
 | `presentation-text-edit` / `.test.ts` | PPT 段落/片段/UTF-16 范围原子编辑，原文/数量/重叠/字段校验，保留范围外样式 |
+| `office-preview` / `.test.ts` | Word/PPT 预览缩放与 HTML 查找、silurus `cjkFallback: 'sc'` 与 shapeId 到文档模型的映射 |
+| `fixtures/office-preview/` | 中文页眉表格 Word 与表格/图表/形状 PPT 对照夹具 |
 | `xml-test-dom` | Office 单元测试的标准 XML DOM 适配（只被测试引用） |
 
 ---

@@ -20,7 +20,7 @@ const assetsDir = join(outDir, 'renderer', 'assets')
 
 const INDEX_BUDGET_BYTES = Math.floor(1.8 * 1024 * 1024)
 // 25MB → 30MB → 55MB：PDF WASM (~5MB) 与 Univer 1.0 表格引擎（约 13MB，
-// 懒加载）及 Office 视图是有意引入的体积，需同步放宽总量门禁
+// 懒加载）及 Office 视图（含 @silurus/ooxml PPT 预览 WASM，仅随 PptxViewer 懒加载）是有意引入的体积，需同步放宽总量门禁
 const OUT_TOTAL_BUDGET_BYTES = 55 * 1024 * 1024
 const REQUIRED_LAZY_CHUNKS = [
   'PdfViewer-',
@@ -28,6 +28,7 @@ const REQUIRED_LAZY_CHUNKS = [
   'FoliateReaderViewer-',
   'pdf-structure.worker-',
   'UniverSheetViewer-',
+  'PptxViewer-',
   'TypstWorkspace-',
 ]
 
