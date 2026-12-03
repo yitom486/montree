@@ -73,7 +73,7 @@ AI 应该像一位博学的同桌，而不是一个冷冰冰的外部聊天框�
 访问 **[GitHub Releases](https://github.com/yitom486/montree/releases)** 下载对应操作系统的安装包：
 - **Windows**：`.exe` 安装程序
 - **macOS**：`.dmg`（Apple Silicon）
-- **Linux**：`.AppImage`
+- **Linux**：推荐 `.AppImage`（支持应用内增量更新）；同时提供 `.deb`（需手动下载新版本）
 
 ### 🤖 2. 启用 AI 伴读（按需安装 Bun 拉取 ACP）
 

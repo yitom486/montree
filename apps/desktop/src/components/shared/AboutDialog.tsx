@@ -82,7 +82,7 @@ export function AboutDialog({
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 font-medium text-foreground">
                     <ArrowDownToLine className="size-3.5 text-primary animate-pulse" />
-                    正在下载更新…
+                    {status.message || '正在下载更新…'}
                   </span>
                   <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
                     {status.percent ?? 0}%
@@ -135,7 +135,7 @@ export function AboutDialog({
                   indicatorClassName="bg-emerald-500"
                 />
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  全程已全自动下载并完成就绪，点击下方按钮立即原地重启启动新版本。
+                  {status.message || '全程已全自动下载并完成就绪，点击下方按钮立即原地重启启动新版本。'}
                 </p>
                 <div className="pt-0.5">
                   <Button
@@ -182,19 +182,25 @@ export function AboutDialog({
 
             {/* 状态 6：已是最新版本 / 初始未检查 */}
             {status.phase === 'not-available' || status.phase === 'idle' ? (
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>{status.phase === 'not-available' ? '当前已是最新版本' : '点击检查最新版本'}</span>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={isBusy}
-                  onClick={() => void check()}
-                  className="gap-1"
-                >
-                  <RefreshCw className="size-3" />
-                  检查更新
-                </Button>
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {status.phase === 'not-available'
+                    ? status.message || '当前已是最新版本'
+                    : '点击检查最新版本'}
+                </p>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isBusy}
+                    onClick={() => void check()}
+                    className="gap-1"
+                  >
+                    <RefreshCw className="size-3" />
+                    检查更新
+                  </Button>
+                </div>
               </div>
             ) : null}
 
