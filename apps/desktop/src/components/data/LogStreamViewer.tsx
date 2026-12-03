@@ -84,7 +84,7 @@ export const LogStreamViewer = memo(function LogStreamViewer({
   }
 
   return (
-    <div className="flex h-full w-full flex-col bg-background text-foreground select-text">
+    <div className="flex h-full w-full flex-col bg-transparent text-foreground select-text">
       {/* 顶部控制栏 */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
@@ -205,13 +205,13 @@ export const LogStreamViewer = memo(function LogStreamViewer({
       </div>
 
       {/* 主展示区 */}
-      <div className="relative flex-1 overflow-auto">
+      <div data-reader-surface="true" className="relative flex-1 overflow-auto">
         {viewMode === 'raw' ? (
           <textarea
             value={content}
             readOnly={readOnly}
             onChange={(e) => onChange?.(e.target.value)}
-            className="h-full w-full resize-none bg-background p-4 font-mono text-xs leading-relaxed outline-none"
+            className="h-full w-full resize-none bg-transparent p-4 font-mono text-xs leading-relaxed outline-none"
             spellCheck={false}
           />
         ) : (

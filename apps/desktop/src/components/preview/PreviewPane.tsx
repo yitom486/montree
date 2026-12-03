@@ -209,7 +209,10 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
 
     if (!html) {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-3 bg-preview p-6 text-center">
+        <div
+          data-reader-surface="true"
+          className="flex h-full flex-col items-center justify-center gap-3 bg-preview p-6 text-center"
+        >
           <Eye className="size-10 text-muted-foreground/30" />
           <p className="text-sm text-muted-foreground">在此预览 Markdown 渲染效果</p>
         </div>
@@ -220,6 +223,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
       <div
         ref={previewRef}
         data-theme={theme}
+        data-reader-surface="true"
         className="markdown-preview markdown-reading h-full overflow-auto bg-preview p-6"
       >
         <MarkdownContent html={html} />

@@ -8,6 +8,7 @@ import {
   FOLIATE_READER_STYLE_ID,
   FOLIATE_SCROLLBAR_THUMB_HOVER_VAR,
   FOLIATE_SCROLLBAR_THUMB_VAR,
+  syncFoliateRendererBackground,
 } from './foliate-theme'
 
 function createSectionDoc(): Document {
@@ -38,10 +39,13 @@ describe('foliate-theme applyDocTheme', () => {
 
     expect(doc.documentElement.style.getPropertyValue('background-color')).toBe('transparent')
     expect(doc.body.style.getPropertyValue('background-color')).toBe('transparent')
+    expect(doc.documentElement.style.getPropertyValue('background-image')).toBe('none')
+    expect(doc.body.style.getPropertyValue('background-image')).toBe('none')
     const layoutStyle = doc.getElementById('reader-layout-styles')?.textContent ?? ''
     expect(layoutStyle).toContain('background-color: transparent;')
     const readerThemeCss = doc.getElementById(FOLIATE_READER_STYLE_ID)?.textContent ?? ''
     expect(readerThemeCss).toContain('background:transparent;')
+    expect(readerThemeCss).toContain('background-color:transparent !important;background-image:none !important;')
     expect(readerThemeCss).toContain(`color:${getThemePreset('dracula').readerPalette.text} !important;`)
 
     applyDocTheme(doc, 'dark', { fontSize: 18, lineHeight: 1.85 }, {
@@ -54,6 +58,8 @@ describe('foliate-theme applyDocTheme', () => {
     expect(doc.body.style.getPropertyValue('background-color')).toBe(
       getThemePreset('dracula').readerPalette.bg,
     )
+    expect(doc.documentElement.style.getPropertyValue('background-image')).toBe('')
+    expect(doc.body.style.getPropertyValue('background-image')).toBe('')
   })
 
   it('injects theme-aware scrollbar style into foliate renderer shadowRoot', () => {
@@ -98,5 +104,22 @@ describe('foliate-theme applyDocTheme', () => {
     expect(host.style.getPropertyValue(FOLIATE_SCROLLBAR_THUMB_HOVER_VAR)).toContain(
       getThemePreset('dracula').readerPalette.muted,
     )
+  })
+
+  it('syncs colorScheme on optional viewElement and refreshes renderer shadow background safely', () => {
+    const calls: string[] = []
+    const renderer = { setStyles: (styles: string) => { calls.push(styles) } }
+    const viewEl = document.createElement('div')
+
+    applyFoliateHostTheme(renderer, 'dark', 'dracula', viewEl)
+    expect(viewEl.style.colorScheme).toBe('dark')
+
+    syncFoliateRendererBackground(renderer)
+    expect(calls).toEqual([''])
+
+    expect(() => syncFoliateRendererBackground(null)).not.toThrow()
+    expect(() => syncFoliateRendererBackground({
+      setStyles() { throw new Error('boom') },
+    })).not.toThrow()
   })
 })

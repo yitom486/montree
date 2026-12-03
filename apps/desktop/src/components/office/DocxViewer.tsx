@@ -243,7 +243,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
   }
 
   return (
-    <div data-docx-revision={revision} className={cn('relative flex h-full w-full flex-col bg-background text-foreground', className)}>
+    <div data-docx-revision={revision} className={cn('relative flex h-full w-full flex-col bg-transparent text-foreground', className)}>
       {/* 顶部现代化操作条 */}
       <div className="flex flex-wrap items-center justify-between border-b border-border bg-muted/40 px-3 py-2 text-xs backdrop-blur-sm">
         {/* 左侧：文件信息与分页 */}
@@ -397,7 +397,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
       </div>
 
       {/* 核心渲染主区域 */}
-      <div ref={scrollerRef} className="relative flex-1 overflow-auto bg-muted/20 p-4 md:p-8 montree-sheet-scroll">
+      <div ref={scrollerRef} data-reader-surface="true" className="relative flex-1 overflow-auto bg-muted/20 p-4 md:p-8 montree-sheet-scroll">
         {binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
           <BinaryDocumentOpenStatus
             label=" Word 文档"

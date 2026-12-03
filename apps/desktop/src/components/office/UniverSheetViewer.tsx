@@ -191,7 +191,7 @@ export function UniverSheetViewer({
   }, [filePath, content, isBinaryExcel, theme, fileName, workbook, readOnly, revision, retryNonce, binaryOpen.status, binaryOpen.data])
 
   return (
-    <div className={cn('relative flex h-full w-full flex-col bg-background text-foreground', className)}>
+    <div className={cn('relative flex h-full w-full flex-col bg-transparent text-foreground', className)}>
       {/* 顶部极简信息条 */}
       <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-1.5 text-xs backdrop-blur-sm">
         <div className="flex items-center gap-2">
@@ -227,7 +227,7 @@ export function UniverSheetViewer({
       </div>
 
       {/* 主画布容器 */}
-      <div className="relative flex-1 overflow-hidden">
+      <div data-reader-surface="true" className="relative flex-1 overflow-hidden">
         {!workbook && binaryOpen.status !== 'idle' && binaryOpen.status !== 'ready' ? (
           <BinaryDocumentOpenStatus
             label=" 表格"

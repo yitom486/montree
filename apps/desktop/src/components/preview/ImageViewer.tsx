@@ -88,7 +88,7 @@ export function ImageViewer({ filePath }: ImageViewerProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-editor">
+    <div className="flex h-full min-h-0 flex-col bg-transparent">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/60 bg-background/70 px-3 text-xs text-muted-foreground backdrop-blur-sm">
         <FileImage className="size-3.5 shrink-0" aria-hidden />
         <span className="truncate font-medium text-foreground/85" title={filePath}>{baseName(filePath)}</span>
@@ -173,6 +173,7 @@ export function ImageViewer({ filePath }: ImageViewerProps) {
       </div>
 
       <div
+        data-reader-surface="true"
         className={cn(
           'relative min-h-0 flex-1 overflow-auto bg-muted/20',
           fit ? 'flex items-center justify-center p-6' : 'p-6',

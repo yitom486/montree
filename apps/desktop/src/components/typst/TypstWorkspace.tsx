@@ -132,7 +132,7 @@ export function TypstWorkspace({ filePath, content, onContentChange, textDocumen
   }
 
   return <section className="flex h-full min-h-0 min-w-0 flex-col" aria-label="Typst 工作区" data-testid="typst-workspace">
-    <div className="flex min-h-10 flex-wrap items-center gap-1 border-b bg-background px-2 py-1">
+    <div className="flex min-h-10 flex-wrap items-center gap-1 border-b bg-background/80 backdrop-blur-sm px-2 py-1">
       <span className="mr-auto px-2 text-xs text-muted-foreground" role="status" aria-live="polite">{status}</span>
       <Button size="sm" variant="ghost" disabled={!session.session?.capabilities.documentFormattingProvider || remote || session.phase === 'error'} onClick={() => {
         void editorRef.current?.format().catch((error: unknown) => setActionError(error instanceof Error ? error.message : String(error)))
@@ -152,7 +152,7 @@ export function TypstWorkspace({ filePath, content, onContentChange, textDocumen
           onChange={(value) => { session.updateContent(value); onContentChange(value) }} />
       </ResizablePanel>
       <ResizableHandle className={viewMode === 'split' ? '' : 'hidden'} withHandle />
-      <ResizablePanel id="typst-preview" defaultSize="50%" minSize="15%" collapsible collapsedSize={0} className="min-w-0 bg-muted/20" aria-hidden={viewMode === 'editor'} inert={viewMode === 'editor'}>
+      <ResizablePanel id="typst-preview" defaultSize="50%" minSize="15%" collapsible collapsedSize={0} data-reader-surface="true" className="min-w-0 bg-muted/20" aria-hidden={viewMode === 'editor'} inert={viewMode === 'editor'}>
         {previewUrl && !remote ? <div className="flex h-full min-h-0 flex-col"><iframe key={previewUrl} src={previewUrl} title="Typst 实时排版预览" className="min-h-0 w-full flex-1 border-0"
           sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" data-testid="typst-preview"
           onError={() => setActionError('Typst 预览加载失败，请重启服务。')} /><p className="border-t px-3 py-1 text-xs text-muted-foreground" title="点击预览后，使用 Ctrl/Cmd+= 放大、Ctrl/Cmd+- 缩小；Ctrl+滚轮缩放。初始排版自动适应宽度。">预览缩放：Ctrl/Cmd+= / - · Ctrl+滚轮</p></div> :

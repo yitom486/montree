@@ -324,6 +324,24 @@ html[data-has-background='true'][data-bg-reader='true'] [data-reader-surface='tr
   background-color: color-mix(in srgb, var(--theme-editor) 22%, transparent);
 }
 
+html[data-has-background='true'][data-bg-reader='true'] [data-testid='workspace-document-area'] {
+  background-color: color-mix(in srgb, var(--theme-editor) 24%, transparent);
+}
+
+html[data-has-background='true'][data-bg-reader='true'] [data-testid='workspace-document-area'] [data-reader-surface='true'] {
+  background-color: transparent;
+}
+
+html[data-has-background='true'][data-bg-reader='true'] foliate-view::part(filter) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+html[data-has-background='true'][data-bg-reader='true'] .jse-main {
+  --jse-background-color: transparent;
+  --jse-panel-background: color-mix(in srgb, var(--theme-sidebar) 45%, transparent);
+}
+
 html[data-has-background='true'] [data-slot='dialog-content']:not([data-overlay-surface='true']),
 html[data-has-background='true'] [data-slot='alert-dialog-content'] {
   background-color: var(--surface-dialog);

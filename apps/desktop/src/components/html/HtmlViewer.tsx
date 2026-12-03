@@ -23,6 +23,7 @@ import { useDocumentReader } from '@/hooks/agent/useDocumentReader'
 import { appApi } from '@/api/app-api'
 import { toast } from 'sonner'
 import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
+import { DEFAULT_DARK_PRESET, DEFAULT_LIGHT_PRESET, getThemePreset } from '@/lib/editor/theme-presets'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { EditorState, Transaction } from '@codemirror/state'
 import {
@@ -164,6 +165,7 @@ const HtmlSourceEditor = memo(function HtmlSourceEditor({
   return (
     <div
       ref={containerRef}
+      data-reader-surface="true"
       className="h-full w-full overflow-hidden bg-[var(--editor)] [&_.cm-editor]:h-full [&_.cm-scroller]:h-full"
     />
   )
@@ -179,6 +181,10 @@ export const HtmlViewer = memo(function HtmlViewer({
   textDocument,
 }: HtmlViewerProps) {
   const appTheme = useEditorUiStore((state) => state.theme)
+  const themePreset = useEditorUiStore((state) => state.themePreset)
+  const applyReaderBg = useEditorUiStore(
+    (state) => state.background.preset !== 'none' && state.background.applyToReader,
+  )
   const [viewMode, setViewMode] = useState<HtmlViewMode>('preview')
   const [previewTheme, setPreviewTheme] = useState<HtmlPreviewTheme>('auto')
   const [zoom, setZoom] = useState(100)
@@ -208,32 +214,31 @@ export const HtmlViewer = memo(function HtmlViewer({
       return htmlSource
     }
 
-    const themeStyle =
-      previewTheme === 'dark'
-        ? `
+    const effectivePreset =
+      previewTheme === appTheme
+        ? themePreset
+        : previewTheme === 'dark'
+          ? DEFAULT_DARK_PRESET
+          : DEFAULT_LIGHT_PRESET
+    const palette = getThemePreset(effectivePreset).readerPalette
+    const bgRule = applyReaderBg
+      ? 'background-color: transparent !important; background-image: none !important;'
+      : `background-color: ${palette.bg} !important;`
+    const themeStyle = `
 <style id="montree-theme-override">
-  :root { color-scheme: dark; }
+  :root { color-scheme: ${previewTheme}; }
   html, body {
-    background-color: #121214 !important;
-    color: #e4e4e7 !important;
+    ${bgRule}
+    color: ${palette.text} !important;
   }
-  a { color: #60a5fa !important; }
-</style>`
-        : `
-<style id="montree-theme-override">
-  :root { color-scheme: light; }
-  html, body {
-    background-color: #ffffff !important;
-    color: #18181b !important;
-  }
-  a { color: #2563eb !important; }
+  a { color: ${palette.link} !important; }
 </style>`
 
     if (htmlSource.includes('</head>')) {
       return htmlSource.replace('</head>', `${themeStyle}\n</head>`)
     }
     return `${themeStyle}\n${htmlSource}`
-  }, [debouncedContent, previewTheme])
+  }, [applyReaderBg, appTheme, debouncedContent, previewTheme, themePreset])
 
   // 预览页在 montree-html:// 独立源中运行，宿主拿不到它的 DOM：缩放/锚点/链接/阅读正文全部经桥接 postMessage。
   const iframeRef = useRef<HTMLIFrameElement>(null)
@@ -415,7 +420,7 @@ export const HtmlViewer = memo(function HtmlViewer({
   }, [filePath])
 
   const renderIframe = () => (
-    <div className="relative h-full w-full overflow-hidden bg-background">
+    <div data-reader-surface="true" className="relative h-full w-full overflow-hidden bg-editor">
       {frameSrc?.filePath === filePath && preview?.filePath === filePath ? (
         // allow-same-origin 保留的是预览页自己的 montree-html:// 源（存储、相对资源照常可用），与应用窗口天然跨源
         <iframe
@@ -425,6 +430,7 @@ export const HtmlViewer = memo(function HtmlViewer({
           src={frameSrc.url}
           sandbox="allow-scripts allow-forms allow-same-origin allow-modals"
           className="h-full w-full border-0 bg-transparent"
+          style={{ colorScheme: previewTheme === 'auto' ? appTheme : previewTheme }}
           onLoad={handleIframeLoad}
         />
       ) : null}
@@ -434,7 +440,7 @@ export const HtmlViewer = memo(function HtmlViewer({
   return (
     <div className={cn('flex h-full min-h-0 flex-1 flex-col overflow-hidden', className)}>
       {/* 顶部工具栏 */}
-      <div data-testid="html-viewer-toolbar" className="@container flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-background/95 px-3 backdrop-blur-xs select-none">
+      <div data-testid="html-viewer-toolbar" className="@container flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-background/80 px-3 backdrop-blur-xs select-none">
         {/* 左侧：文件信息与视图模式切换；窄面板隐藏重复文件名，避免与右侧控制重叠 */}
         <div data-testid="html-viewer-toolbar-left" className="flex min-w-0 flex-1 items-center gap-3">
           <div className="flex min-w-0 items-center gap-2 @max-[38rem]:hidden">

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HtmlViewer } from './HtmlViewer'
 import { appApi } from '@/api/app-api'
 import { fileApi } from '@/api/file-api'
+import { useEditorUiStore } from '@/stores/editor-ui-store'
+import { getThemePreset } from '@/lib/editor/theme-presets'
 import type { HtmlPreviewLink } from '../../../contracts/html-preview'
 
 ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -155,6 +157,45 @@ describe('HtmlViewer', () => {
     expect(confirm).toBeDefined()
     await act(async () => { confirm!.click() })
     expect(appApi.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/')
+  })
+
+  it('uses active themePreset palette and transparent background when applyToReader is enabled', async () => {
+    const prevPreset = useEditorUiStore.getState().themePreset
+    const prevBg = useEditorUiStore.getState().background
+    try {
+      await act(async () => {
+        useEditorUiStore.getState().setThemePreset('dracula')
+        useEditorUiStore.getState().setBackground({ preset: 'nebula-glow', applyToReader: false })
+        root.render(createElement(HtmlViewer, {
+          filePath: 'D:/workspace/page.html',
+          content: '<html><head></head><body><p>Theme test</p></body></html>',
+        }))
+      })
+
+      const darkBtn = container.querySelector('button[title="暗色护眼模式"]') as HTMLButtonElement | null
+      expect(darkBtn).not.toBeNull()
+      await act(async () => {
+        darkBtn!.click()
+      })
+
+      const draculaPalette = getThemePreset('dracula').readerPalette
+      const solidDoc = String(htmlPreview.update.mock.calls.at(-1)?.[1] ?? '')
+      expect(solidDoc).toContain(`background-color: ${draculaPalette.bg} !important;`)
+      expect(solidDoc).toContain(`color: ${draculaPalette.text} !important;`)
+
+      await act(async () => {
+        useEditorUiStore.getState().setBackground({ preset: 'nebula-glow', applyToReader: true })
+      })
+      const transparentDoc = String(htmlPreview.update.mock.calls.at(-1)?.[1] ?? '')
+      expect(transparentDoc).toContain('background-color: transparent !important; background-image: none !important;')
+      const surface = container.querySelector('[data-reader-surface="true"]')
+      expect(surface).not.toBeNull()
+    } finally {
+      await act(async () => {
+        useEditorUiStore.getState().setThemePreset(prevPreset)
+        useEditorUiStore.getState().setBackground(prevBg)
+      })
+    }
   })
 
 })

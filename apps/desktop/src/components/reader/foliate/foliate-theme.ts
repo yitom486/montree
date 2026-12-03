@@ -19,12 +19,20 @@ export const FOLIATE_SCROLLBAR_THUMB_VAR = '--montree-foliate-scrollbar-thumb'
 export const FOLIATE_SCROLLBAR_THUMB_HOVER_VAR = '--montree-foliate-scrollbar-thumb-hover'
 export const EPUB_MARK_FLAGS_PER_DOC_CAP = 40
 
-/** 同步 `<foliate-paginator>` 宿主容器的 `color-scheme` 与可穿透 closed Shadow DOM 的主题滚动条令牌（零 `!important`）。 */
+/** 同步 `<foliate-paginator>` 与外层 `<foliate-view>` 的 `color-scheme` 及可穿透 closed Shadow DOM 的主题滚动条令牌（零 `!important`）。 */
 export function applyFoliateHostTheme(
   renderer: unknown,
   theme: AppTheme,
   themePreset?: ThemePresetId,
+  viewElement?: unknown,
 ): void {
+  const syncViewColorScheme = () => {
+    if (!viewElement || typeof viewElement !== 'object') return
+    const viewStyle = (viewElement as { style?: { colorScheme?: string } }).style
+    if (viewStyle) viewStyle.colorScheme = theme
+  }
+  syncViewColorScheme()
+
   if (!renderer || typeof renderer !== 'object') return
   const host = renderer as {
     shadowRoot?: ShadowRoot | null
@@ -68,6 +76,16 @@ export function applyFoliateHostTheme(
     ].join('\n')
   } catch {
     // 宿主样式或 Shadow Root 不可写时静默忽略
+  }
+}
+
+/** 触发 `<foliate-paginator>` 在下一帧重采章节文档底色并更新 closed Shadow DOM `#background` 层。 */
+export function syncFoliateRendererBackground(renderer: unknown): void {
+  if (!renderer || typeof renderer !== 'object') return
+  try {
+    ;(renderer as { setStyles?: (styles: string) => void }).setStyles?.('')
+  } catch {
+    // 宿主渲染器未挂载或不可写时静默忽略
   }
 }
 
@@ -132,6 +150,13 @@ export function applyDocTheme(
 
     doc.documentElement.style.setProperty('background-color', targetBg, 'important')
     doc.body?.style.setProperty('background-color', targetBg, 'important')
+    if (options?.transparentBg) {
+      doc.documentElement.style.setProperty('background-image', 'none', 'important')
+      doc.body?.style.setProperty('background-image', 'none', 'important')
+    } else {
+      doc.documentElement.style.removeProperty('background-image')
+      doc.body?.style.removeProperty('background-image')
+    }
 
     const rules = getEpubThemeRules(theme, typography)
     if (rules.html) rules.html.background = targetBg
@@ -145,6 +170,7 @@ export function applyDocTheme(
       doc.head.appendChild(style)
     }
     const extra: string[] = [
+      `html,body{background-color:${targetBg} !important;background-image:none !important;}`,
       'html,body{scrollbar-width:none;}',
       'html::-webkit-scrollbar,body::-webkit-scrollbar{width:0 !important;height:0 !important;display:none !important;}',
     ]

@@ -159,7 +159,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
     refresh((n) => n + 1)
   }
   const selectedElement = doc?.selection && doc.allElements(doc.selection.slide).find((element) => element.id === doc.selection!.elementIds[0])
-  return <div ref={root} data-reader-viewport className={cn('flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background', className)}>
+  return <div ref={root} data-reader-viewport className={cn('flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-transparent', className)}>
     {presenting && doc ? <PresentationSlideshow doc={doc} fullscreen={fullscreen} navigate={navigateTo} exit={exitPresentation} /> : <>
     <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
       <span>{filePath.split(/[/\\]/).pop()}{doc?.dirty ? ' · 未保存' : ''}</span>
@@ -179,7 +179,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
       <BinaryDocumentOpenStatus label=" 幻灯片" open={binaryOpen} />
     ) : error ? <p className="p-4 text-destructive">{error}</p> : !doc ? <p className="p-4">正在解析幻灯片…</p> : <div className="flex min-h-0 flex-1">
       <aside className="w-40 shrink-0 overflow-auto border-r p-2">{doc.slidePaths.map((_, i) => <Button key={i} size="xs" variant={doc.activeSlide === i + 1 ? 'secondary' : 'ghost'} className="mb-1 w-full justify-start" onClick={() => navigateTo(i + 1)}>第 {i + 1} 页</Button>)}</aside>
-      <div ref={viewport} data-ppt-viewport className="min-w-0 flex-1 overflow-auto bg-muted/30 p-4">
+      <div ref={viewport} data-ppt-viewport data-reader-surface="true" className="min-w-0 flex-1 overflow-auto bg-muted/30 p-4">
         <p className="mb-3 text-xs text-muted-foreground">{previewEngine === 'silurus' ? '高保真预览支持表格、形状与图表。点击元素可加入 AI 选区，Ctrl 多选；需要点选段落或文字片段时切到基础预览。' : '基础预览支持点选元素、段落与文字片段；全屏放映可播放基础动画。'}</p>
         {previewEngine === 'legacy' && previewError ? <p className="mb-3 text-xs text-muted-foreground">高保真预览不可用（{previewError}），已切换为基础预览。</p> : null}
         {previewEngine === 'silurus' && previewBytes ? <SilurusPptxPreview doc={doc} bytes={previewBytes} zoom={zoom} single={single} select={(slide, id, additive) => select(slide, id, additive)} onError={(message) => { setPreviewError(message); setPreviewEngine('legacy') }} />

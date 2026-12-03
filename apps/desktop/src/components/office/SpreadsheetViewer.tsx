@@ -340,6 +340,7 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
         data-row-end={window.rowEnd}
         data-col-start={window.colStart}
         data-col-end={window.colEnd}
+        data-reader-surface="true"
         className="min-h-0 min-w-0 flex-1 overflow-auto"
         onScroll={(event) => {
           const el = event.currentTarget

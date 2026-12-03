@@ -44,6 +44,7 @@ import {
   applyDocTheme,
   applyFoliateHostTheme,
   READING_PROGRESS_SAVE_MS,
+  syncFoliateRendererBackground,
   type FoliateTypography,
 } from './foliate-theme'
 
@@ -620,6 +621,7 @@ export function useFoliateBookSession({
         themePreset: themePresetRef.current,
         transparentBg: applyReaderBgRef.current,
       })
+      syncFoliateRendererBackground(viewRef.current?.renderer)
       docCleanups.get(detail.doc)?.()
       const unbindInteractions = callbacksRef.current.bindSectionDocInteractions?.(detail.doc, detail.index) ?? (() => {})
       const unbindRailFollow = bindRailFollow(detail.doc, detail.index)
@@ -740,7 +742,7 @@ export function useFoliateBookSession({
         try {
           element.renderer?.setAttribute('flow', 'scrolled')
           element.renderer?.setAttribute('max-inline-size', '1040px')
-          applyFoliateHostTheme(element.renderer, themeRef.current, themePresetRef.current)
+          applyFoliateHostTheme(element.renderer, themeRef.current, themePresetRef.current, element)
         } catch {}
 
         let restored = false
@@ -832,13 +834,14 @@ export function useFoliateBookSession({
   // 3. 主题、预设与排版动态更新
   useEffect(() => {
     if (!ready) return
-    applyFoliateHostTheme(viewRef.current?.renderer, theme, themePreset)
+    applyFoliateHostTheme(viewRef.current?.renderer, theme, themePreset, viewRef.current)
     getRenderedDocs().forEach(({ doc }) => {
       applyDocTheme(doc, theme, typography, {
         themePreset,
         transparentBg: applyReaderBg,
       })
     })
+    syncFoliateRendererBackground(viewRef.current?.renderer)
   }, [applyReaderBg, getRenderedDocs, ready, theme, themePreset, typography])
 
   // 4. 内容注册提供给 Agent 与听书
