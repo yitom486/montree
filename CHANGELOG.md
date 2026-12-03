@@ -8,6 +8,17 @@
 
 ---
 
+## [0.5.1-rc.1] - 2026-12-03
+
+- **Word 与 HTML**：Word 预览新增页内查找和缩放；Agent 可对已打开的 DOCX 正文局部替换、撤销和显式保存。HTML 源码缓冲也支持 Agent 读写，不自动写盘。
+- **PPT**：默认采用高保真画布预览，改善表格、形状与图表；可切回基础预览精确点选文字，渲染失败时自动回退。
+- **大文件、表格与 PDF**：打开二进制文档时显示进度和体积限制；大表网格只渲染可见区域，画布可原地重试；PDF 支持失败重试及加密文档密码输入。
+- **Linux 更新**：AppImage 显示差分或全量更新结果；`.deb` 保持手动下载安装，并明确提示不支持应用内更新。
+
+这是预发布测试版，ACP SDK 仍为 `0.3.3`。
+
+---
+
 ## [0.5.0] - 2026-12-02
 
 - **MCP 2.0 完整协议与 Code Mode 分层裁剪**：
@@ -858,6 +869,7 @@
 ---
 
 [未发布]: https://github.com/yitom486/montree/compare/v0.5.0...HEAD
+[0.5.1-rc.1]: https://github.com/yitom486/montree/compare/v0.5.0...v0.5.1-rc.1
 [0.5.0]: https://github.com/yitom486/montree/compare/v0.4.40...v0.5.0
 [0.4.40]: https://github.com/yitom486/montree/compare/v0.4.39...v0.4.40
 [0.4.39]: https://github.com/yitom486/montree/compare/v0.4.38...v0.4.39
