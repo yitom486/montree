@@ -859,11 +859,15 @@ export function useAcpSession(workspaceRoot?: string) {
         return false
       }
       const preview = payload.text.trim()
-      appendSystemMessage(`↳ 中途补充引导：${preview || '已发送补充指令'}`)
+      useAcpUiStore.getState().setProviderNotice({
+        kind: 'info',
+        message: preview ? `已注入中途引导：${preview}` : '已发送补充指令',
+        receivedAt: Date.now(),
+      })
       toast.success('已注入补充引导')
       return true
     },
-    [appendSystemMessage],
+    [],
   )
 
   const compactSession = useCallback(

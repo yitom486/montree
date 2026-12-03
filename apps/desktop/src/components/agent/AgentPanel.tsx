@@ -301,7 +301,11 @@ export const AgentPanel = memo(function AgentPanel({
   }, [inspectionSessionId, queryClient, quotaQueryKey, view.selectedRuntimeId, view.status])
   const quotaAlert =
     quotaData &&
-    (quotaData.status === 'warning' || quotaData.status === 'exhausted' || quotaData.status === 'banned')
+    (quotaData.status === 'warning' ||
+      quotaData.status === 'exhausted' ||
+      quotaData.status === 'banned' ||
+      (quotaData.primaryWindow != null && quotaData.primaryWindow.percentLeft <= 10) ||
+      (quotaData.secondaryWindow != null && quotaData.secondaryWindow.percentLeft <= 10))
       ? quotaData
       : null
 
@@ -503,7 +507,7 @@ export const AgentPanel = memo(function AgentPanel({
         embedded ? 'bg-transparent' : 'm-2 ml-1 rounded-xl border border-border/50 bg-sidebar/95 shadow-sm backdrop-blur-sm',
       )}>
         <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/50 px-3">
-        <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <AgentMark className="size-4" />
         </div>
         <div className="min-w-0 flex-1">
@@ -512,7 +516,7 @@ export const AgentPanel = memo(function AgentPanel({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex items-center gap-1 rounded px-1 -ml-1 text-sm font-semibold tracking-tight hover:bg-muted/70 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="flex min-w-0 items-center gap-1 rounded px-1 -ml-1 text-sm font-semibold tracking-tight hover:bg-muted/70 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   title={
                     view.activeTitle
                       ? `点击切换 Agent 运行时 · 当前会话：${view.activeTitle}`
@@ -694,7 +698,7 @@ export const AgentPanel = memo(function AgentPanel({
             ) : null}
           </div>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           {view.status === 'connected' ? (
             <Button
               type="button"

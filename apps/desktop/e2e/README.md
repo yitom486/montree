@@ -37,6 +37,7 @@ bun run test:e2e:web-doc  # 仅在线文档 fixture 冒烟
 | `app-smoke.spec.ts` | 启动、欢迎页、菜单；真实 IPC 拒绝未绑定窗口凭 workspaceId 访问远端 |
 | `agent-community.spec.ts` | 社区滚动跟随/上滑逃离、历史窗口与位置恢复回归 |
 | `agent-panel.spec.ts` | Agent 面板壳；mock ACP 的 320/390/480 输入栏布局、选区复制/引用与输入框粘贴/剪切（剪贴板边界桩）；Code mode 开关经真实 IPC 透传 `_meta.toolsMode=ptc` 到下一次新会话 |
+| `agent-native-control-plane.spec.ts` / `fixtures/mock-codex-app-server.cjs` | Codex App Server 原生传输与控制面全链路：连接 `codex-native`、实时配额查询与手动刷新/低配额告警、运行时状态条（并行子代理芯片 + 可关闭供应商通知，零消息污染）、轮中纠偏（`turn/steer`）、压缩上下文（`thread/compact/start`）、分支对话（`thread/fork`）与回退上一轮（`thread/turns/list` + `thread/revert`），附 UI 截图；不调用真实模型 |
 | `agent-resources.spec.ts` | 真实 mock Agent 经 stdio 发现工具后查看 MCP 健康/工具 schema；独立临时用户目录的 Skills 搜索、完整说明/原文、代码与示例复制、受控打开位置、Escape/焦点、深浅色及窄窗口截图；建会话前也能打开 Skills/MCP 且不误报会话切换；不调用真实模型 |
 | `agent-wsl-opencode.spec.ts` | 可选真实 Windows→WSL OpenCode 连接验证（设置 E2E_WSL_OPENCODE_CWD）：加载 Ubuntu 用户登录 shell、独立认证、stdio 工具发现；不发送模型 prompt |
 | `agent-window-isolation.spec.ts` / `fixtures/mock-window-agent.cjs` | 模拟 ACP Agent 经真实子进程/SDK/IPC/stdio MCP 验证多窗口聊天、制卡指针、权限、取消、恢复、关闭和 iframe 原生快捷键隔离；同时验证独立聊天包的窗口存储分区、主窗口旧历史迁入及副窗口重载不继承主历史；不调用真实模型；HTTP 仅保留专用测试钩子兼容 |

@@ -635,7 +635,9 @@ export const createChatSlice: StateCreator<
         const noticeKind =
           rawKind === 'quota' || rawKind === 'retry' || rawKind === 'warning' || rawKind === 'info'
             ? rawKind
-            : 'info'
+            : rawKind === 'error'
+              ? 'warning'
+              : 'info'
         const resetsAt =
           typeof update.resetsAt === 'string' && update.resetsAt.trim()
             ? update.resetsAt.trim()
