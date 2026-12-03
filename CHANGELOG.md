@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.1] - 2026-12-03
+
 - **ACP `0.4.1` 原生传输与会话控制面升级**：升级 `@yitom/acp-client` 至 `0.4.1`（对齐 `@agentclientprotocol/sdk@2.9.1`），接入原生 Codex / Claude 传输与方言钩子、缓存用量归一化、会话列表/删除/模式控制、配额探测、顶栏配额告警与轮中纠偏体验。
 - **外部资源槽位浏览与下载直通阅读器**：在阅读馆新增「外部资源」模块，基于独立受控 `BrowserWindow` + 零 `preload` 的持久化 `WebContentsView` 分区（`persist:resource-<id>`）解耦固定槽位与可变入口域名，支持单槽位代理、自动记忆落点、优先下载至当前工作区 `Downloads`（无工作区回退默认目录）以及下载后直通 Montree 阅读器。
 - **文档 / Office 读写与阅读体验增强**：支持已打开 Word / HTML 的 Agent 写入路径（`#10`）、改进 Word 预览与 PPT 高保真画布（`#9`）、大表窗口化与二进制打开体积上限/进度提示；补齐 PDF 密码输入与加载失败重试、修复 EPUB/MOBI 等视图在自定义窗口背景下的叠层遮挡。
@@ -863,7 +867,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.0...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/yitom486/montree/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/yitom486/montree/compare/v0.4.40...v0.5.0
 [0.4.40]: https://github.com/yitom486/montree/compare/v0.4.39...v0.4.40
 [0.4.39]: https://github.com/yitom486/montree/compare/v0.4.38...v0.4.39
