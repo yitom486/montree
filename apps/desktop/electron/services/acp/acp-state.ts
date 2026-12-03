@@ -16,8 +16,9 @@ import type { SdkStreamHandle } from './sdk-client'
 import type { SpawnedAcpProcess } from './process-manager'
 import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
 import type { MontreeSnapshotProgress } from './mcp/snapshot-call-context'
+import type { AcpModelChoice } from '@yitom/acp-client'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
-import type { SdkRequestActivityController } from '@yitom/acp-client/plugin'
+import type { RuntimeDialectCapability, SdkRequestActivityController } from '@yitom/acp-client/plugin'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
 import {
   DEFAULT_MONTREE_MCP_CODE_MODE,
@@ -131,6 +132,16 @@ export interface AcpState {
   activePromptSessionId: string | null
   promptActivityTrackers: Map<string, SdkRequestActivityController>
   ownedSessionIds: Map<string, Set<string>>
+  /** 当前连接的运行时方言钩子（connect 时写入，disconnect 清除）。 */
+  dialect: RuntimeDialectCapability | null
+  /** 会话级 flat `<family>:<level>` 模型变体映射表，用于 UI 聚合展示与写回还原。 */
+  rawModelVariantsBySession: Map<string, {
+    modelConfigId: string
+    rawModels: AcpModelChoice[]
+    currentRawModel?: string
+  }>
+  /** 最近一次从 Agent `usage_update` 观测到的上下文窗口上限，供补全 `PromptResponse.usage`。 */
+  lastContextWindowSizeBySession: Map<string, number>
   /**
    * 本次连接周期的原生规则绑定裁决（握手后写入，disconnect 清除）：
    * eligible = 运行时资格；versionSupported = 桥版本门；
@@ -205,6 +216,9 @@ function createAcpState(context: AcpContext): AcpState {
     activePromptSessionId: null,
     promptActivityTrackers: new Map(),
     ownedSessionIds: new Map<string, Set<string>>(),
+    dialect: null,
+    rawModelVariantsBySession: new Map(),
+    lastContextWindowSizeBySession: new Map(),
     connectionBinding: null,
   }
 }
@@ -268,7 +282,10 @@ export function setActiveAcpSession(sessionId: string): void {
 }
 
 export function releaseAcpSession(sessionId: string, runtimeId = acpState.runtimeId): void {
-  acpState.ownedSessionIds.get(runtimeId?.trim() ?? '')?.delete(sessionId.trim())
+  const cleanId = sessionId.trim()
+  acpState.ownedSessionIds.get(runtimeId?.trim() ?? '')?.delete(cleanId)
+  acpState.rawModelVariantsBySession.delete(cleanId)
+  acpState.lastContextWindowSizeBySession.delete(cleanId)
 }
 
 export function touchAcpSessionActivity(sessionId?: string, context = currentAcpContext()): void {
@@ -350,6 +367,10 @@ export function getAcpStatus(): AcpConnectionStatus {
 
 export function getAcpSessionId(): string | null {
   return acpState.sessionId
+}
+
+export function getAcpCompactCommand(): string | undefined {
+  return acpState.dialect?.compactCommand
 }
 
 function clearSettleTimer(): void {

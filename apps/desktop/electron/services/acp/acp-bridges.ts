@@ -11,10 +11,13 @@ import type {
   MontreeSnapshotResource,
 } from '@yitom/contracts'
 import type { ClientContext } from '@agentclientprotocol/sdk'
+import { normalizePromptResponseUsage, type AcpSessionEvent } from '@yitom/acp-client'
 import { getAcpRuntimeAdapter } from './runtimes'
 import { currentAcpContext } from './acp-context'
 import { currentSnapshotCallOptions } from './mcp/snapshot-call-context'
 import { mapSpawnErrorToAppError } from '../bun-runtime'
+import { parseSessionConfigOptions } from './config-options'
+import { logAcpDiagnostic } from './mcp/diagnostics'
 import {
   acpState,
   broadcastSettleComplete,
@@ -176,24 +179,19 @@ export function emitSessionUpdate(params: Record<string, unknown>): void {
       devLogSettleDrop(params, 'settle-window')
       return
     }
+    forwardSessionUpdate(params, true)
+    return
   } else if (acpState.suppressSettleUntil !== 0) {
     // 定居窗口过期：本条真实更新先放行，随后广播收尾（冻结漏网的 streaming 残留，不等 prompt）
     disarmSuppressSettle()
-    forwardSessionUpdate(params)
+    forwardSessionUpdate(params, false)
     broadcastSettleComplete()
     return
   }
-  forwardSessionUpdate(params)
+  forwardSessionUpdate(params, false)
 }
 
-function forwardSessionUpdate(params: Record<string, unknown>): void {  const sid =
-    typeof params.sessionId === 'string' && params.sessionId.trim()
-      ? params.sessionId.trim()
-      : (acpState.activePromptSessionId ?? acpState.sessionId ?? '')
-  const update =
-    params.update && typeof params.update === 'object'
-      ? (params.update as Record<string, unknown>)
-      : params
+function broadcastSessionUpdate(sid: string, update: Record<string, unknown>): void {
   const event: AcpSessionUpdateEvent = { sessionId: sid, update }
   for (const listener of acpState.sessionUpdateListeners) {
     try {
@@ -202,6 +200,210 @@ function forwardSessionUpdate(params: Record<string, unknown>): void {  const si
       console.error('[acp] session update listener error', error)
     }
   }
+}
+
+function contextUsageEventToUpdate(
+  sid: string,
+  event: Extract<AcpSessionEvent, { type: 'context_usage' }>,
+): Record<string, unknown> | null {
+  const used =
+    event.usedTokens ??
+    (event.inputTokens !== undefined || event.outputTokens !== undefined
+      ? (event.inputTokens ?? 0) + (event.outputTokens ?? 0)
+      : undefined)
+  if (used === undefined || !Number.isFinite(used)) return null
+  const size = event.maxTokens ?? acpState.lastContextWindowSizeBySession.get(sid) ?? 0
+  const meta: Record<string, unknown> = {
+    ...(event.inputTokens !== undefined ? { inputTokens: event.inputTokens } : {}),
+    ...(event.outputTokens !== undefined ? { outputTokens: event.outputTokens } : {}),
+    ...(event.cachedReadTokens !== undefined ? { cachedReadTokens: event.cachedReadTokens } : {}),
+    ...(event.cachedWriteTokens !== undefined ? { cachedWriteTokens: event.cachedWriteTokens } : {}),
+  }
+  return {
+    sessionUpdate: 'usage_update',
+    used,
+    size,
+    ...(event.costUsd !== undefined ? { cost: { amount: event.costUsd, currency: 'USD' } } : {}),
+    ...(event.cachedReadTokens !== undefined ? { cachedReadTokens: event.cachedReadTokens } : {}),
+    ...(event.cachedWriteTokens !== undefined ? { cachedWriteTokens: event.cachedWriteTokens } : {}),
+    ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
+  }
+}
+
+function sessionEventToUpdate(sid: string, event: AcpSessionEvent): Record<string, unknown> | null {
+  switch (event.type) {
+    case 'provider_notice':
+      logAcpDiagnostic('acp.dialect.provider-notice', { sessionId: sid, kind: event.kind })
+      return {
+        sessionUpdate: 'provider_notice',
+        kind: event.kind,
+        message: event.message,
+        ...(event.detail !== undefined ? { detail: event.detail } : {}),
+        ...(event.resetsAt !== undefined ? { resetsAt: event.resetsAt } : {}),
+      }
+    case 'context_usage':
+      return contextUsageEventToUpdate(sid, event)
+    case 'plan_proposed':
+      return {
+        sessionUpdate: 'plan_proposed',
+        ...(event.text !== undefined ? { text: event.text } : {}),
+      }
+    case 'thread_goal':
+      return {
+        sessionUpdate: 'thread_goal',
+        state: event.state,
+        ...(event.goal !== undefined ? { goal: event.goal } : {}),
+      }
+    case 'subagent_update':
+      return {
+        sessionUpdate: 'subagent_update',
+        agentId: event.agentId,
+        ...(event.state !== undefined ? { state: event.state } : {}),
+        ...(event.label !== undefined ? { label: event.label } : {}),
+        ...(event.summary !== undefined ? { summary: event.summary } : {}),
+        ...(event.error !== undefined ? { error: event.error } : {}),
+        ...(event.parentAgentId !== undefined ? { parentAgentId: event.parentAgentId } : {}),
+        ...(event.childUpdate !== undefined ? { childUpdate: event.childUpdate } : {}),
+        ...(event.started !== undefined ? { started: event.started } : {}),
+        ...(event.tokens !== undefined ? { tokens: event.tokens } : {}),
+      }
+    case 'message_delta':
+      return {
+        sessionUpdate:
+          event.role === 'user'
+            ? 'user_message_chunk'
+            : event.role === 'thought'
+              ? 'agent_thought_chunk'
+              : 'agent_message_chunk',
+        content: event.content,
+      }
+    case 'tool_call':
+      return {
+        sessionUpdate: event.phase === 'created' ? 'tool_call' : 'tool_call_update',
+        toolCallId: event.toolCallId,
+        ...(event.status !== undefined ? { status: event.status } : {}),
+        ...(event.title !== undefined ? { title: event.title } : {}),
+      }
+    case 'config_options':
+      return {
+        sessionUpdate: 'config_option_update',
+        configOptions: event.options,
+      }
+    default:
+      return null
+  }
+}
+
+function forwardSessionUpdate(params: Record<string, unknown>, isReplay: boolean): void {
+  const sid =
+    typeof params.sessionId === 'string' && params.sessionId.trim()
+      ? params.sessionId.trim()
+      : (acpState.activePromptSessionId ?? acpState.sessionId ?? '')
+  let update: Record<string, unknown> =
+    params.update && typeof params.update === 'object'
+      ? (params.update as Record<string, unknown>)
+      : params
+
+  const dialect = acpState.dialect
+  if (
+    dialect?.normalizeToolCallUpdate &&
+    (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')
+  ) {
+    try {
+      const normalized = dialect.normalizeToolCallUpdate(update)
+      if (normalized && normalized !== update) update = normalized
+    } catch (error) {
+      console.warn('[acp] dialect normalizeToolCallUpdate failed', error)
+    }
+  }
+
+  if (update.sessionUpdate === 'usage_update') {
+    if (typeof update.size === 'number' && Number.isFinite(update.size) && update.size > 0 && sid) {
+      acpState.lastContextWindowSizeBySession.set(sid, update.size)
+    }
+    const existingMeta =
+      update._meta && typeof update._meta === 'object' && !Array.isArray(update._meta)
+        ? (update._meta as Record<string, unknown>)
+        : {}
+    const cachedRead =
+      typeof update.cachedReadTokens === 'number' && Number.isFinite(update.cachedReadTokens)
+        ? update.cachedReadTokens
+        : typeof existingMeta.cachedReadTokens === 'number' && Number.isFinite(existingMeta.cachedReadTokens)
+          ? existingMeta.cachedReadTokens
+          : undefined
+    const cachedWrite =
+      typeof update.cachedWriteTokens === 'number' && Number.isFinite(update.cachedWriteTokens)
+        ? update.cachedWriteTokens
+        : typeof existingMeta.cachedWriteTokens === 'number' && Number.isFinite(existingMeta.cachedWriteTokens)
+          ? existingMeta.cachedWriteTokens
+          : undefined
+    if (cachedRead !== undefined || cachedWrite !== undefined) {
+      update = {
+        ...update,
+        _meta: {
+          ...existingMeta,
+          ...(cachedRead !== undefined ? { cachedReadTokens: cachedRead } : {}),
+          ...(cachedWrite !== undefined ? { cachedWriteTokens: cachedWrite } : {}),
+        },
+      }
+    }
+  }
+
+  if (
+    (update.sessionUpdate === 'config_option_update' ||
+      update.sessionUpdate === 'config_options_update') &&
+    Array.isArray(update.configOptions) &&
+    dialect?.modelVariantFamilies &&
+    sid
+  ) {
+    update = {
+      ...update,
+      configOptions: parseSessionConfigOptions(update.configOptions, {
+        sessionId: sid,
+        dialect,
+      }),
+    }
+  }
+
+  let suppressDefault = false
+  let transformedEvents: AcpSessionEvent[] | undefined
+  if (dialect?.transformSessionUpdate && sid) {
+    try {
+      const transformed = dialect.transformSessionUpdate({
+        sessionId: sid,
+        raw: { ...params, sessionId: sid, update },
+        ...(isReplay ? { isReplay: true } : {}),
+        now: Date.now(),
+      })
+      if (transformed) {
+        suppressDefault = transformed.suppressDefault === true
+        transformedEvents = transformed.events
+      }
+    } catch (error) {
+      console.warn('[acp] dialect transformSessionUpdate failed', error)
+    }
+  }
+
+  if (!suppressDefault) {
+    broadcastSessionUpdate(sid, update)
+  }
+  if (transformedEvents) {
+    for (const ev of transformedEvents) {
+      const mapped = sessionEventToUpdate(sid, ev)
+      if (mapped) broadcastSessionUpdate(sid, mapped)
+    }
+  }
+}
+
+/** 从 PromptResponse.usage / `_meta.usage` 提取标准化 token 用量（含缓存命中）并广播 `usage_update`。 */
+export function emitPromptResponseUsage(sessionId: string, rawPromptResponse: unknown): void {
+  const sid = sessionId.trim()
+  if (!sid) return
+  const normalized = normalizePromptResponseUsage(sid, rawPromptResponse)
+  if (!normalized || normalized.type !== 'context_usage') return
+  const update = contextUsageEventToUpdate(sid, normalized)
+  if (!update) return
+  emitSessionUpdate({ sessionId: sid, update })
 }
 
 export async function handleSnapshotRequest(

@@ -34,10 +34,20 @@ function formatUsageTokens(used: number): string {
   return used >= 1000 ? `${(used / 1000).toFixed(1)}k` : `${used}`
 }
 
-/** 用量后缀文案：`已用 8.3k tokens`，有思考 token 数再缀 `· 思考 2.0k`（纯函数，单测锁定）。 */
-export function formatUsageText(usage: { used: number; thinkingTokens?: number | null }): string {
-  const base = `已用 ${formatUsageTokens(usage.used)} tokens`
-  return usage.thinkingTokens != null ? `${base} · 思考 ${formatUsageTokens(usage.thinkingTokens)}` : base
+/** 用量后缀文案：`已用 8.3k tokens`，有思考或缓存命中 token 数再依次后缀（纯函数，单测锁定）。 */
+export function formatUsageText(usage: {
+  used: number
+  thinkingTokens?: number | null
+  cachedReadTokens?: number | null
+}): string {
+  const parts = [`已用 ${formatUsageTokens(usage.used)} tokens`]
+  if (usage.thinkingTokens != null) {
+    parts.push(`思考 ${formatUsageTokens(usage.thinkingTokens)}`)
+  }
+  if (usage.cachedReadTokens != null && usage.cachedReadTokens > 0) {
+    parts.push(`缓存命中 ${formatUsageTokens(usage.cachedReadTokens)}`)
+  }
+  return parts.join(' · ')
 }
 
 interface AgentMessageListProps {

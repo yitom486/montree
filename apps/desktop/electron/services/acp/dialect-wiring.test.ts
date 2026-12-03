@@ -1,0 +1,435 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { agent, client, RequestError } from '@agentclientprotocol/sdk'
+import type { AcpPermissionOutcome, AcpSessionUpdateEvent } from '@yitom/contracts'
+import type { RuntimeDialectCapability } from '@yitom/acp-client/plugin'
+import { getRuntimePlugin } from '@yitom/acp-client/plugin'
+import { AcpTerminalManager } from '@yitom/acp-client/internal'
+
+vi.mock('electron', () => ({
+  app: {
+    getVersion: () => '0.4.12',
+    getAppPath: () => process.cwd(),
+    getPath: () => '/tmp/montree-dialect-test',
+  },
+  shell: { openExternal: vi.fn() },
+}))
+
+import { forgetAcpContext, getAcpContext, runInAcpContext } from './acp-context'
+import { getAcpCompactCommand, getAcpState, onAcpSessionUpdate, releaseAcpSession } from './acp-state'
+import { registerAcpClientHandlers } from './client-handlers'
+import { emitPromptResponseUsage, emitSessionUpdate } from './acp-bridges'
+import {
+  parseSessionConfigOptions,
+  resolveDialectConfigOptionWrite,
+  updateTrackedModelVariantSelection,
+  VIRTUAL_MODEL_EFFORT_CONFIG_ID,
+} from './config-options'
+import { respondElicitation, setElicitationBridge } from './elicitation'
+
+const livePeers: Array<{ close: () => void }> = []
+const createdScopes: ReturnType<typeof getAcpContext>[] = []
+
+function freshScope(id: string) {
+  const scope = getAcpContext(id)
+  createdScopes.push(scope)
+  return scope
+}
+
+afterEach(() => {
+  while (livePeers.length > 0) {
+    try {
+      livePeers.pop()?.close()
+    } catch {
+      // ignore close race
+    }
+  }
+  for (const scope of createdScopes.splice(0)) {
+    forgetAcpContext(scope)
+  }
+})
+
+function setupDialectPeer(
+  dialect: RuntimeDialectCapability | null,
+  overrides: {
+    activeSessionId?: string | null
+    onPermission?: Parameters<typeof registerAcpClientHandlers>[1]['onPermission']
+    onSessionUpdate?: Parameters<typeof registerAcpClientHandlers>[1]['onSessionUpdate']
+  } = {},
+) {
+  const updates: Array<Record<string, unknown>> = []
+  const permissionCalls: Array<{
+    sessionId?: string
+    params: Record<string, unknown>
+    normalized?: unknown
+  }> = []
+
+  const appClient = client({ name: 'montree-dialect-test' })
+  registerAcpClientHandlers(appClient, {
+    getWorkspaceRoot: () => process.cwd(),
+    terminals: new AcpTerminalManager(),
+    readSnapshot: async () => '',
+    dialect,
+    getActiveSessionId: () => overrides.activeSessionId ?? 'sess-default',
+    onPermission: async (payload) => {
+      permissionCalls.push({
+        sessionId: payload.sessionId,
+        params: payload.params as unknown as Record<string, unknown>,
+        normalized: payload.normalized,
+      })
+      if (overrides.onPermission) return overrides.onPermission(payload)
+      return { outcome: 'cancelled' }
+    },
+    onSessionUpdate: (params) => {
+      updates.push(params as unknown as Record<string, unknown>)
+      overrides.onSessionUpdate?.(params)
+    },
+  })
+
+  const appAgent = agent({ name: 'fake-agent' })
+  const agentConn = appAgent.connect(appClient)
+  livePeers.push(agentConn)
+  return { agentConn, updates, permissionCalls }
+}
+
+describe('ACP Wave 1 dialect wiring', () => {
+  it('routes transformPermissionRequest, encodePermissionReply, extensionRequests and extensionNotifications', async () => {
+    const scope = freshScope('dialect-handlers')
+    const antigravity = getRuntimePlugin('antigravity-cli')
+    const cursor = getRuntimePlugin('cursor-cli')
+
+    // 1. Custom permission transform + custom reply encoding + unknown extension method -> -32601
+    const customDialect: RuntimeDialectCapability = {
+      ...cursor.dialect,
+      extensionElicitationCompleteMethods: ['vendor/elicitation_done'],
+      extensionNotifications: {
+        ...antigravity.dialect?.extensionNotifications,
+      },
+      transformPermissionRequest(ctx) {
+        return {
+          kind: 'permission',
+          nonAutoApprovable: true,
+          params: {
+            ...ctx.params,
+            toolCall: { toolCallId: 'tc-1', title: 'Normalized permission title' },
+          },
+        }
+      },
+      encodePermissionReply(_params, outcome) {
+        return { outcome, vendorEncoded: true }
+      },
+    }
+
+    await runInAcpContext(scope, async () => {
+      const { agentConn, updates, permissionCalls } = setupDialectPeer(customDialect, {
+        activeSessionId: 'sess-ext',
+        onPermission: async ({ params }) => {
+          const first = (params.options as Array<{ optionId?: string }> | undefined)?.[0]?.optionId
+          return first
+            ? { outcome: 'selected', optionId: first }
+            : { outcome: 'cancelled' }
+        },
+      })
+
+      // Standard request_permission uses transformed params, nonAutoApprovable flag, and custom reply encoder
+      const permResp = await agentConn.client.request<Record<string, unknown>, Record<string, unknown>>(
+        'session/request_permission',
+        {
+          sessionId: 'sess-ext',
+          toolCall: { toolCallId: 'tc-1', title: 'Raw title' },
+          options: [{ optionId: 'opt-allow', name: 'Allow', kind: 'allow_once' }],
+        },
+      )
+      expect(permResp).toEqual({
+        outcome: { outcome: 'selected', optionId: 'opt-allow' },
+        vendorEncoded: true,
+      })
+      expect((permissionCalls[0]?.params.toolCall as Record<string, unknown>).title).toBe(
+        'Normalized permission title',
+      )
+      expect(permissionCalls[0]?.normalized).toMatchObject({
+        kind: 'permission',
+        nonAutoApprovable: true,
+      })
+
+      // Extension request: cursor/ask_question delegates via askQuestion with nonAutoApprovable question flag
+      const askResp = await agentConn.client.request<Record<string, unknown>, Record<string, unknown>>(
+        'cursor/ask_question',
+        {
+          sessionId: 'sess-ext',
+          questions: [
+            {
+              id: 'q1',
+              prompt: 'Pick one',
+              options: [
+                { id: 'a', label: 'Choice A' },
+                { id: 'b', label: 'Choice B' },
+              ],
+            },
+          ],
+        },
+      )
+      expect(askResp).toEqual({
+        outcome: {
+          outcome: 'answered',
+          answers: [{ questionId: 'q1', selectedOptionIds: ['a'] }],
+        },
+      })
+      expect(permissionCalls[1]?.normalized).toEqual({
+        kind: 'question',
+        nonAutoApprovable: true,
+      })
+
+      // Extension request: cursor/create_plan emits plan_proposed via emitUpdate
+      const planResp = await agentConn.client.request<Record<string, unknown>, Record<string, unknown>>(
+        'cursor/create_plan',
+        { plan: '1. Audit background\n2. Wire dialect' },
+      )
+      expect(planResp).toEqual({ outcome: { outcome: 'accepted' } })
+      expect(updates).toContainEqual({
+        sessionId: 'sess-ext',
+        update: { sessionUpdate: 'plan_proposed', text: '1. Audit background\n2. Wire dialect' },
+      })
+
+      // Extension notification: antigravity/session/child_update maps to subagent_update
+      await agentConn.client.notify('antigravity/session/child_update', {
+        rootSessionId: 'sess-ext',
+        childSessionId: 'sub-1',
+        type: 'status',
+        status: 'running',
+        label: 'Researcher',
+      })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(updates.some((u) => {
+        const inner = u.update as Record<string, unknown> | undefined
+        return inner?.sessionUpdate === 'subagent_update' && inner?.agentId === 'sub-1'
+      })).toBe(true)
+
+      // Unknown extension request returns JSON-RPC -32601 Method not found
+      await expect(
+        agentConn.client.request('cursor/unknown_method', { sessionId: 'sess-ext' }),
+      ).rejects.toMatchObject({ code: RequestError.methodNotFound('cursor/unknown_method').code })
+    })
+  })
+
+  it('supports extension elicit helper and custom elicitation completion methods', async () => {
+    const scope = freshScope('dialect-elicit')
+    const dialect: RuntimeDialectCapability = {
+      extensionElicitationCompleteMethods: ['vendor/elicitation_complete'],
+      extensionRequests: {
+        'vendor/url_auth': async ({ elicit }) => {
+          return await elicit({
+            mode: 'url',
+            elicitationId: 'elicit-123',
+            url: 'https://example.com/auth',
+            message: 'Sign in',
+          })
+        },
+        'vendor/form_prompt': async ({ elicit }) => {
+          return await elicit({
+            mode: 'form',
+            message: 'Enter token',
+            requestedSchema: {
+              type: 'object',
+              properties: { token: { type: 'string' } },
+              required: ['token'],
+            },
+          })
+        },
+      },
+    }
+
+    await runInAcpContext(scope, async () => {
+      const requestedIds: string[] = []
+      setElicitationBridge((ev) => {
+        if (ev.kind === 'request') requestedIds.push(ev.request.id)
+      })
+      const { agentConn } = setupDialectPeer(dialect)
+
+      const urlPromise = agentConn.client.request('vendor/url_auth', { sessionId: 's-url' })
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      await agentConn.client.notify('vendor/elicitation_complete', { elicitationId: 'elicit-123' })
+      await expect(urlPromise).resolves.toEqual({ action: 'accept' })
+
+      const formPromise = agentConn.client.request('vendor/form_prompt', { sessionId: 's-form' })
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      const formId = requestedIds[1]!
+      respondElicitation({ id: formId, response: { action: 'accept', content: { token: 'ok' } } })
+      await expect(formPromise).resolves.toEqual({ action: 'accept', content: { token: 'ok' } })
+    })
+  })
+
+  it('normalizes tool calls, transforms updates (including suppressDefault), and preserves cached token usage', () => {
+    const scope = freshScope('dialect-bridges')
+    const antigravity = getRuntimePlugin('antigravity-cli')
+
+    runInAcpContext(scope, () => {
+      const state = getAcpState(scope)
+      state.dialect = {
+        ...antigravity.dialect,
+        compactCommand: '/compress',
+      }
+      state.sessionId = 's-bridge'
+
+      const received: AcpSessionUpdateEvent[] = []
+      const unsub = onAcpSessionUpdate((ev) => received.push(ev))
+      try {
+        expect(getAcpCompactCommand()).toBe('/compress')
+
+        // 1. normalizeToolCallUpdate (Antigravity CommandLine/combinedOutput/exit_code -> command/stdout/exitCode)
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'tc-cmd',
+            status: 'completed',
+            rawInput: { CommandLine: 'ls -la', WorkingDirectory: '/repo' },
+            rawOutput: { combinedOutput: 'ok\n', exit_code: 0 },
+          },
+        })
+        expect(received[0]?.update).toMatchObject({
+          toolCallId: 'tc-cmd',
+          rawInput: { command: 'ls -la', cwd: '/repo' },
+          rawOutput: { stdout: 'ok\n', exitCode: 0 },
+        })
+
+        // 2. transformSessionUpdate: Antigravity quota warning emits provider_notice while preserving default chunk
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: {
+              type: 'text',
+              text: '⚠ You have exhausted your capacity on this model. Resets in 10m.',
+            },
+          },
+        })
+        expect(received.some((e) => e.update.sessionUpdate === 'agent_message_chunk')).toBe(true)
+        expect(received.some((e) => e.update.sessionUpdate === 'provider_notice' && e.update.kind === 'quota')).toBe(true)
+
+        // 3. transformSessionUpdate with suppressDefault: true drops original update
+        received.length = 0
+        state.dialect = {
+          transformSessionUpdate({ sessionId, raw }) {
+            return {
+              suppressDefault: true,
+              events: [
+                {
+                  sessionId,
+                  raw,
+                  type: 'provider_notice',
+                  kind: 'info',
+                  message: 'Suppressed raw vendor notice',
+                },
+              ],
+            }
+          },
+        }
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'raw hidden' } },
+        })
+        expect(received).toHaveLength(1)
+        expect(received[0]?.update).toEqual({
+          sessionUpdate: 'provider_notice',
+          kind: 'info',
+          message: 'Suppressed raw vendor notice',
+        })
+
+        // 4. Restore normal dialect, remember size from stream usage_update, then emit PromptResponse.usage
+        state.dialect = null
+        received.length = 0
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: { sessionUpdate: 'usage_update', used: 5000, size: 200000 },
+        })
+        emitPromptResponseUsage('s-bridge', {
+          stopReason: 'end_turn',
+          usage: {
+            input_tokens: 8000,
+            output_tokens: 1500,
+            cache_read_input_tokens: 4200,
+            cache_creation_input_tokens: 600,
+          },
+        })
+        const last = received.at(-1)
+        expect(last?.update).toMatchObject({
+          sessionUpdate: 'usage_update',
+          used: 9500,
+          size: 200000,
+          cachedReadTokens: 4200,
+          cachedWriteTokens: 600,
+          _meta: {
+            inputTokens: 8000,
+            outputTokens: 1500,
+            cachedReadTokens: 4200,
+            cachedWriteTokens: 600,
+          },
+        })
+      } finally {
+        unsub()
+        releaseAcpSession('s-bridge')
+      }
+    })
+  })
+
+  it('collapses modelVariantFamilies and resolves family/effort writes back to wire model IDs', () => {
+    const scope = freshScope('dialect-variants')
+    const antigravity = getRuntimePlugin('antigravity-cli')
+
+    runInAcpContext(scope, () => {
+      const sessionId = 's-variant'
+      const parsed = parseSessionConfigOptions(
+        [
+          {
+            id: 'model',
+            name: 'Model',
+            category: 'model',
+            type: 'select',
+            currentValue: 'claude-sonnet:medium',
+            options: [
+              { value: 'claude-sonnet:low', name: 'Claude Sonnet (Low)' },
+              { value: 'claude-sonnet:medium', name: 'Claude Sonnet (Medium)' },
+              { value: 'claude-sonnet:high', name: 'Claude Sonnet (High)' },
+              { value: 'gemini-pro:low', name: 'Gemini Pro (Low)' },
+              { value: 'gemini-pro:high', name: 'Gemini Pro (High)' },
+            ],
+          },
+        ],
+        { sessionId, dialect: antigravity.dialect },
+      )
+
+      expect(parsed).toHaveLength(2)
+      expect(parsed[0]).toMatchObject({
+        configId: 'model',
+        category: 'model',
+        currentValue: 'claude-sonnet',
+      })
+      expect(parsed[0]?.options?.map((o) => o.value)).toEqual(['claude-sonnet', 'gemini-pro'])
+      expect(parsed[1]).toMatchObject({
+        configId: VIRTUAL_MODEL_EFFORT_CONFIG_ID,
+        category: 'thought_level',
+        currentValue: 'medium',
+      })
+      expect(parsed[1]?.options?.map((o) => o.value)).toEqual(['low', 'medium', 'high'])
+
+      // Switch virtual effort -> wire model option with resolved <family>:<level>
+      expect(
+        resolveDialectConfigOptionWrite(
+          { sessionId, configId: VIRTUAL_MODEL_EFFORT_CONFIG_ID, value: 'high' },
+          antigravity.dialect,
+        ),
+      ).toEqual({ configId: 'model', value: 'claude-sonnet:high' })
+
+      // Simulate response omitting configOptions, then switch family keeping best effort
+      updateTrackedModelVariantSelection(sessionId, 'model', 'claude-sonnet:high')
+      expect(
+        resolveDialectConfigOptionWrite(
+          { sessionId, configId: 'model', value: 'gemini-pro' },
+          antigravity.dialect,
+        ),
+      ).toEqual({ configId: 'model', value: 'gemini-pro:high' })
+
+      releaseAcpSession(sessionId)
+    })
+  })
+})

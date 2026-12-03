@@ -5,9 +5,20 @@ import {
   type AcpPermissionOutcome,
   type MontreeVirtualResource,
 } from '@yitom/contracts'
-import { methods, RequestError, type ClientApp, type RequestPermissionRequest, type SessionNotification } from '@agentclientprotocol/sdk'
+import {
+  methods,
+  RequestError,
+  type ClientApp,
+  type CreateElicitationRequest,
+  type RequestPermissionRequest,
+  type SessionNotification,
+} from '@agentclientprotocol/sdk'
 import { acpReadTextFile, acpWriteTextFile } from './acp-fs'
-import type { HostTerminalPort } from '@yitom/acp-client/plugin'
+import {
+  isAcpPermissionOutcome,
+  type AcpNormalizedPermissionRequest,
+} from '@yitom/acp-client'
+import type { HostTerminalPort, RuntimeDialectCapability } from '@yitom/acp-client/plugin'
 import type { TerminalApprovalPolicy } from './terminal-approval'
 import { bindAcpContext } from './acp-context'
 import { completeElicitation, requestElicitation } from './elicitation'
@@ -68,6 +79,10 @@ export interface AcpClientHandlerDeps {
   terminalApproval?: TerminalApprovalPolicy
   /** 读取 Montree 虚拟文件：向渲染进程要内存快照，不碰磁盘 */
   readSnapshot: (resource: MontreeVirtualResource) => Promise<string>
+  /** 运行时方言钩子（扩展请求/通知、权限规范化与回复编码） */
+  dialect?: RuntimeDialectCapability | null
+  /** 扩展方法缺失 sessionId 时兜底取当前激活会话 ID */
+  getActiveSessionId?: () => string | null
   /**
    * Agent 审批：直接返回 bridge 结果（直返，无待决 Map）。
    * 无 bridge 时由 SDK 层直接 cancelled，禁静默 allow。
@@ -75,6 +90,7 @@ export interface AcpClientHandlerDeps {
   onPermission: (payload: {
     sessionId?: string
     params: RequestPermissionRequest
+    normalized?: AcpNormalizedPermissionRequest
   }) => Promise<AcpPermissionOutcome>
   /** session/update 通知透传（回放压制由调用方做） */
   onSessionUpdate: (params: SessionNotification) => void
@@ -112,7 +128,21 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     completeElicitation(ctx.params.elicitationId)
   }))
   app.onRequest(methods.client.session.requestPermission, bindAcpContext(async (ctx) => {
-    const params = ctx.params
+    const rawParams = ctx.params as unknown as Record<string, unknown>
+    const sessionId = typeof rawParams.sessionId === 'string' ? rawParams.sessionId : undefined
+    let normalized: AcpNormalizedPermissionRequest | undefined
+    if (deps.dialect?.transformPermissionRequest) {
+      try {
+        normalized = deps.dialect.transformPermissionRequest({
+          sessionId,
+          method: 'session/request_permission',
+          params: rawParams,
+        })
+      } catch (error) {
+        console.warn('[acp] dialect transformPermissionRequest failed', error)
+      }
+    }
+    const params = (normalized?.params ?? ctx.params) as RequestPermissionRequest
     const toolCall = params.toolCall
     const toolHint =
       toolCall && typeof toolCall === 'object'
@@ -132,7 +162,6 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
           }
         : undefined
     const startedAt = Date.now()
-    const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined
     deps.onActivity?.(sessionId)
     const resume = deps.onPauseActivity?.(sessionId)
     const tool = diagnosticToolName(toolCall)
@@ -155,20 +184,33 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
       const outcome = await deps.onPermission({
         sessionId,
         params,
+        normalized,
       })
+      const decision: AcpPermissionOutcome =
+        !ctx.signal.aborted && isAcpPermissionOutcome(outcome, rawParams)
+          ? outcome
+          : { outcome: 'cancelled' }
       const optionKind =
-        outcome.outcome === 'selected'
-          ? findSelectedOptionKind(params.options, outcome.optionId)
+        decision.outcome === 'selected'
+          ? findSelectedOptionKind(params.options, decision.optionId)
           : undefined
       logAcpDiagnostic('acp.permission.resolved', {
         sessionId,
         tool,
         kind: toolHint?.kind,
-        outcome: outcome.outcome,
+        outcome: decision.outcome,
         optionKind,
         durationMs: Date.now() - startedAt,
       })
-      return { outcome }
+      if (deps.dialect?.encodePermissionReply) {
+        try {
+          const reply = deps.dialect.encodePermissionReply(rawParams, decision)
+          if (reply) return reply
+        } catch (error) {
+          console.warn('[acp] dialect encodePermissionReply failed', error)
+        }
+      }
+      return { outcome: decision }
     } catch (error) {
       console.error('[acp] request_permission 失败', error)
       logAcpDiagnostic('acp.permission.resolved', {
@@ -352,8 +394,92 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     deps.onSessionUpdate({
       sessionId: ctx.params.sessionId,
       update: ctx.params.update,
-    })
+      ...(ctx.params._meta ? { _meta: ctx.params._meta } : {}),
+    } as SessionNotification)
   }))
+
+  const extensionRequests = deps.dialect?.extensionRequests
+  if (extensionRequests) {
+    app.onRequest('*', bindAcpContext(async (ctx) => {
+      if (!Object.hasOwn(extensionRequests, ctx.method)) {
+        throw new RequestError(-32601, 'Method not found')
+      }
+      const raw = ctx.params
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw toInvalidParams('扩展请求参数必须是 JSON 对象')
+      }
+      const params = raw as Record<string, unknown>
+      const sessionId =
+        typeof params.sessionId === 'string'
+          ? params.sessionId
+          : (deps.getActiveSessionId?.() ?? undefined)
+      deps.onActivity?.(sessionId)
+      const resume = deps.onPauseActivity?.(sessionId)
+      try {
+        return await extensionRequests[ctx.method]({
+          params,
+          askQuestion: async (question) => {
+            const outcome = await deps.onPermission({
+              sessionId,
+              params: question as unknown as RequestPermissionRequest,
+              normalized: { kind: 'question', nonAutoApprovable: true },
+            })
+            return !ctx.signal.aborted && isAcpPermissionOutcome(outcome, question)
+              ? outcome
+              : { outcome: 'cancelled' }
+          },
+          elicit: (payload) =>
+            requestElicitation(
+              {
+                ...payload,
+                ...(sessionId ? { sessionId } : {}),
+              } as unknown as CreateElicitationRequest,
+              ctx.signal,
+            ),
+          emitUpdate: (update) => {
+            if (!sessionId || ctx.signal.aborted) return false
+            deps.onSessionUpdate({
+              sessionId,
+              update,
+            } as unknown as SessionNotification)
+            return true
+          },
+        })
+      } finally {
+        resume?.()
+        deps.onActivity?.(sessionId)
+      }
+    }))
+  }
+
+  const extensionNotifications = deps.dialect?.extensionNotifications
+  const completionMethods = deps.dialect?.extensionElicitationCompleteMethods
+  if (extensionNotifications || completionMethods) {
+    app.onNotification('*', bindAcpContext(async (ctx) => {
+      const raw = ctx.params
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+      const params = raw as Record<string, unknown>
+      if (completionMethods?.includes(ctx.method)) {
+        if (typeof params.elicitationId === 'string') {
+          completeElicitation(params.elicitationId)
+        }
+        return
+      }
+      if (!extensionNotifications || !Object.hasOwn(extensionNotifications, ctx.method)) return
+      let mapped: Record<string, unknown> | undefined
+      try {
+        mapped = extensionNotifications[ctx.method](params)
+      } catch (error) {
+        console.warn('[acp] dialect extensionNotifications failed', ctx.method, error)
+        return
+      }
+      if (!mapped) return
+      if (typeof mapped.sessionId === 'string') {
+        deps.onActivity?.(mapped.sessionId)
+      }
+      deps.onSessionUpdate(mapped as unknown as SessionNotification)
+    }))
+  }
 }
 
 function permissionOptionId(option: Record<string, unknown>): string | null {

@@ -24,7 +24,6 @@ import {
   getAcpRuntime,
   hasSessionCapability,
   mergeSessionMeta,
-  parseAcpConfigOptions,
   parseLoadSessionSupported,
   parsePromptCapabilities,
   parseResumeSessionSupported,
@@ -44,7 +43,7 @@ import { startWindowMcpServer } from './mcp/stdio-server'
 import { windowMcpEntry } from './mcp/session-config'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 import { getSessionErrorClassifier, restoreOrCreateAcpSession, isAuthenticationRequired } from './session-open'
-import { flattenGroupedConfigOptions } from './config-options'
+import { parseSessionConfigOptions } from './config-options'
 import {
   normalizeMontreeMcpCodeMode,
   normalizeMontreeMcpDocumentProfile,
@@ -379,7 +378,10 @@ async function openSessionAfterAuth(
       protocolVersion: acpState.cachedProtocolVersion,
       agentName: acpState.cachedAgentName,
       agentVersion: acpState.cachedAgentVersion,
-      configOptions: parseAcpConfigOptions(flattenGroupedConfigOptions(opened.configOptions)),
+      configOptions: parseSessionConfigOptions(opened.configOptions, {
+        sessionId: opened.sessionId,
+        dialect: acpState.dialect,
+      }),
       loadSessionSupported: acpState.loadSessionSupported,
       resumeSessionSupported: acpState.resumeSessionSupported,
       promptCapabilities: acpState.cachedPromptCapabilities,
@@ -633,6 +635,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
   }
 
   acpState.runtimeId = runtime.id
+  acpState.dialect = adapter.dialect ?? null
   acpState.pendingCodeMode = payload.codeMode === true
   acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(payload.mcpCodeMode)
   acpState.antigravityTrustMontreeWrites = payload.antigravityTrustMontreeMcp === true
@@ -796,8 +799,17 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
           getTerminalSessionSignal,
           terminalApproval: getTerminalApprovalPolicy((permSessionId, params) => handlePermissionRequest(permSessionId, params)),
           readSnapshot: handleSnapshotRequest,
-          onPermission: async ({ sessionId: permSessionId, params }) => {
-            if (antigravity && acpState.connectGeneration === gen && permSessionId && permSessionId === acpState.sessionId) {
+          dialect: acpState.dialect,
+          getActiveSessionId: () => acpState.sessionId,
+          onPermission: async ({ sessionId: permSessionId, params, normalized }) => {
+            if (
+              antigravity &&
+              normalized?.nonAutoApprovable !== true &&
+              !normalized?.securityWarning &&
+              acpState.connectGeneration === gen &&
+              permSessionId &&
+              permSessionId === acpState.sessionId
+            ) {
               const binding = getSessionMcpBinding(permSessionId)
               const health = binding?.name === 'montree' ? binding.handle.health : undefined
               const allowWrites = acpState.antigravityTrustMontreeWrites
@@ -849,7 +861,10 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
           terminal: true,
           elicitation: { form: {}, url: {} },
           session: { configOptions: { boolean: {} } },
-          _meta: { parameterizedModelPicker: true },
+          _meta: {
+            parameterizedModelPicker: true,
+            ...(acpState.dialect?.clientMetadata ?? {}),
+          },
         },
         clientInfo: {
           name: 'montree',
@@ -1163,6 +1178,9 @@ async function disconnectAcpNow(
   acpState.sessionId = null
   acpState.runtimeId = null
   acpState.workspaceRoot = null
+  acpState.dialect = null
+  acpState.rawModelVariantsBySession.clear()
+  acpState.lastContextWindowSizeBySession.clear()
   acpState.closeSessionSupported = false
   acpState.loadSessionSupported = false
   acpState.resumeSessionSupported = false

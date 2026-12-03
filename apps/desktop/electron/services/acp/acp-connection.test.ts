@@ -16,7 +16,13 @@ const mocks = vi.hoisted(() => ({
   active: 0, maximum: 0,
   classifyError: vi.fn<RuntimeErrorClassifier>(),
   mcpHealth: null as McpConnectionHealth | null,
-  permissionHandler: null as null | ((payload: { sessionId?: string; params: Record<string, unknown> }) => Promise<unknown>),
+  permissionHandler: null as null | ((payload: {
+    sessionId?: string
+    params: Record<string, unknown>
+    normalized?: { kind?: string; nonAutoApprovable?: boolean; securityWarning?: { title?: string; message?: string } }
+  }) => Promise<unknown>),
+  safeDialect: null as null | Record<string, unknown>,
+  initializeParams: null as Record<string, unknown> | null,
 }))
 // userData 指向系统临时目录：曾用字面量 'D:/test-home'，在 Linux/macOS 上会在仓库内生成 `D:` 目录
 vi.mock('electron', async () => {
@@ -38,7 +44,7 @@ vi.mock('./client-handlers', () => ({
 }))
 vi.mock('./acp-bridges', async (original) => ({
   ...await original<typeof import('./acp-bridges')>(),
-  safeGetAdapter: () => ({}),
+  safeGetAdapter: () => (mocks.safeDialect ? { dialect: mocks.safeDialect } : {}),
   safeProbeAuth: () => ({ looksLoggedIn: true }),
 }))
 vi.mock('./process-manager', async (original) => ({
@@ -72,7 +78,10 @@ vi.mock('./sdk-client', () => ({
     return { app: {}, connection: { agent: { label: child.label }, close: () => { if (!closed) { mocks.active--; closed = true } } }, streamHandle: { dispose: vi.fn() } }
   },
   sdkRequest: (agent: { label: string }, method: string, params:unknown) => {
-    if (method === 'initialize') return mocks.initialize(agent.label)
+    if (method === 'initialize') {
+      mocks.initializeParams = (params && typeof params === 'object' ? params as Record<string, unknown> : null)
+      return mocks.initialize(agent.label)
+    }
     return mocks.sessionRequest(method,params)
   },
   sdkRequestWithActivity: (agent: { label: string }, method: string, params: unknown) => {
@@ -509,6 +518,55 @@ describe('ACP reconnect', () => {
     health.closed(clientToken)
     expect(await ask({ name: 'mcp_montree_montree_read' })).toEqual({ outcome: 'selected', optionId: 'deny' })
     expect(bridge).toHaveBeenCalledTimes(5)
+  })
+
+  it('handshake 合并 dialect.clientMetadata，Antigravity 不得自动放行 nonAutoApprovable 或带 securityWarning 的请求', async () => {
+    mocks.initializeParams = null
+    mocks.safeDialect = { clientMetadata: { customHandshakeFlag: true } }
+    mocks.initialize.mockResolvedValue({ ...initialized })
+    mocks.restore.mockResolvedValue({ sessionId: 'agy-guard', restoreMethod: 'new', sessionRestored: false, restoreAttempts: [], configOptions: [] })
+    const health = new McpConnectionHealth()
+    const clientToken = {}
+    health.discovered(clientToken)
+    health.recordCatalog([{ name: 'montree_read', readOnly: true }], 128)
+    mocks.mcpHealth = health
+    const bridge = vi.fn(async () => ({ outcome: 'cancelled' as const }))
+    runInAcpContext(scope, () => setAcpPermissionBridge(bridge))
+    try {
+      const connected = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'antigravity-cli' }))
+      expect(connected.ok).toBe(true)
+      const capturedInit = mocks.initializeParams as { clientCapabilities?: { _meta?: unknown } } | null
+      expect(capturedInit?.clientCapabilities?._meta).toEqual({
+        parameterizedModelPicker: true,
+        customHandshakeFlag: true,
+      })
+
+      const ask = (
+        normalized?: { kind?: string; nonAutoApprovable?: boolean; securityWarning?: { title?: string; message?: string } },
+      ) =>
+        runInAcpContext(scope, () =>
+          mocks.permissionHandler?.({
+            sessionId: 'agy-guard',
+            params: {
+              toolCall: { name: 'mcp_montree_montree_read', title: 'mcp_montree_montree_read' },
+              options: [{ optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }],
+            },
+            normalized,
+          }),
+        )
+
+      // Normal read-only tool still auto-approves
+      expect(await ask()).toEqual({ outcome: 'selected', optionId: 'allow' })
+      expect(bridge).not.toHaveBeenCalled()
+
+      // Non-auto-approvable question and securityWarning must always reach user bridge
+      await ask({ kind: 'question', nonAutoApprovable: true })
+      await ask({ kind: 'permission', securityWarning: { title: 'Warning', message: 'Dangerous' } })
+      expect(bridge).toHaveBeenCalledTimes(2)
+    } finally {
+      mocks.safeDialect = null
+      runInAcpContext(scope, () => setAcpPermissionBridge(null))
+    }
   })
 
   it('解析 ACP v1 能力并支持 logout、set_mode、session/list 与 session/delete', async () => {

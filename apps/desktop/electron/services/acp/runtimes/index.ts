@@ -13,7 +13,7 @@ import {
   type AcpRuntimePlugin,
   type AppResourcePrep,
 } from '@yitom/acp-client'
-import { getRuntimePlugin } from '@yitom/acp-client/plugin'
+import { getRuntimePlugin, type RuntimeDialectCapability } from '@yitom/acp-client/plugin'
 import { codexAdapter as localCodexAdapter } from './codex'
 import { resolveAgySpawnCommand } from './agy'
 import { deepseekAdapter as localDeepseekAdapter } from './deepseek'
@@ -41,6 +41,7 @@ export interface GenericRuntimeAdapter {
   orderAuthMethods?: (methods: AcpAuthMethod[]) => AcpAuthMethod[]
   canSkipInteractiveAuth?: (methodId: string, force?: boolean) => boolean
   tryDirectSessionFirst?: boolean
+  dialect?: RuntimeDialectCapability
 }
 
 export type AcpRuntimeAdapter = GenericRuntimeAdapter & {
@@ -82,6 +83,7 @@ function fromRuntimePlugin(plugin: AcpRuntimePlugin): AcpRuntimeAdapter {
     orderAuthMethods: plugin.auth?.orderAuthMethods,
     canSkipInteractiveAuth: plugin.auth?.canSkipInteractiveAuth,
     tryDirectSessionFirst: plugin.auth?.tryDirectSessionFirst,
+    dialect: plugin.dialect,
     getCustomProvider: plugin.getCustomProvider,
   }
 }

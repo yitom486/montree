@@ -9,7 +9,11 @@ import type {
 } from '@yitom/contracts'
 import { methods, type McpServer, type PromptRequest } from '@agentclientprotocol/sdk'
 import { parseAcpConfigOptions } from "@yitom/acp-client"
-import { flattenGroupedConfigOptions } from './config-options'
+import {
+  parseSessionConfigOptions,
+  resolveDialectConfigOptionWrite,
+  updateTrackedModelVariantSelection,
+} from './config-options'
 import { resolveAgentCwd } from './agent-sandbox-cwd'
 import {
   type MontreeMcpServerHandle,
@@ -36,6 +40,7 @@ import {
   setStatus,
 } from './acp-state'
 import {
+  emitPromptResponseUsage,
   emitSessionUpdate,
   handleSnapshotRequest,
   requireAgent,
@@ -115,7 +120,11 @@ export async function loadAcpSession(payload: {
     }
     return ok({
       sessionId: id,
-      configOptions: parseAcpConfigOptions(flattenGroupedConfigOptions(result.configOptions)),
+      configOptions: parseSessionConfigOptions(result.configOptions, {
+        sessionId: id,
+        response: result as unknown as Record<string, unknown>,
+        dialect: acpState.dialect,
+      }),
       promptMode:sessionPromptMode(opened.nativeSessionAccepted, true),
     })
   } catch (error) {
@@ -174,7 +183,11 @@ export async function createAcpSession(
     if (!acpState.workspaceRoot) acpState.workspaceRoot = resolvedCwd
     return ok({
       sessionId: id,
-      configOptions: parseAcpConfigOptions(flattenGroupedConfigOptions(result.configOptions)),
+      configOptions: parseSessionConfigOptions(result.configOptions, {
+        sessionId: id,
+        response: result as unknown as Record<string, unknown>,
+        dialect: acpState.dialect,
+      }),
       promptMode:toolScope === 'full' ? sessionPromptMode(opened.nativeSessionAccepted,false) : 'compatibility',
     })
   } catch (error) {
@@ -191,23 +204,31 @@ export async function setAcpConfigOption(payload: {
   if (!a.ok) return err(a.error)
 
   try {
+    const wire = resolveDialectConfigOptionWrite(payload, acpState.dialect)
     const result = await sdkRequest<Record<string, unknown>, Record<string, unknown>>(
       a.value,
       methods.agent.session.setConfigOption,
       {
         sessionId: payload.sessionId,
-        configId: payload.configId,
-        value: payload.value,
+        configId: wire.configId,
+        value: wire.value,
       },
     )
-    const configOptions = parseAcpConfigOptions(
-      flattenGroupedConfigOptions(result.configOptions ?? result),
-    )
+    const configOptions = parseSessionConfigOptions(result.configOptions ?? result, {
+      sessionId: payload.sessionId,
+      dialect: acpState.dialect,
+    })
     // 部分 Agent 直接返回数组
     const parsed =
       configOptions.length > 0
         ? configOptions
-        : parseAcpConfigOptions(flattenGroupedConfigOptions(Array.isArray(result) ? result : []))
+        : parseSessionConfigOptions(Array.isArray(result) ? result : [], {
+            sessionId: payload.sessionId,
+            dialect: acpState.dialect,
+          })
+    if (parsed.length === 0) {
+      updateTrackedModelVariantSelection(payload.sessionId, wire.configId, String(wire.value))
+    }
     return ok({ configOptions: parsed })
   } catch (error) {
     return err(toProtocolError(error, '设置配置项失败'))
@@ -265,6 +286,7 @@ export async function promptAcp(payload: {
     )
     const stopReason = typeof result.stopReason === 'string' ? result.stopReason : 'end_turn'
     logAcpDiagnostic('acp.prompt.completed', { sessionId: payload.sessionId })
+    emitPromptResponseUsage(payload.sessionId, result)
     // 兜底收尾：渲染端可能因路由/会话代际检查丢弃 prompt IPC 响应；
     // 这个合成更新保证当前回合仍能解除「工作中」和停止按钮。
     emitSessionUpdate({

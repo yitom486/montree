@@ -191,4 +191,10 @@ describe('formatUsageText 用量后缀', () => {
   it('有思考数缀思考量', () => {
     expect(formatUsageText({ used: 8281, thinkingTokens: 2000 })).toBe('已用 8.3k tokens · 思考 2.0k')
   })
+  it('有缓存命中数缀缓存命中量（0 不显示）', () => {
+    expect(formatUsageText({ used: 8281, thinkingTokens: 2000, cachedReadTokens: 4500 })).toBe(
+      '已用 8.3k tokens · 思考 2.0k · 缓存命中 4.5k',
+    )
+    expect(formatUsageText({ used: 8281, cachedReadTokens: 0 })).toBe('已用 8.3k tokens')
+  })
 })
