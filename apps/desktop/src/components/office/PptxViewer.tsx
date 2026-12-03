@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { isOk } from '@yitom/contracts'
 import { fileApi } from '@/api/file-api'
+import { queryKeys } from '@/api/query-keys'
 import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
 import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { PresentationDocument } from '@/lib/data/presentation-document'
@@ -23,8 +25,9 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
   const wasFullscreen = useRef(false)
   const restoreAfterPresentation = useRef(false)
   const hash = useRef('')
+  const queryClient = useQueryClient()
   const [, refresh] = useState(0)
-  const binaryOpen = useBinaryDocumentOpen(filePath)
+  const binaryOpen = useBinaryDocumentOpen(filePath, true, { preserveBuffer: true })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [single, setSingle] = useState(false)
@@ -68,9 +71,12 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
     try {
       const result = await fileApi.saveBinaryDocument({ filePath, data: bytes, expectedHash: hash.current })
       if (!isOk(result)) throw new Error(result.error.message)
-      hash.current = result.value.hash; doc.markSaved(bytes); update()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.readBinary(filePath), exact: true, refetchType: 'none' })
+      if (model.current === doc) {
+        hash.current = result.value.hash; doc.markSaved(bytes); update()
+      }
     } finally { setSaving(false) }
-  }, [filePath, update])
+  }, [filePath, queryClient, update])
   useEffect(() => {
     let cancelled = false
     let dispose: (() => void) | undefined

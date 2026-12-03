@@ -157,11 +157,23 @@ describe('SDK tool catalog', () => {
       expect(updatedTools).toContain('montree_read')
       expect(updatedTools).toContain('montree_get_selection')
 
-      // Switching back to read-only with reader profile prunes PPT/table/text write tools via list_changed
-      const profileChanged = new Promise<void>(resolve => {
+      // Switching back to read-only with docx profile exposes Word edit/save while pruning PPT/table/text write tools
+      const docxProfileChanged = new Promise<void>(resolve => {
         client.setNotificationHandler('notifications/tools/list_changed', () => resolve())
       })
       setMode('read-only')
+      setProfile('docx')
+      expect(await notify()).toBe(1)
+      await docxProfileChanged
+      const docxTools = (await client.listTools()).tools.map(t => t.name)
+      expect(docxTools).toEqual(expect.arrayContaining(['montree_read', 'montree_docx_edit_text', 'montree_document_save', 'montree_document_undo']))
+      expect(docxTools).not.toContain('montree_ppt_edit')
+      expect(docxTools).not.toContain('montree_text_edit')
+
+      // Switching to reader profile prunes PPT/table/text/Word write tools via list_changed
+      const profileChanged = new Promise<void>(resolve => {
+        client.setNotificationHandler('notifications/tools/list_changed', () => resolve())
+      })
       setProfile('reader')
       expect(await notify()).toBe(1)
       await profileChanged
@@ -170,6 +182,8 @@ describe('SDK tool catalog', () => {
       expect(readerTools).not.toContain('montree_ppt_edit')
       expect(readerTools).not.toContain('montree_table_edit')
       expect(readerTools).not.toContain('montree_text_edit')
+      expect(readerTools).not.toContain('montree_docx_edit_text')
+      expect(readerTools).not.toContain('montree_document_save')
     }, 'read-only')
   })
 

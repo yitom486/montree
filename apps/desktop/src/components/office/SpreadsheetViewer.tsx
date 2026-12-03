@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense, lazy } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
 import { isOk, type CellInput } from '@yitom/contracts'
 import { fileApi } from '@/api/file-api'
+import { queryKeys } from '@/api/query-keys'
 import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
 import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { SpreadsheetDocument, tableRange } from '@/lib/data/spreadsheet-document'
@@ -50,8 +52,9 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
   const [extent, setExtent] = useState({ r: 0, c: 0 })
   const [viewport, setViewport] = useState({ top: 0, left: 0, width: GRID_FALLBACK_VIEWPORT.width, height: GRID_FALLBACK_VIEWPORT.height })
   const anchor = useRef<{ r: number; c: number } | null>(null)
+  const queryClient = useQueryClient()
   const binary = /\.xlsx$/i.test(filePath)
-  const binaryOpen = useBinaryDocumentOpen(filePath, binary)
+  const binaryOpen = useBinaryDocumentOpen(filePath, binary, { preserveBuffer: true })
   const update = useCallback(() => {
     if (!model.current) return
     if (!binary) { emitted.current = model.current.serializeText(); callbacks.current.onChange?.(emitted.current) }
@@ -73,11 +76,14 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
     try {
       const result = binary ? await fileApi.saveBinaryDocument({ filePath, data: doc.serializeBinary(), expectedHash: hash.current }) : await fileApi.saveFile({ filePath, content: doc.serializeText() })
       if (!isOk(result)) throw new Error(result.error.message)
-      if ('hash' in result.value && typeof result.value.hash === 'string') hash.current = result.value.hash
-      doc.markSaved(savedState)
-      refresh((n) => n + 1); notifyDocumentTools()
+      if (binary) void queryClient.invalidateQueries({ queryKey: queryKeys.readBinary(filePath), exact: true, refetchType: 'none' })
+      if (model.current === doc) {
+        if ('hash' in result.value && typeof result.value.hash === 'string') hash.current = result.value.hash
+        doc.markSaved(savedState)
+        refresh((n) => n + 1); notifyDocumentTools()
+      }
     } finally { setSaving(false) }
-  }, [binary, filePath])
+  }, [binary, filePath, queryClient])
   useEffect(() => {
     let cancelled = false
     let dispose: (() => void) | undefined

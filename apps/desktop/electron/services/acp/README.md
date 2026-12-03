@@ -16,7 +16,7 @@ Agent 工作区文件、Shell 和 Git 使用运行时的原生工具，Montree M
 
 会话级 Code mode（PTC）：连接层保留底层透传兼容，但 UI 与提示词已收敛为单一的 Montree 内置 Code Mode（默认开启 `read-only`），避免双层编排套娃。
 
-Montree 通过 `@earendil-works/pi-codemode` 提供独立、默认开启的 `montree_codemode`（`read-only` / `full` / `off`），兼容所有运行时。超高频单步读取工具（`montree_read`、`montree_get_selection`、`montree_capture_viewport`）与交互卡片/提议工具始终保留在顶层供单步直调，同时继续在沙箱内可编排；默认 `read-only` 将低频只读查询及按需规范（含 `montree_present_guide`）收进 QuickJS 目录，并按当前打开文档类型（`reader` / `text` / `table` / `pptx`）经 `ACP_V1_IPC.setMcpDocumentProfile` 动态裁剪顶层写入工具；`full` 将全部可编排的读写工具一并收进编排目录。脚本内支持 `searchTools`、`ALL_TOOLS`、单条/批量 `describeTool` 与 `readResource`；已连接时切换模式或切换文档类型均通过 MCP 2.0 `notifications/tools/list_changed` 热刷新。目录副会话与翻译会话使用各自的工具目录。
+Montree 通过 `@earendil-works/pi-codemode` 提供独立、默认开启的 `montree_codemode`（`read-only` / `full` / `off`），兼容所有运行时。超高频单步读取工具（`montree_read`、`montree_get_selection`、`montree_capture_viewport`）与交互卡片/提议工具始终保留在顶层供单步直调，同时继续在沙箱内可编排；默认 `read-only` 将低频只读查询及按需规范（含 `montree_present_guide`）收进 QuickJS 目录，并按当前打开文档类型（`reader` / `text` / `table` / `pptx` / `docx`）经 `ACP_V1_IPC.setMcpDocumentProfile` 动态裁剪顶层写入工具；`full` 将全部可编排的读写工具一并收进编排目录。脚本内支持 `searchTools`、`ALL_TOOLS`、单条/批量 `describeTool` 与 `readResource`；已连接时切换模式或切换文档类型均通过 MCP 2.0 `notifications/tools/list_changed` 热刷新。目录副会话与翻译会话使用各自的工具目录。
 
 Code Mode 默认将文本输出限制为 12,000 字符，通过 `max_output_tokens` 估算调整字符预算。脚本内的阅读检索默认返回至多 8 条命中，可用 `limit` 请求至多 20 条。MCP 连接详情显示当前窗口每个 MCP 服务自启动以来的顶层和脚本子调用计数、失败、耗时、目录大小及返回文本字节数。目录和调用元数据复用 `acp-mcp.log` 的轮转机制，内存统计随服务关闭释放。
 
@@ -50,7 +50,7 @@ Code Mode 默认将文本输出限制为 12,000 字符，通过 `max_output_toke
 
 标记提议模型 `mark-proposal`（单条·批量）与章级建议 `chapter-mark-plan` 已归 `@yitom/annotations`（与渲染 `ChapterMarkPlanCard` / `ProposeMarkCard` 对接），不在本包。
 
-`mcp/document-tools.ts` 为宿主文档编辑扩展：`montree_markdown_guide`、`montree_diagram_guide`、`montree_present_guide`、`montree_table_read/edit`、`montree_ppt_read/edit/edit_text/delete/chart_edit/design_edit/animation_edit`、`montree_document_undo/save`，通过快照桥接操作当前内存模型；工具使用文档路径、revision、选区 ID 和匹配数量校验，不自行解析用户文件。`edit_text` 支持段落、片段与 UTF-16 字符范围及组合内部，替换前核对原文，保留范围外样式。高级查询先返回能力/影响范围/样式/效果 ID；图表与内嵌 XLSX 同步，设计工具核对共享影响页，动画工具核对旧列表，复杂内容保留并拒绝覆盖。`montree_present` 声明展示卡与离线小应用，完整规范通过 `montree_present_guide` 或 `montree://guides/present` 按需读取。
+`mcp/document-tools.ts` 为宿主文档编辑扩展：`montree_markdown_guide`、`montree_diagram_guide`、`montree_present_guide`、`montree_table_read/edit`、`montree_ppt_read/edit/edit_text/delete/chart_edit/design_edit/animation_edit`、`montree_docx_read/edit_text`、`montree_document_undo/save`，通过快照桥接操作当前内存模型；工具使用文档路径、revision、选区 ID 和匹配数量校验，不自行解析用户文件。`edit_text` 支持段落、片段与 UTF-16 字符范围及组合内部，替换前核对原文，保留范围外样式。高级查询先返回能力/影响范围/样式/效果 ID；图表与内嵌 XLSX 同步，设计工具核对共享影响页，动画工具核对旧列表，复杂内容保留并拒绝覆盖。`montree_present` 声明展示卡与离线小应用，完整规范通过 `montree_present_guide` 或 `montree://guides/present` 按需读取。
 
 montree_markdown_guide 按需返回 Markdown 文档图解/本地交互组件格式及静态降级规则；模型须走当前正文 revision 与 text-edit 插入，不以聊天 present 代替写入。
 

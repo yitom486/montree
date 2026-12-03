@@ -1,6 +1,11 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { describe, expect, it, vi } from 'vitest'
-import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../contracts/acp'
+import {
+  normalizeMontreeMcpDocumentProfile,
+  resolveMontreeMcpDocumentProfile,
+  type MontreeMcpCodeMode,
+  type MontreeMcpDocumentProfile,
+} from '../../../../contracts/acp'
 import {
   createMontreeCodemodeDefinition,
   createMontreeToolCatalog,
@@ -98,6 +103,14 @@ describe('montree_codemode tool filtering and annotations', () => {
   })
 
   it('prunes format-specific write tools by document profile while keeping core read tools top-level', () => {
+    expect(resolveMontreeMcpDocumentProfile('docx')).toBe('docx')
+    expect(resolveMontreeMcpDocumentProfile('html')).toBe('text')
+    expect(resolveMontreeMcpDocumentProfile('pdf')).toBe('reader')
+    expect(resolveMontreeMcpDocumentProfile('epub')).toBe('reader')
+    expect(resolveMontreeMcpDocumentProfile('mobi')).toBe('reader')
+    expect(resolveMontreeMcpDocumentProfile('web')).toBe('reader')
+    expect(normalizeMontreeMcpDocumentProfile('docx')).toBe('docx')
+
     const reader = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'reader').tools.map(t => t.name)
     expect(reader).toEqual(expect.arrayContaining([
       'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', MONTREE_CODEMODE_TOOL_NAME,
@@ -105,23 +118,41 @@ describe('montree_codemode tool filtering and annotations', () => {
     expect(reader).not.toContain('montree_ppt_edit')
     expect(reader).not.toContain('montree_table_edit')
     expect(reader).not.toContain('montree_text_edit')
+    expect(reader).not.toContain('montree_docx_edit_text')
     expect(reader).not.toContain('montree_document_save')
+    expect(reader).not.toContain('montree_document_undo')
     expect(reader).not.toContain('montree_list_marks')
 
     const text = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'text').tools.map(t => t.name)
-    expect(text).toEqual(expect.arrayContaining(['montree_read', 'montree_text_edit', 'montree_text_propose', 'montree_document_save']))
+    expect(text).toEqual(expect.arrayContaining(['montree_read', 'montree_text_edit', 'montree_text_propose', 'montree_document_save', 'montree_document_undo']))
     expect(text).not.toContain('montree_ppt_edit')
     expect(text).not.toContain('montree_table_edit')
+    expect(text).not.toContain('montree_docx_edit_text')
 
     const table = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'table').tools.map(t => t.name)
     expect(table).toEqual(expect.arrayContaining(['montree_read', 'montree_table_edit', 'montree_document_save']))
     expect(table).not.toContain('montree_ppt_edit')
     expect(table).not.toContain('montree_text_edit')
+    expect(table).not.toContain('montree_docx_edit_text')
 
     const pptx = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'pptx').tools.map(t => t.name)
     expect(pptx).toEqual(expect.arrayContaining(['montree_read', 'montree_ppt_edit', 'montree_ppt_design_edit', 'montree_document_save']))
     expect(pptx).not.toContain('montree_table_edit')
     expect(pptx).not.toContain('montree_text_edit')
+    expect(pptx).not.toContain('montree_docx_edit_text')
+
+    const docx = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'docx').tools.map(t => t.name)
+    expect(docx).toEqual(expect.arrayContaining(['montree_read', 'montree_docx_edit_text', 'montree_document_save', 'montree_document_undo']))
+    expect(docx).not.toContain('montree_ppt_edit')
+    expect(docx).not.toContain('montree_table_edit')
+    expect(docx).not.toContain('montree_text_edit')
+    expect(docx).not.toContain('montree_text_propose')
+
+    const docxFull = createMontreeToolCatalog(ALL_FULL_TOOLS, 'full', 'docx').tools.map(t => t.name)
+    expect(docxFull).toContain(MONTREE_CODEMODE_TOOL_NAME)
+    expect(docxFull).not.toContain('montree_docx_edit_text')
+    expect(docxFull).not.toContain('montree_document_save')
+    expect(docxFull).not.toContain('montree_document_undo')
   })
 })
 

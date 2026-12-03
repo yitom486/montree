@@ -66,8 +66,10 @@ function isTopLevelToolVisibleForProfile(name: string, profile: MontreeMcpDocume
   if (PPT_WRITE_TOOLS.has(name)) return profile === 'pptx'
   if (TABLE_WRITE_TOOLS.has(name)) return profile === 'table'
   if (TEXT_WRITE_TOOLS.has(name)) return profile === 'text'
-  if (DOCX_WRITE_TOOLS.has(name)) return false
-  if (DOCUMENT_LIFECYCLE_WRITE_TOOLS.has(name)) return profile === 'text' || profile === 'table' || profile === 'pptx'
+  if (DOCX_WRITE_TOOLS.has(name)) return profile === 'docx'
+  if (DOCUMENT_LIFECYCLE_WRITE_TOOLS.has(name)) {
+    return profile === 'text' || profile === 'table' || profile === 'pptx' || profile === 'docx'
+  }
   return true
 }
 

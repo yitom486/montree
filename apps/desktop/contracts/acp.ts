@@ -21,25 +21,27 @@ export function normalizeMontreeMcpCodeMode(raw: unknown): MontreeMcpCodeMode {
 /**
  * 当前窗口活动文档对应的 MCP 顶层写入工具裁剪档位：
  * - `all`：全量暴露（未指定或兼容旧调用方）
- * - `reader`：PDF / EPUB / MOBI / 网页 / HTML / DOCX 阅读模式（隐藏 PPT/表格/文本写入工具）
- * - `text`：Markdown / Typst / 纯文本（或尚未打开文档时的默认写作档位）
+ * - `reader`：PDF / EPUB / MOBI / 网页阅读模式（隐藏编辑/保存/撤销类写入工具）
+ * - `text`：Markdown / Typst / HTML / 纯文本（或尚未打开文档时的默认写作档位）
  * - `table`：XLSX / CSV / TSV 表格
  * - `pptx`：PPTX 演示文稿
+ * - `docx`：DOCX Word 文档
  */
-export type MontreeMcpDocumentProfile = 'all' | 'reader' | 'text' | 'table' | 'pptx'
+export type MontreeMcpDocumentProfile = 'all' | 'reader' | 'text' | 'table' | 'pptx' | 'docx'
 
 export const DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE: MontreeMcpDocumentProfile = 'all'
 
 export function normalizeMontreeMcpDocumentProfile(raw: unknown): MontreeMcpDocumentProfile {
-  if (raw === 'all' || raw === 'reader' || raw === 'text' || raw === 'table' || raw === 'pptx') return raw
+  if (raw === 'all' || raw === 'reader' || raw === 'text' || raw === 'table' || raw === 'pptx' || raw === 'docx') return raw
   return DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE
 }
 
 export function resolveMontreeMcpDocumentProfile(kind: DocumentKind | null | undefined): MontreeMcpDocumentProfile {
   if (!kind) return 'text'
   if (kind === 'pptx') return 'pptx'
+  if (kind === 'docx') return 'docx'
   if (kind === 'xlsx' || kind === 'csv' || kind === 'tsv') return 'table'
-  if (kind === 'pdf' || kind === 'epub' || kind === 'mobi' || kind === 'web' || kind === 'html' || kind === 'docx') {
+  if (kind === 'pdf' || kind === 'epub' || kind === 'mobi' || kind === 'web') {
     return 'reader'
   }
   return 'text'
