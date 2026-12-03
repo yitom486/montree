@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeAll, describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import pptxFixtureData from './fixtures/office-preview/cjk-master-chart.pptx?url&inline'
 import { installXmlTestDom } from './xml-test-dom'
 beforeAll(installXmlTestDom)
 import { PresentationDocument } from './presentation-document'
@@ -18,7 +17,7 @@ import {
   officePreviewZoomStyle,
 } from './office-preview'
 
-const pptxFixture = resolve(import.meta.dirname, 'fixtures/office-preview/cjk-master-chart.pptx')
+const pptxFixture = 'cjk-master-chart.pptx'
 
 describe('Office 预览缩放与查找', () => {
   it('缩放步进夹紧，100% 不写 zoom 样式', () => {
@@ -60,8 +59,19 @@ describe('silurus 预览边界', () => {
     expect(mapSilurusElementToDocumentId({}, ['4'])).toBeNull()
   })
 
+  it('相同 shapeId 按正文、母版、版式来源映射，来源不明时不猜', () => {
+    const master = 'ppt/slideMasters/slideMaster1.xml:4'
+    const layout = 'ppt/slideLayouts/slideLayout1.xml:4'
+    const ids = [master, layout, '4']
+    expect(mapSilurusElementToDocumentId({ shapeId: '4', origin: 'slide' }, ids)).toBe('4')
+    expect(mapSilurusElementToDocumentId({ shapeId: '4', origin: 'master' }, ids)).toBe(master)
+    expect(mapSilurusElementToDocumentId({ shapeId: '4', origin: 'layout' }, ids)).toBe(layout)
+    expect(mapSilurusElementToDocumentId({ shapeId: '4', origin: 'unknown' }, ids)).toBeNull()
+    expect(mapSilurusElementToDocumentId({ shapeId: '4', origin: 'master' }, ['4', layout])).toBeNull()
+  })
+
   it('对照夹具中的表格与非常规形状在自研预览里仍是缺口，选择映射应继续可用', () => {
-    const bytes = new Uint8Array(readFileSync(pptxFixture))
+    const bytes = Uint8Array.from(atob(pptxFixtureData.split(',')[1]), (char) => char.charCodeAt(0))
     const doc = new PresentationDocument(pptxFixture, bytes)
     expect(doc.slidePaths).toHaveLength(4)
     const table = doc.elements(2).find((element) => element.type === 'graphicFrame' && element.name.includes('Table'))

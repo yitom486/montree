@@ -87,6 +87,31 @@ test('XLSX写入公式和单元格并保存，未改部件保留，外部修改�
   } finally { await app.close() }
 })
 
+test('PPT 高保真画布真实绘制，点选回传到 Agent', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'montree-ppt-canvas-'))
+  const documentPath = join(workspace, 'canvas.pptx')
+  const ppt = new PptxGenJS()
+  ppt.layout = 'LAYOUT_WIDE'
+  const slide = ppt.addSlide()
+  slide.addText('Canvas title', { x: 1, y: 1, w: 5, h: 1.5, fontSize: 32, fill: { color: 'ABCDEF' } })
+  await writeFile(documentPath, new Uint8Array(await ppt.write({ outputType: 'arraybuffer' }) as ArrayBuffer))
+  const { app, page } = await workspaceApp(workspace)
+  try {
+    await open(page, 'canvas.pptx')
+    const canvas = page.locator('[data-slide="1"] canvas[data-slide-painted="true"]')
+    await expect(canvas).toBeVisible()
+    const target = (await tool(app, 'montree_ppt_read', { documentPath, slide: 1 }))
+      .elements.find((element: { text: string }) => element.text === 'Canvas title')
+    const size = await canvas.boundingBox()
+    if (!size) throw new Error('PPT 画布没有尺寸')
+    await canvas.click({ position: { x: size.width * 2 / 13.333333, y: size.height * 1.5 / 7.5 } })
+    await expect.poll(async () => {
+      const selection = JSON.parse(await snapshot(app, 'selection'))
+      return selection?.target?.elementIds
+    }).toEqual([target.id])
+  } finally { await app.close() }
+})
+
 test('PPT原始元素选区、文字修改、删除与撤销，保存后仍保留主题部件', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'montree-ppt-'))
   const documentPath = join(workspace, 'slides.pptx')
@@ -98,6 +123,7 @@ test('PPT原始元素选区、文字修改、删除与撤销，保存后仍保�
   const { app, page } = await workspaceApp(workspace)
   try {
     await open(page, 'slides.pptx')
+    await page.getByRole('button', { name: '切换到基础预览', exact: true }).click()
     await expect(page.locator('[data-element-id]').first()).toBeVisible()
     let state = await tool(app, 'montree_ppt_read', { documentPath, slide: 1 })
     const id = state.elements.find((element: { text: string }) => element.text === 'Original title').id
@@ -138,6 +164,7 @@ test('PPT按原稿渲染段落默认样式、字号比例和显式换行，编�
   const { app, page } = await workspaceApp(workspace)
   try {
     await open(page, 'preview.pptx')
+    await page.getByRole('button', { name: '切换到基础预览', exact: true }).click()
     const canvas = page.locator('[data-slide="1"] [data-slide-canvas]')
     const paragraphs = canvas.locator('[data-slide-paragraph]')
     await expect(paragraphs).toHaveCount(3)

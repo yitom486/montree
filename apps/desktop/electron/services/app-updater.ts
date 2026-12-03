@@ -2,6 +2,14 @@ import { createRequire } from 'node:module'
 import { BrowserWindow, app } from 'electron'
 import { IPC } from '@yitom/contracts'
 import type { AppUpdateStatus } from '@yitom/contracts'
+import {
+  createUpdaterLogger,
+  describeLinuxAutoUpdateAvailability,
+  formatUpdateDownloadMessage,
+  interpretUpdaterLog,
+  reduceDownloadMode,
+  type UpdateDownloadMode,
+} from './app-updater-diagnostics'
 
 const cjsRequire = createRequire(import.meta.url)
 
@@ -9,6 +17,42 @@ type AutoUpdaterInstance = import('electron-updater').AppUpdater
 
 let autoUpdater: AutoUpdaterInstance | null = null
 let lastStatus: AppUpdateStatus = { phase: 'idle' }
+let downloadMode: UpdateDownloadMode = 'unknown'
+let downloadModeLoggerAttached = false
+
+function resetDownloadMode(): void {
+  downloadMode = 'unknown'
+}
+
+function noteUpdaterLog(message: unknown): void {
+  const next = reduceDownloadMode(downloadMode, interpretUpdaterLog(message))
+  if (next === downloadMode) return
+  downloadMode = next
+  if (next === 'differential') {
+    console.info('[app-updater] 检测到增量下载开始')
+  } else if (next === 'full-fallback') {
+    console.warn('[app-updater] 增量下载失败，已回退为整包下载')
+  }
+}
+
+function attachDownloadModeLogger(updater: AutoUpdaterInstance): void {
+  if (downloadModeLoggerAttached) return
+  const previous = updater.logger ?? console
+  updater.logger = createUpdaterLogger(previous, (_level, message) => {
+    noteUpdaterLog(message)
+  })
+  downloadModeLoggerAttached = true
+}
+
+function linuxUpdaterUnavailableStatus(): AppUpdateStatus | null {
+  const message = describeLinuxAutoUpdateAvailability()
+  if (!message) return null
+  return {
+    phase: 'not-available',
+    currentVersion: app.getVersion(),
+    message,
+  }
+}
 
 function resolveAutoUpdater(): AutoUpdaterInstance | null {
   if (!app.isPackaged) return null
@@ -67,10 +111,16 @@ export async function checkAppUpdate(): Promise<AppUpdateStatus> {
     currentVersion: app.getVersion(),
   })
 
+  const linuxUnavailable = linuxUpdaterUnavailableStatus()
+  if (linuxUnavailable && !updater.isUpdaterActive()) {
+    broadcastStatus(linuxUnavailable)
+    return linuxUnavailable
+  }
+
   try {
     const result = await updater.checkForUpdates()
     if (!result?.updateInfo) {
-      const status: AppUpdateStatus = {
+      const status: AppUpdateStatus = linuxUnavailable ?? {
         phase: 'not-available',
         currentVersion: app.getVersion(),
         message: '当前已是最新版本',
@@ -165,8 +215,12 @@ export function initAppUpdater(): void {
 
   updater.autoDownload = true
   updater.autoInstallOnAppQuit = true
+  // 默认即为 false；显式写出，确保 Linux AppImage / Windows / macOS 会先尝试差分。
+  updater.disableDifferentialDownload = false
+  attachDownloadModeLogger(updater)
 
   updater.on('checking-for-update', () => {
+    resetDownloadMode()
     broadcastStatus({
       phase: 'checking',
       currentVersion: app.getVersion(),
@@ -174,6 +228,7 @@ export function initAppUpdater(): void {
   })
 
   updater.on('update-available', (info) => {
+    resetDownloadMode()
     broadcastStatus({
       phase: 'available',
       currentVersion: app.getVersion(),
@@ -205,7 +260,7 @@ export function initAppUpdater(): void {
       transferred: progress.transferred,
       total: progress.total,
       bytesPerSecond: progress.bytesPerSecond,
-      message: `正在下载更新… ${Math.round(progress.percent)}%`,
+      message: formatUpdateDownloadMessage('downloading', downloadMode),
     })
   })
 
@@ -217,7 +272,7 @@ export function initAppUpdater(): void {
       percent: 100,
       transferred: lastStatus.total,
       total: lastStatus.total,
-      message: `v${info.version} 安装包已就绪，重启后即可启动新版本`,
+      message: formatUpdateDownloadMessage('downloaded', downloadMode, info.version),
     })
   })
 

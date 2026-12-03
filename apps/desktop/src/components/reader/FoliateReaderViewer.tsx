@@ -15,6 +15,7 @@ import { EpubMarkTooltip } from '@/components/reader/EpubMarkTooltip'
 import { DeepAnswerDialog } from '@/components/reader/DeepAnswerDialog'
 import { PdfBookSearch } from '@/components/reader/PdfBookSearch'
 import { useReaderBinary } from '@/hooks/reader/useReaderBinary'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { useReadingMarks } from '@/hooks/reader/useReadingMarks'
 import { useReaderSidePanels } from '@/hooks/reader/useReaderSidePanels'
 import { useReaderExportMenu } from '@/hooks/reader/useReaderExportMenu'
@@ -59,7 +60,8 @@ export function FoliateReaderViewer({
   const readerFontSize = useAppSettingsStore((state) => state.readerFontSize)
   const readerLineHeight = useAppSettingsStore((state) => state.readerLineHeight)
 
-  const { data, isLoading, error } = useReaderBinary(filePath)
+  const binaryOpen = useReaderBinary(filePath)
+  const { data, isLoading, error } = binaryOpen
   const { marks, createMark, updateMark, deleteMark } = useReadingMarks(filePath)
 
   const themeRef = useRef(theme)
@@ -255,12 +257,18 @@ export function FoliateReaderViewer({
               }}
               data-theme={theme}
             >
-              {isLoading && (
+              {binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+                <BinaryDocumentOpenStatus
+                  label={isEpub ? ' EPUB' : ' MOBI'}
+                  open={binaryOpen}
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center"
+                />
+              ) : isLoading ? (
                 <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" />
                   正在加载{isEpub ? ' EPUB' : ' MOBI'}…
                 </div>
-              )}
+              ) : null}
             </div>
           </PaneErrorBoundary>
         </ReaderContentShell>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { renderAsync } from 'docx-preview'
 import '@/styles/docx-viewer.css'
-import { fileApi } from '@/api/file-api'
-import { isOk } from '@yitom/contracts'
+import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { appApi } from '@/api/app-api'
 import { Button } from '@/components/ui/button'
@@ -43,6 +43,7 @@ export type DocxPaperTheme = 'auto' | 'dark' | 'sepia' | 'print'
 export function DocxViewer({ filePath, className }: DocxViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const appTheme = useEditorUiStore((state) => state.theme)
+  const binaryOpen = useBinaryDocumentOpen(filePath)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [zoom, setZoom] = useState(100)
@@ -58,16 +59,12 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
 
   const loadAndRenderDocx = useCallback(async () => {
     if (!filePath || !containerRef.current) return
+    const opened = binaryOpen.data
+    if (binaryOpen.status !== 'ready' || !opened) return
     setLoading(true)
     setError(null)
 
     try {
-      const res = await fileApi.readBinaryFile(filePath)
-      if (!isOk(res)) {
-        setError(res.error.message || '无法读取 DOCX 文件')
-        setLoading(false)
-        return
-      }
 
       // 清理前一次渲染的 DOM
       containerRef.current.innerHTML = ''
@@ -78,7 +75,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
       containerRef.current.appendChild(mountNode)
 
       // 纯前端高保真渲染
-      await renderAsync(res.value.data.buffer, mountNode, undefined, {
+      await renderAsync(opened.data.buffer, mountNode, undefined, {
         className: 'docx-document-wrapper',
         inWrapper: true,
         ignoreWidth: false,
@@ -102,7 +99,7 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
       setError(err instanceof Error ? err.message : 'DOCX 文档解析失败')
       setLoading(false)
     }
-  }, [filePath])
+  }, [filePath, binaryOpen.status, binaryOpen.data])
 
   useEffect(() => {
     void loadAndRenderDocx()
@@ -306,12 +303,18 @@ export function DocxViewer({ filePath, className }: DocxViewerProps) {
 
       {/* 核心渲染主区域 */}
       <div ref={scrollerRef} className="relative flex-1 overflow-auto bg-muted/20 p-4 md:p-8 montree-sheet-scroll">
-        {loading && (
+        {binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+          <BinaryDocumentOpenStatus
+            label=" Word 文档"
+            open={binaryOpen}
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 p-6 text-center backdrop-blur-xs"
+          />
+        ) : loading ? (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-xs">
             <Loader2 className="size-6 animate-spin text-primary" />
             <span className="text-xs text-muted-foreground">正在高保真解析 Word 文档排版...</span>
           </div>
-        )}
+        ) : null}
 
         {error && (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">

@@ -8,7 +8,7 @@ EPUB / PDF / MOBI / 在线文档 渲染端专属逻辑，按域分子目录（20
 | 子目录 | 管什么 |
 |--------|--------|
 | `adapter/` | 统一阅读后端适配（foliate 实现 EPUB/MOBI/AZW3）、阅读文件内容指纹 |
-| `pdf/` | PDF 打开/渲染/文字层/窗口/worker、WASM 结构化解析（inspector/structure）、扫描探测、导入模式、Agent 搜索闸门、手动全书搜索 |
+| `pdf/` | PDF 打开/渲染/文字层/窗口/worker、WASM 结构化解析（inspector/structure）、扫描探测、导入模式、Agent 搜索闸门、手动全书搜索、加载失败分类与加密密码判定（`pdf-load-error`） |
 | `pdf-ocr/` | PDF OCR：页缓存 hydrate/预取/文字层挂载、目录缓存/可用性门/租约锁、自动页 OCR、探测反馈；`pdf-ocr-selection` / `.test` 按原选区矩形恢复文字，支持词内截取且不扩大到整页 |
 | `rosetta/` | 罗盘：目录归一与签名状态、块转 Agent 文本、只读取卫、目录 AI 整理（`toc-ai`） |
 | `marks/` | 阅读标记渲染/命中（PDF/MOBI/Web 复用）、Markdown 文本引用快照与严格定位（`markdown-preview-reference` / `.test`：上下文/章节消歧、改写或删除不模糊错跳）、划词匹配、启发式智能制卡（`heuristic-card-classifier`）、卡片元数据智能反序列化（`resolve-card-meta`）、图谱卡片解析提取（`diagram-mark-parser`）、导出 Anki/读书笔记 |

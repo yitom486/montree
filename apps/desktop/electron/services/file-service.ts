@@ -25,7 +25,6 @@ import type {
   OpenDocumentResult,
   OpenFileResult,
   OpenFolderResult,
-  ReadBinaryResult,
   ReadImageResult,
   SaveFilePayload,
   SaveFileResult,
@@ -34,12 +33,13 @@ import type {
 } from '@yitom/contracts'
 import { scanWorkspace } from './workspace'
 import { resolveExportSavePath } from './export-save-path'
-import { documentHash } from './binary-document-service'
 import {
   DOCUMENT_IMAGE_EXTENSIONS,
   getImageMimeType,
   isImageFileExtension,
 } from './image-formats'
+
+export { readBinaryFileByPath, statBinaryFileByPath } from './binary-document-open'
 
 const ALL_OPEN_EXTENSIONS = [...ALL_DOCUMENT_EXTENSIONS, ...DOCUMENT_IMAGE_EXTENSIONS]
 
@@ -207,24 +207,6 @@ export async function readFileByPath(
   }
 }
 
-export async function readBinaryFileByPath(
-  filePath: string,
-): Promise<Result<ReadBinaryResult, AppError>> {
-  try {
-    const kind = getDocumentKind(filePath)
-    if (kind !== 'pdf' && kind !== 'epub' && kind !== 'mobi' && !isOfficeDocumentKind(kind)) {
-      return err({
-        code: 'UNSUPPORTED_FORMAT',
-        message: '该文件不是支持的二进制文档格式（PDF / EPUB / MOBI / Office）',
-      })
-    }
-
-    const buffer = await readFile(filePath)
-    return ok({ filePath, data: new Uint8Array(buffer), hash: documentHash(buffer) })
-  } catch (error) {
-    return err(toAppError(error, '读取文件失败'))
-  }
-}
 
 export async function readImageAsDataUrl(
   filePath: string,

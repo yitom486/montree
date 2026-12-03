@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PresentationDocument } from '@/lib/data/presentation-document'
 import { SILURUS_LOAD_OPTIONS, describeSilurusLoadError, mapSilurusElementToDocumentId } from '@/lib/data/office-preview'
 
@@ -46,6 +46,7 @@ function SilurusSlideCanvas({
   selectedIds,
   documentIds,
   select,
+  onFailure,
 }: {
   engine: PptxEngine
   slide: number
@@ -53,6 +54,7 @@ function SilurusSlideCanvas({
   selectedIds: string[]
   documentIds: string[]
   select: SilurusPptxPreviewProps['select']
+  onFailure: (reason: unknown) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -71,6 +73,7 @@ function SilurusSlideCanvas({
       if (cancelled) return
       target.style.width = '100%'
       target.style.height = 'auto'
+      target.dataset.slidePainted = 'true'
       if (!selectedIds.length) {
         setRings([])
         return
@@ -79,22 +82,28 @@ function SilurusSlideCanvas({
       if (cancelled) return
       const width = engine.slideWidth || 1
       const height = engine.slideHeight || 1
-      setRings(bounds.map((item) => ({
+      setRings(bounds.filter((item) => {
+        const id = mapSilurusElementToDocumentId({ shapeId: item.elementId, origin: item.origin }, documentIds)
+        return id !== null && selectedIds.includes(id)
+      }).map((item) => ({
         left: `${item.bounds.x / width * 100}%`,
         top: `${item.bounds.y / height * 100}%`,
         width: `${item.bounds.width / width * 100}%`,
         height: `${item.bounds.height / height * 100}%`,
       })))
     }
+    const paintOrFallback = (): void => {
+      void paint().catch((reason) => { if (!cancelled) onFailure(reason) })
+    }
     const schedule = (): void => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => { void paint() }, 40)
+      timer = window.setTimeout(paintOrFallback, 40)
     }
     const observer = new ResizeObserver(schedule)
     observer.observe(frame)
-    void paint()
+    paintOrFallback()
     return () => { cancelled = true; window.clearTimeout(timer); observer.disconnect() }
-  }, [engine, slide, zoom, selectedIds.join(",")])
+  }, [engine, slide, zoom, selectedIds.join(","), documentIds.join(","), onFailure])
 
   return (
     <div
@@ -122,8 +131,8 @@ function SilurusSlideCanvas({
               y: (event.clientY - rect.top) / rect.height * engine.slideHeight,
             })
             const id = mapSilurusElementToDocumentId(context, documentIds)
-            if (id) select(slide, id, event.ctrlKey || event.metaKey)
-          })()
+            if (canvas.current === target && id) select(slide, id, event.ctrlKey || event.metaKey)
+          })().catch((reason) => { if (canvas.current) onFailure(reason) })
         }}
       />
       {rings.map((ring, index) => (
@@ -140,6 +149,11 @@ export function SilurusPptxPreview({ doc, bytes, zoom, single, select, onReady, 
   const errorRef = useRef(onError)
   readyRef.current = onReady
   errorRef.current = onError
+  const reportFailure = useCallback((reason: unknown) => {
+    const message = describeSilurusLoadError(reason)
+    setError(message)
+    errorRef.current?.(message)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -157,13 +171,11 @@ export function SilurusPptxPreview({ doc, bytes, zoom, single, select, onReady, 
         readyRef.current?.()
       } catch (reason) {
         if (cancelled) return
-        const message = describeSilurusLoadError(reason)
-        setError(message)
-        errorRef.current?.(message)
+        reportFailure(reason)
       }
     })()
     return () => { cancelled = true; current?.destroy() }
-  }, [bytes, doc.revision])
+  }, [bytes, doc.revision, reportFailure])
 
   if (error) return null
   if (!engine) return <p className="p-2 text-xs text-muted-foreground">正在渲染高保真幻灯片…</p>
@@ -183,6 +195,7 @@ export function SilurusPptxPreview({ doc, bytes, zoom, single, select, onReady, 
               selectedIds={selected}
               documentIds={doc.allElements(number).map((element) => element.id)}
               select={select}
+              onFailure={reportFailure}
             />
           </section>
         )

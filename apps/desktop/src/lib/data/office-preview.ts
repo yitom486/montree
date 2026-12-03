@@ -108,15 +108,19 @@ export interface SilurusElementRef {
 }
 
 /** 把 silurus 命中的 shapeId 映射到 PresentationDocument 元素 ID（母版/版式继承为 part:id）。 */
-export function mapSilurusShapeToElementId(shapeId: string | undefined, documentIds: readonly string[]): string | null {
-  if (!shapeId) return null
-  if (documentIds.includes(shapeId)) return shapeId
-  const inherited = documentIds.find((id) => id.endsWith(`:${shapeId}`))
-  return inherited ?? null
-}
-
 export function mapSilurusElementToDocumentId(context: SilurusElementRef | null | undefined, documentIds: readonly string[]): string | null {
-  return mapSilurusShapeToElementId(context?.shapeId, documentIds)
+  const shapeId = context?.shapeId
+  if (!shapeId) return null
+  const suffix = `:${shapeId}`
+  const candidates = [...new Set(documentIds.filter((id) => {
+    if (id === shapeId) return context.origin !== 'layout' && context.origin !== 'master'
+    if (!id.endsWith(suffix) || context.origin === 'slide') return false
+    const part = id.slice(0, -suffix.length)
+    if (context.origin === 'master') return /(?:^|\/)slideMasters\//.test(part)
+    if (context.origin === 'layout') return /(?:^|\/)slideLayouts\//.test(part)
+    return true
+  }))]
+  return candidates.length === 1 ? candidates[0] : null
 }
 
 export function describeSilurusLoadError(error: unknown): string {

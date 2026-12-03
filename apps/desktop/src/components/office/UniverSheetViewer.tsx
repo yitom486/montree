@@ -5,8 +5,8 @@ import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core'
 import zhCN from '@univerjs/preset-sheets-core/locales/zh-CN'
 import enUS from '@univerjs/preset-sheets-core/locales/en-US'
 import '@univerjs/preset-sheets-core/lib/index.css'
-import { fileApi } from '@/api/file-api'
-import { isOk } from '@yitom/contracts'
+import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { Button } from '@/components/ui/button'
 import { FileSpreadsheet, Loader2, AlertCircle, RefreshCw } from 'lucide-react'
@@ -39,8 +39,10 @@ export function UniverSheetViewer({
   const theme = useEditorUiStore((state) => state.theme)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [retryNonce, setRetryNonce] = useState(0)
 
   const isBinaryExcel = filePath?.endsWith('.xlsx') || filePath?.endsWith('.xls')
+  const binaryOpen = useBinaryDocumentOpen(isBinaryExcel && !workbook ? filePath : undefined)
   const fileName = filePath?.split(/[/\\]/).pop() ?? '电子表格'
 
   useEffect(() => {
@@ -69,15 +71,11 @@ export function UniverSheetViewer({
         if (workbook) {
           workbookData = workbook
         } else if (isBinaryExcel && filePath) {
-          const res = await fileApi.readBinaryFile(filePath)
-          if (!isOk(res)) {
-            if (!isCancelled) {
-              setError(res.error.message || '无法读取 Excel 表格文件')
-              setLoading(false)
-            }
+          if (binaryOpen.status !== 'ready' || !binaryOpen.data) {
+            if (!isCancelled) setLoading(false)
             return
           }
-          workbookData = XLSX.read(res.value.data.buffer, { type: 'buffer' })
+          workbookData = XLSX.read(binaryOpen.data.data.buffer, { type: 'buffer' })
           new FormulaEvaluator(workbookData).evaluateAll()
         } else {
           // CSV / TSV 纯文本
@@ -190,7 +188,7 @@ export function UniverSheetViewer({
         univerInstanceRef.current = null
       }
     }
-  }, [filePath, content, isBinaryExcel, theme, fileName, workbook, readOnly, revision])
+  }, [filePath, content, isBinaryExcel, theme, fileName, workbook, readOnly, revision, retryNonce, binaryOpen.status, binaryOpen.data])
 
   return (
     <div className={cn('relative flex h-full w-full flex-col bg-background text-foreground', className)}>
@@ -204,13 +202,22 @@ export function UniverSheetViewer({
           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary tracking-wide">
             UNIVER EXCEL 画布
           </span>
+          {readOnly && (
+            <span
+              className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tracking-wide"
+              title="画布仅供预览，修改不会保存；请切回数据网格编辑。"
+            >
+              只读预览
+            </span>
+          )}
         </div>
 
         {error && (
           <Button
             variant="ghost"
             size="xs"
-            onClick={() => window.location.reload()}
+            aria-label="重新初始化 Univer 画布"
+            onClick={() => setRetryNonce((n) => n + 1)}
             className="h-6 gap-1 text-[11px] text-destructive hover:bg-destructive/10"
           >
             <RefreshCw className="size-3" />
@@ -221,20 +228,36 @@ export function UniverSheetViewer({
 
       {/* 主画布容器 */}
       <div className="relative flex-1 overflow-hidden">
-        {loading && (
+        {!workbook && binaryOpen.status !== 'idle' && binaryOpen.status !== 'ready' ? (
+          <BinaryDocumentOpenStatus
+            label=" 表格"
+            open={binaryOpen}
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/80 p-6 text-center backdrop-blur-xs"
+          />
+        ) : loading ? (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-xs">
             <Loader2 className="size-6 animate-spin text-primary" />
             <span className="text-xs text-muted-foreground">正在加载 Univer Canvas 渲染引擎...</span>
           </div>
-        )}
+        ) : null}
 
         {error && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
             <AlertCircle className="size-8 text-destructive" />
             <div className="text-sm font-medium text-destructive">{error}</div>
             <div className="text-xs text-muted-foreground max-w-md">
-              未能启动 Univer 渲染器。您可以在上级切换到数据网格视图。
+              未能启动 Univer 渲染器。可重试初始化画布，或在上级切换到数据网格视图。
             </div>
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label="重新初始化 Univer 画布"
+              onClick={() => setRetryNonce((n) => n + 1)}
+              className="gap-1"
+            >
+              <RefreshCw className="size-3" />
+              重试
+            </Button>
           </div>
         )}
 

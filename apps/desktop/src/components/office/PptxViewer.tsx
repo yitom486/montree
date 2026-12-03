@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isOk } from '@yitom/contracts'
 import { fileApi } from '@/api/file-api'
+import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { PresentationDocument } from '@/lib/data/presentation-document'
 import { notifyDocumentTools, registerDocumentTools } from '@/lib/agent/context/document-tool-registry'
 import { clearReaderSelection, commitDocumentSelection } from '@/lib/agent/context/reader-selection-registry'
@@ -22,6 +24,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
   const restoreAfterPresentation = useRef(false)
   const hash = useRef('')
   const [, refresh] = useState(0)
+  const binaryOpen = useBinaryDocumentOpen(filePath)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [single, setSingle] = useState(false)
@@ -74,13 +77,13 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
     model.current = null; setError(''); setShowInspector(false); setPresenting(false); setPreviewEngine('silurus'); setPreviewError('')
     restoreAfterPresentation.current = false
     if (document.fullscreenElement === root.current) void document.exitFullscreen().catch(() => {})
+    const opened = binaryOpen.data
+    if (binaryOpen.status !== 'ready' || !opened) return
     void (async () => {
       try {
-        const result = await fileApi.readBinaryFile(filePath)
-        if (!isOk(result)) throw new Error(result.error.message)
         if (cancelled) return
-        hash.current = result.value.hash ?? ''
-        model.current = new PresentationDocument(filePath, result.value.data)
+        hash.current = opened.hash ?? ''
+        model.current = new PresentationDocument(filePath, opened.data)
         dispose = registerDocumentTools({ filePath, kind: 'slide', isDirty: () => Boolean(model.current?.dirty), read: (args) => model.current!.read(args), edit, save,
           undo: () => { model.current!.undo(); update() }, getSlideView: () => model.current!.context() })
         update()
@@ -91,7 +94,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
       cancelled = true; dispose?.(); clearReaderSelection()
       if (document.fullscreenElement === host) void document.exitFullscreen().catch(() => {})
     }
-  }, [filePath, edit, save, update])
+  }, [filePath, binaryOpen.status, binaryOpen.data, edit, save, update])
   const unitText = (slide: number): string => {
     const doc = model.current!
     return `幻灯片 ${slide}；revision=${doc.revision}\n${doc.allElements(slide).map((element) => `[${element.id} ${element.type} ${element.name}] ${element.text}`).join('\n')}\n[元素、图表、母版和动画属性请用 montree_ppt_read 查询能力范围。]`
@@ -154,6 +157,7 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
     {presenting && doc ? <PresentationSlideshow doc={doc} fullscreen={fullscreen} navigate={navigateTo} exit={exitPresentation} /> : <>
     <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
       <span>{filePath.split(/[/\\]/).pop()}{doc?.dirty ? ' · 未保存' : ''}</span>
+      <Button size="xs" disabled={!doc} onClick={() => { setPreviewError(''); setPreviewEngine(previewEngine === 'silurus' ? 'legacy' : 'silurus') }}>{previewEngine === 'silurus' ? '切换到基础预览' : '切换到高保真预览'}</Button>
       <Button size="xs" onClick={() => setSingle(!single)}>{single ? '连续浏览' : '单页阅读'}</Button>
       <Button ref={presentButton} size="xs" disabled={!doc} onClick={startPresentation}>全屏放映</Button>
       <Button size="xs" disabled={!doc || doc.activeSlide <= 1} onClick={() => navigateTo(doc!.activeSlide - 1)}>上一页</Button>
@@ -165,10 +169,12 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
       <Button size="xs" disabled={!doc?.selection} onClick={() => setShowInspector(!showInspector)}>{showInspector ? '收起元素详情' : '元素详情'}</Button>
       <Button size="xs" onClick={() => void navigator.clipboard.writeText(doc?.slidePaths.map((_, i) => unitText(i + 1)).join('\n\n') ?? '')}>复制大纲</Button>
     </div>
-    {error ? <p className="p-4 text-destructive">{error}</p> : !doc ? <p className="p-4">正在读取幻灯片…</p> : <div className="flex min-h-0 flex-1">
+    {binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+      <BinaryDocumentOpenStatus label=" 幻灯片" open={binaryOpen} />
+    ) : error ? <p className="p-4 text-destructive">{error}</p> : !doc ? <p className="p-4">正在解析幻灯片…</p> : <div className="flex min-h-0 flex-1">
       <aside className="w-40 shrink-0 overflow-auto border-r p-2">{doc.slidePaths.map((_, i) => <Button key={i} size="xs" variant={doc.activeSlide === i + 1 ? 'secondary' : 'ghost'} className="mb-1 w-full justify-start" onClick={() => navigateTo(i + 1)}>第 {i + 1} 页</Button>)}</aside>
       <div ref={viewport} data-ppt-viewport className="min-w-0 flex-1 overflow-auto bg-muted/30 p-4">
-        <p className="mb-3 text-xs text-muted-foreground">浏览预览使用高保真画布（表格、形状与图表）。点击元素可加入 AI 选区，Ctrl 多选。全屏放映仍使用可播放基础动画的原稿渲染；复杂效果暂未完整呈现。</p>
+        <p className="mb-3 text-xs text-muted-foreground">{previewEngine === 'silurus' ? '高保真预览支持表格、形状与图表。点击元素可加入 AI 选区，Ctrl 多选；需要点选段落或文字片段时切到基础预览。' : '基础预览支持点选元素、段落与文字片段；全屏放映可播放基础动画。'}</p>
         {previewEngine === 'legacy' && previewError ? <p className="mb-3 text-xs text-muted-foreground">高保真预览不可用（{previewError}），已切换为基础预览。</p> : null}
         {previewEngine === 'silurus' && previewBytes ? <SilurusPptxPreview doc={doc} bytes={previewBytes} zoom={zoom} single={single} select={(slide, id, additive) => select(slide, id, additive)} onError={(message) => { setPreviewError(message); setPreviewEngine('legacy') }} />
           : doc.slidePaths.map((_, i) => i + 1).filter((number) => !single || number === doc.activeSlide).map((number) => <section key={`${number}:${doc.revision}`} data-slide={number} className="mb-5">

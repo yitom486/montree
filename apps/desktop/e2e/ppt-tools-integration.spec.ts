@@ -59,6 +59,7 @@ async function fixture() {
   await page.getByRole('button', { name: '更多操作', exact: true }).click()
   await page.getByRole('menuitem', { name: /打开文件夹/ }).click()
   await open(page, 'precise.pptx')
+  await page.getByRole('button', { name: '切换到基础预览', exact: true }).click()
   await expect(page.locator('[data-slide="1"] [data-element-id]').first()).toBeVisible()
   return { workspace, documentPath, original, files, app, page }
 }
