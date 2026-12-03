@@ -159,4 +159,52 @@ describe('AgentHeaderOverflowMenu', () => {
       .map((node) => node.textContent ?? '')
     expect(checkboxes.some((label) => label.includes('PTC'))).toBe(false)
   })
+
+  it('按能力门控展示压缩上下文 / 分支对话 / 回退上一轮，并透传禁用态与点击回调', async () => {
+    const onCompact = vi.fn()
+    const onFork = vi.fn()
+    const onRewind = vi.fn()
+
+    await renderMenu({ ...handlers(), floating: false })
+    await ensureOpen()
+    const hidden = menuItems().map((el) => el.textContent ?? '')
+    expect(hidden.some((n) => n.includes('压缩上下文'))).toBe(false)
+    expect(hidden.some((n) => n.includes('分支当前对话'))).toBe(false)
+    expect(hidden.some((n) => n.includes('回退上一轮'))).toBe(false)
+
+    await renderMenu({
+      ...handlers(),
+      floating: false,
+      actionDisabled: true,
+      compactionSupported: true,
+      forkSupported: true,
+      rewindSupported: true,
+      onCompact,
+      onFork,
+      onRewind,
+    })
+    await ensureOpen()
+    for (const label of ['压缩上下文', '分支当前对话', '回退上一轮']) {
+      const item = menuItems().find((el) => (el.textContent ?? '').includes(label))
+      expect(item?.getAttribute('aria-disabled')).toBe('true')
+    }
+
+    await renderMenu({
+      ...handlers(),
+      floating: false,
+      actionDisabled: false,
+      compactionSupported: true,
+      forkSupported: true,
+      rewindSupported: true,
+      onCompact,
+      onFork,
+      onRewind,
+    })
+    await clickItem('压缩上下文')
+    await clickItem('分支当前对话')
+    await clickItem('回退上一轮')
+    expect(onCompact).toHaveBeenCalledTimes(1)
+    expect(onFork).toHaveBeenCalledTimes(1)
+    expect(onRewind).toHaveBeenCalledTimes(1)
+  })
 })

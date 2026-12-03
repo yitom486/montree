@@ -7,6 +7,7 @@ import {
   setAcpPermissionBridge, setAcpSnapshotBridge,
   connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
+  steerAcpSession, compactAcpSession, forkAcpSession, rewindAcpSession, getAcpQuota,
   setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode, setAcpMcpDocumentProfile,
 } from '../services/acp/acp-client'
 import { ACP_V1_IPC, type AcpSnapshotProgressPayload } from '../../contracts/acp'
@@ -258,6 +259,11 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(ACP_V1_IPC.setMode, (event, payload: { sessionId: string; modeId: string }) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? setAcpSessionMode(payload)))
   ipcMain.handle(ACP_V1_IPC.listSessions, (event, payload?: { cwd?: string; cursor?: string }) => withAcpWindow(event.sender, () => listAcpSessions(payload)))
   ipcMain.handle(ACP_V1_IPC.deleteSession, (event, payload: { sessionId: string }) => withAcpWindow(event.sender, () => foreignSessionError(payload?.sessionId) ?? deleteAcpSession(payload)))
+  ipcMain.handle(ACP_V1_IPC.steerSession, (event, payload) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? steerAcpSession(payload)))
+  ipcMain.handle(ACP_V1_IPC.compactSession, (event, payload) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? compactAcpSession(payload)))
+  ipcMain.handle(ACP_V1_IPC.forkSession, (event, payload) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? forkAcpSession(payload)))
+  ipcMain.handle(ACP_V1_IPC.rewindSession, (event, payload) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? rewindAcpSession(payload)))
+  ipcMain.handle(ACP_V1_IPC.getQuota, (event, payload) => withAcpWindow(event.sender, () => getAcpQuota(payload)))
   ipcMain.handle(ACP_V1_IPC.setAntigravityMcpWriteTrust, (event, enabled: boolean) => withAcpWindow(event.sender, () => {
     setAntigravityTrustMontreeWrites(enabled === true)
     return ok(undefined)

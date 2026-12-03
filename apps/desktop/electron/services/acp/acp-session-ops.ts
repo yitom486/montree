@@ -20,7 +20,7 @@ import {
 } from './mcp/montree-mcp-server'
 import { startWindowMcpServer, stopWindowMcpServers } from './mcp/stdio-server'
 import { windowMcpEntry } from './mcp/session-config'
-import { bindSessionMcp, cancelMcpRecovery, ensureSessionMcp, McpRecoveryCancelledError } from './mcp-session-recovery'
+import { bindSessionMcp, cancelMcpRecovery, ensureSessionMcp, getSessionMcpBinding, McpRecoveryCancelledError } from './mcp-session-recovery'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 import {
   ACP_PROMPT_IDLE_TIMEOUT_MS,
@@ -44,9 +44,15 @@ import {
   emitSessionUpdate,
   handleSnapshotRequest,
   requireAgent,
+  safeGetAdapter,
   toProtocolError,
 } from './acp-bridges'
-import { MONTREE_PROMPT_COMPLETE_KIND, type AcpSessionPage } from '../../../contracts/acp'
+import {
+  MONTREE_PROMPT_COMPLETE_KIND,
+  type AcpAgentQuotaView,
+  type AcpForkSessionResult,
+  type AcpSessionPage,
+} from '../../../contracts/acp'
 import { detachSdkStreamNow, disconnectAcp, restartAcpForMcp } from './acp-connection'
 import { cancelElicitations } from './elicitation'
 import { currentAcpContext, listAcpContexts, runInAcpContext } from './acp-context'
@@ -425,6 +431,224 @@ export async function deleteAcpSession(payload: {
       return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未实现 session/delete 方法' })
     }
     return err(toProtocolError(error, '删除会话失败'))
+  }
+}
+
+const QUOTA_CACHE_TTL_MS = 30_000
+
+function mapSessionOpError(error: unknown, notSupportedMessage: string, fallbackMessage: string): AppError {
+  if ((error as { code?: unknown })?.code === -32601) {
+    return { code: 'NOT_SUPPORTED', message: notSupportedMessage }
+  }
+  return toProtocolError(error, fallbackMessage)
+}
+
+export async function steerAcpSession(payload: {
+  sessionId: string
+  prompt: AcpContentBlock[]
+}): Promise<Result<void, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  const prompt = Array.isArray(payload?.prompt) ? payload.prompt : []
+  if (!sessionId || prompt.length === 0) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'session/steer 需要 sessionId 与非空 prompt' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (acpState.steeringMode !== 'inject') {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持中途插话引导' })
+  }
+  if (acpState.activePromptSessionId !== sessionId) {
+    return err({ code: 'INVALID_STATE', message: '当前没有进行中的回答，无需中途引导' })
+  }
+  try {
+    await sdkRequest(a.value, 'session/steer', { sessionId, prompt })
+    logAcpDiagnostic('acp.session.steered', { sessionId })
+    return ok(undefined)
+  } catch (error) {
+    return err(mapSessionOpError(error, '当前 Agent 未实现 session/steer 方法', '发送中途引导失败'))
+  }
+}
+
+export async function compactAcpSession(payload: {
+  sessionId: string
+  instructions?: string
+}): Promise<Result<void, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  if (!sessionId) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'session/compact 需要 sessionId' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (!acpState.compactionSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持压缩会话上下文' })
+  }
+  if (acpState.activePromptSessionId === sessionId) {
+    return err({ code: 'INVALID_STATE', message: '该会话正在回答中，请等待结束后再压缩上下文' })
+  }
+  const instructions =
+    typeof payload?.instructions === 'string' && payload.instructions.trim()
+      ? payload.instructions.trim()
+      : undefined
+  // 标准 ACP 运行时（如 OpenCode）走方言斜杠命令触发压缩；自定义原生传输走 session/compact RPC
+  if (!acpState.transportConn && acpState.dialect?.compactCommand) {
+    const commandText = instructions
+      ? `${acpState.dialect.compactCommand} ${instructions}`
+      : acpState.dialect.compactCommand
+    const promptRes = await promptAcp({
+      sessionId,
+      prompt: [{ type: 'text', text: commandText }],
+    })
+    return promptRes.ok ? ok(undefined) : err(promptRes.error)
+  }
+  try {
+    await sdkRequest(a.value, 'session/compact', {
+      sessionId,
+      ...(instructions ? { instructions } : {}),
+    })
+    logAcpDiagnostic('acp.session.compacted', { sessionId })
+    return ok(undefined)
+  } catch (error) {
+    return err(mapSessionOpError(error, '当前 Agent 未实现 session/compact 方法', '压缩会话上下文失败'))
+  }
+}
+
+export async function forkAcpSession(payload: {
+  sessionId: string
+  cwd?: string
+  upToMessageId?: string
+  lastTurnId?: string
+  beforeTurnId?: string
+}): Promise<Result<AcpForkSessionResult, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  if (!sessionId) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'session/fork 需要 sessionId' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (acpState.forkMode === false) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持分支会话' })
+  }
+  if (acpState.activePromptSessionId === sessionId) {
+    return err({ code: 'INVALID_STATE', message: '该会话正在回答中，请等待结束后再创建分支' })
+  }
+  const generation = acpState.connectGeneration
+  try {
+    const result = await sdkRequest<Record<string, unknown>, Record<string, unknown>>(
+      a.value,
+      'session/fork',
+      {
+        sessionId,
+        ...(payload.cwd ? { cwd: payload.cwd } : {}),
+        ...(payload.upToMessageId ? { upToMessageId: payload.upToMessageId } : {}),
+        ...(payload.lastTurnId ? { lastTurnId: payload.lastTurnId } : {}),
+        ...(payload.beforeTurnId ? { beforeTurnId: payload.beforeTurnId } : {}),
+      },
+    )
+    if (currentAcpContext().closed || acpState.connectGeneration !== generation) {
+      return err({ code: 'CANCELLED', message: 'Agent 连接已变更，创建分支已取消' })
+    }
+    const forkedId = typeof result?.sessionId === 'string' ? result.sessionId.trim() : ''
+    if (!forkedId) {
+      return err({ code: 'ACP_PROTOCOL_ERROR', message: 'session/fork 未返回有效的 sessionId' })
+    }
+    claimAcpSession(forkedId)
+    const prevBinding = getSessionMcpBinding(sessionId)
+    if (prevBinding) {
+      bindSessionMcp(forkedId, prevBinding.handle, prevBinding.cwd, prevBinding.meta, prevBinding.name)
+    } else {
+      bindSessionMcp(forkedId, acpState.montreeMcp, resolveAgentCwd(payload.cwd || acpState.workspaceRoot).cwd)
+    }
+    setActiveAcpSession(forkedId)
+    logAcpDiagnostic('acp.session.forked', { fromSessionId: sessionId, forkedSessionId: forkedId })
+    return ok({
+      sessionId: forkedId,
+      configOptions: parseSessionConfigOptions(result.configOptions, {
+        sessionId: forkedId,
+        response: result,
+        dialect: acpState.dialect,
+      }),
+    })
+  } catch (error) {
+    return err(mapSessionOpError(error, '当前 Agent 未实现 session/fork 方法', '分支会话失败'))
+  }
+}
+
+export async function rewindAcpSession(payload: {
+  sessionId: string
+  numTurns?: number
+  userMessageId?: string
+  checkpointId?: string
+  beforeTurnId?: string
+  dryRun?: boolean
+}): Promise<Result<void, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  if (!sessionId) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'session/rewind 需要 sessionId' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (!acpState.rewindSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持会话回退' })
+  }
+  if (acpState.activePromptSessionId === sessionId) {
+    return err({ code: 'INVALID_STATE', message: '该会话正在回答中，请等待结束后再回退' })
+  }
+  try {
+    await sdkRequest(a.value, 'session/rewind', {
+      sessionId,
+      ...(payload.numTurns !== undefined ? { numTurns: payload.numTurns } : {}),
+      ...(payload.userMessageId ? { userMessageId: payload.userMessageId } : {}),
+      ...(payload.checkpointId ? { checkpointId: payload.checkpointId } : {}),
+      ...(payload.beforeTurnId ? { beforeTurnId: payload.beforeTurnId } : {}),
+      ...(payload.dryRun !== undefined ? { dryRun: payload.dryRun } : {}),
+    })
+    logAcpDiagnostic('acp.session.rewound', { sessionId })
+    return ok(undefined)
+  } catch (error) {
+    return err(mapSessionOpError(error, '当前 Agent 未实现 session/rewind 方法', '回退会话失败'))
+  }
+}
+
+export async function getAcpQuota(payload?: {
+  sessionId?: string
+  runtimeId?: string
+  force?: boolean
+}): Promise<Result<AcpAgentQuotaView | null, AppError>> {
+  const runtimeId = payload?.runtimeId?.trim() || acpState.runtimeId || ''
+  if (!runtimeId) return ok(null)
+  const sessionId =
+    payload?.sessionId?.trim() ||
+    (runtimeId === acpState.runtimeId ? acpState.sessionId ?? undefined : undefined)
+  const cached = acpState.quotaCache.get(sessionId, runtimeId)
+  if (!payload?.force && cached && Date.now() - cached.updatedAt < QUOTA_CACHE_TTL_MS) {
+    return ok(cached)
+  }
+  const adapter = safeGetAdapter(runtimeId)
+  if (!adapter.probeQuota) {
+    return ok(cached ?? null)
+  }
+  try {
+    const liveAgent =
+      runtimeId === acpState.runtimeId && acpState.status === 'connected'
+        ? requireAgent()
+        : null
+    const probed = await adapter.probeQuota({
+      sessionId,
+      ...(liveAgent?.ok
+        ? {
+            requestAgent: <T = unknown>(method: string, params?: unknown) =>
+              sdkRequest<T, unknown>(liveAgent.value, method, params, 15_000),
+          }
+        : {}),
+    })
+    if (probed) {
+      acpState.quotaCache.set(probed, sessionId)
+      return ok(probed)
+    }
+    return ok(cached ?? null)
+  } catch (error) {
+    console.warn('[acp] probeQuota 异常', error)
+    return ok(cached ?? null)
   }
 }
 

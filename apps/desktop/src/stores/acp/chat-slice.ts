@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand'
-import { DEFAULT_ACP_RUNTIME_ID, isSameWorkspace } from '@yitom/contracts'
+import { DEFAULT_ACP_RUNTIME_ID, isSameWorkspace, type AcpConfigOption } from '@yitom/contracts'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
 import {
@@ -87,6 +87,7 @@ export interface ChatSlice {
   resolveMarkProposal: (proposalId: string, status: Exclude<MarkProposalStatus, 'pending'>) => void
   selectChapterMarkPlan: (entryId: string) => void
   createThread: (workspaceRoot?: string | null, runtimeId?: string) => string
+  forkActiveThread: (forkedSessionId: string, configOptions?: AcpConfigOption[]) => string
   setThreadCodeMode: (threadId: string, enabled: boolean) => void
   switchThread: (threadId: string) => void
   switchWorkspace: (workspaceRoot?: string) => string
@@ -216,8 +217,12 @@ export const createChatSlice: StateCreator<
         if (feed.messages === t.messages) return t
         return { ...t, messages: feed.messages, updatedAt: Date.now() }
       })
-      // 新回合开场：迟到标记清零，后续 chunk 正常点亮流式
-      return { ...patched, turnSettled: false }
+      // 新回合开场：迟到标记清零，清除上一轮已完结子代理气泡，后续 chunk 正常点亮流式
+      return {
+        ...patched,
+        turnSettled: false,
+        activeSubagents: s.activeSubagents.filter((item) => item.state === 'running'),
+      }
     })
   },
 
@@ -227,6 +232,9 @@ export const createChatSlice: StateCreator<
       pendingMarkProposalSnapshotContents: [],
       pendingReplayUserText: null,
       turnSettled: false,
+      providerNotice: null,
+      activeSubagents: [],
+      threadGoal: null,
       ...patchActiveThread(s, (t) => {
         const next = { ...t, messages: [] as AcpChatMessage[], title: '新对话', updatedAt: Date.now() }
         updateOwnedChatThreadMessages(next, next.messages, false)
@@ -439,6 +447,9 @@ export const createChatSlice: StateCreator<
       historyOpen: false,
       pendingMarkProposalSnapshotContents: [],
       pendingReplayUserText: null,
+      providerNotice: null,
+      activeSubagents: [],
+      threadGoal: null,
       pendingPermission: null,
     })
     reconcileOwnedChatThreadMetadata(pkg, get())
@@ -475,6 +486,9 @@ export const createChatSlice: StateCreator<
       threads,
       pendingMarkProposalSnapshotContents: [],
       pendingReplayUserText: null,
+      providerNotice: null,
+      activeSubagents: [],
+      threadGoal: null,
       ...(runtimeChanged
         ? {
             configOptions: [],
@@ -540,6 +554,51 @@ export const createChatSlice: StateCreator<
     reconcileOwnedChatThreadMetadata(pkg, get())
   },
 
+  forkActiveThread: (forkedSessionId, configOptions) => {
+    const pkg = getOwnedChatSessionStore()
+    const s = get()
+    const active = s.threads.find((t) => t.id === s.activeThreadId)
+    const now = Date.now()
+    const baseTitle = active?.title?.trim() || '新对话'
+    const baseMessages = (active?.messages ?? []).map((msg) => ({
+      ...msg,
+      streaming: false,
+    }))
+    const forked: AcpChatThread = {
+      id: newId('thread'),
+      title: `${baseTitle} (分支)`,
+      createdAt: now,
+      updatedAt: now,
+      workspaceRoot: active?.workspaceRoot,
+      runtimeId: s.selectedRuntimeId,
+      ...(active?.codeMode !== undefined ? { codeMode: active.codeMode } : {}),
+      agentSessionIds: { [s.selectedRuntimeId]: forkedSessionId },
+      messages: baseMessages,
+      ...(active?.usage ? { usage: active.usage } : {}),
+    }
+    updateOwnedChatThreadMessages(forked, baseMessages, false)
+    set((state) => ({
+      threads: [
+        forked,
+        ...pruneBlankThreads(state.threads.filter((t) => t.id !== forked.id)),
+      ].slice(0, MAX_THREADS),
+      activeThreadId: forked.id,
+      sessionId: forkedSessionId,
+      ...(configOptions && configOptions.length > 0 ? { configOptions } : {}),
+      prompting: false,
+      turnSettled: false,
+      historyOpen: false,
+      pendingMarkProposalSnapshotContents: [],
+      pendingReplayUserText: null,
+      pendingPermission: null,
+      providerNotice: null,
+      activeSubagents: [],
+      threadGoal: null,
+    }))
+    reconcileOwnedChatThreadMetadata(pkg, get())
+    return forked.id
+  },
+
   applySessionUpdate: (update) => {
     const kind = typeof update.sessionUpdate === 'string' ? update.sessionUpdate : ''
     if (kind === 'current_mode_update') {
@@ -567,6 +626,82 @@ export const createChatSlice: StateCreator<
         })
       }
       get().setAvailableCommands(parsed)
+      return
+    }
+    if (kind === 'provider_notice') {
+      const msg = typeof update.message === 'string' ? update.message.trim() : ''
+      if (msg) {
+        const rawKind = typeof update.kind === 'string' ? update.kind : 'info'
+        const noticeKind =
+          rawKind === 'quota' || rawKind === 'retry' || rawKind === 'warning' || rawKind === 'info'
+            ? rawKind
+            : 'info'
+        const resetsAt =
+          typeof update.resetsAt === 'string' && update.resetsAt.trim()
+            ? update.resetsAt.trim()
+            : typeof update.resetsAt === 'number' && Number.isFinite(update.resetsAt)
+              ? String(update.resetsAt)
+              : undefined
+        get().setProviderNotice({
+          kind: noticeKind,
+          message: msg,
+          ...(resetsAt ? { resetsAt } : {}),
+          receivedAt: Date.now(),
+        })
+      }
+      return
+    }
+    if (kind === 'subagent_update') {
+      const agentId = typeof update.agentId === 'string' ? update.agentId.trim() : ''
+      if (agentId) {
+        const rawState = typeof update.state === 'string' ? update.state : 'running'
+        const state =
+          rawState === 'running' || rawState === 'completed' || rawState === 'failed' || rawState === 'cancelled'
+            ? rawState
+            : 'running'
+        const label = typeof update.label === 'string' && update.label.trim() ? update.label.trim() : undefined
+        const summary = typeof update.summary === 'string' && update.summary.trim() ? update.summary.trim() : undefined
+        const error = typeof update.error === 'string' && update.error.trim() ? update.error.trim() : undefined
+        get().upsertSubagent({
+          agentId,
+          state,
+          ...(label ? { label } : {}),
+          ...(summary ? { summary } : {}),
+          ...(error ? { error } : {}),
+          updatedAt: Date.now(),
+        })
+      }
+      return
+    }
+    if (kind === 'thread_goal') {
+      if (update.state === 'cleared') {
+        get().setThreadGoal(null)
+      } else {
+        const rawGoal = update.goal
+        const goalText =
+          typeof rawGoal === 'string'
+            ? rawGoal.trim()
+            : rawGoal && typeof rawGoal === 'object'
+              ? String(
+                  (rawGoal as { text?: unknown; title?: unknown; description?: unknown }).text ??
+                    (rawGoal as { title?: unknown }).title ??
+                    (rawGoal as { description?: unknown }).description ??
+                    '',
+                ).trim()
+              : ''
+        get().setThreadGoal(goalText || null)
+      }
+      return
+    }
+    if (kind === 'plan_proposed') {
+      const text = typeof update.text === 'string' ? update.text.trim() : ''
+      if (text) {
+        get().setProviderNotice({
+          kind: 'plan',
+          message: text,
+          receivedAt: Date.now(),
+        })
+      }
       return
     }
 

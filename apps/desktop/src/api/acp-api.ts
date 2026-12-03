@@ -2,11 +2,15 @@ import type { AppError } from '@yitom/contracts'
 import { err, ok, type Result } from '@yitom/contracts'
 import type { ElectronAPI } from '@yitom/contracts'
 import type {
+  AcpAgentQuotaView,
   AcpAvailableCommandItem,
+  AcpForkMode,
+  AcpForkSessionResult,
   AcpSessionModesState,
   AcpSessionPage,
   AcpSnapshotCancelEvent,
   AcpSnapshotProgressPayload,
+  AcpSteeringMode,
   AcpV1Capabilities,
   MontreeMcpCodeMode,
   MontreeMcpDocumentProfile,
@@ -59,6 +63,12 @@ export type AcpConnectResultWithCodeMode = AcpConnectResult & {
   logoutSupported?: boolean
   listSessionsSupported?: boolean
   deleteSessionSupported?: boolean
+  steeringMode?: AcpSteeringMode
+  compactionSupported?: boolean
+  compactionInstructionsSupported?: boolean
+  forkMode?: AcpForkMode
+  rewindSupported?: boolean
+  quotaSupported?: boolean
   modes?: AcpSessionModesState
   availableCommands?: AcpAvailableCommandItem[]
 }
@@ -332,6 +342,54 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/delete 接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.deleteSession(payload)
+  },
+
+  async steerSession(payload: { sessionId: string; prompt: AcpPromptPayload['prompt'] }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.steerSession !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/steer 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.steerSession(payload)
+  },
+
+  async compactSession(payload: { sessionId: string; instructions?: string }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.compactSession !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/compact 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.compactSession(payload)
+  },
+
+  async forkSession(payload: {
+    sessionId: string
+    cwd?: string
+    upToMessageId?: string
+    lastTurnId?: string
+    beforeTurnId?: string
+  }): Promise<Result<AcpForkSessionResult, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.forkSession !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/fork 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.forkSession(payload)
+  },
+
+  async rewindSession(payload: {
+    sessionId: string
+    numTurns?: number
+    userMessageId?: string
+    checkpointId?: string
+    beforeTurnId?: string
+    dryRun?: boolean
+  }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.rewindSession !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/rewind 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.rewindSession(payload)
+  },
+
+  async getQuota(payload?: { sessionId?: string; runtimeId?: string; force?: boolean }): Promise<Result<AcpAgentQuotaView | null, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.getQuota !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP 配额查询接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.getQuota(payload)
   },
 
   async setAntigravityMcpWriteTrust(enabled: boolean): Promise<Result<void, AppError>> {

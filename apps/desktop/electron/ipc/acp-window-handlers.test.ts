@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
   connect: vi.fn(),
   logout: vi.fn(async () => ok(undefined)),
+  steer: vi.fn(async () => ok(undefined)),
+  compact: vi.fn(async () => ok(undefined)),
+  fork: vi.fn(async () => ok({ sessionId: 'forked-1', configOptions: [] })),
+  rewind: vi.fn(async () => ok(undefined)),
+  quota: vi.fn(async () => ok({ runtimeId: 'codex-native', status: 'ok' as const, updatedAt: 100 })),
   openExternal: vi.fn(async () => undefined),
 }))
 vi.mock('electron', async () => {
@@ -35,6 +40,17 @@ vi.mock('../services/acp/acp-connection', async (importOriginal) => {
     setAntigravityTrustMontreeWrites: actual.setAntigravityTrustMontreeWrites,
     setAcpMcpCodeMode: actual.setAcpMcpCodeMode,
     setAcpMcpDocumentProfile: actual.setAcpMcpDocumentProfile,
+  }
+})
+vi.mock('../services/acp/acp-session-ops', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/acp/acp-session-ops')>()
+  return {
+    ...actual,
+    steerAcpSession: mocks.steer,
+    compactAcpSession: mocks.compact,
+    forkAcpSession: mocks.fork,
+    rewindAcpSession: mocks.rewind,
+    getAcpQuota: mocks.quota,
   }
 })
 vi.mock('../services/acp/process-manager', async (importOriginal) => ({
@@ -290,9 +306,36 @@ describe('window-owned ACP IPC', () => {
       claimAcpSession('foreign-session')
     })
     const caps = await invoke(a, ACP_V1_IPC.getCapabilities)
-    expect(caps).toEqual(ok({ logout: true, listSessions: true, deleteSession: true, closeSession: false, setMode: true }))
+    expect(caps).toEqual(ok({
+      logout: true,
+      listSessions: true,
+      deleteSession: true,
+      closeSession: false,
+      setMode: true,
+      steering: 'queue',
+      compaction: false,
+      compactionInstructions: false,
+      fork: false,
+      rewind: false,
+      quota: false,
+    }))
     expect((await invoke(a, ACP_V1_IPC.logout)).ok).toBe(true)
     expect(mocks.logout).toHaveBeenCalledTimes(1)
+    expect((await invoke(a, ACP_V1_IPC.steerSession, { sessionId: 'foreign-session', prompt: [{ type: 'text', text: 'hi' }] })).ok).toBe(false)
+    expect((await invoke(a, ACP_V1_IPC.compactSession, { sessionId: 'foreign-session' })).ok).toBe(false)
+    expect((await invoke(a, ACP_V1_IPC.forkSession, { sessionId: 'foreign-session' })).ok).toBe(false)
+    expect((await invoke(a, ACP_V1_IPC.rewindSession, { sessionId: 'foreign-session' })).ok).toBe(false)
+    expect(mocks.steer).not.toHaveBeenCalled()
+    expect(mocks.compact).not.toHaveBeenCalled()
+    expect(mocks.fork).not.toHaveBeenCalled()
+    expect(mocks.rewind).not.toHaveBeenCalled()
+
+    withAcpWindow(a.webContents, () => { claimAcpSession('own-session') })
+    expect((await invoke(a, ACP_V1_IPC.steerSession, { sessionId: 'own-session', prompt: [{ type: 'text', text: 'go' }] })).ok).toBe(true)
+    expect((await invoke(a, ACP_V1_IPC.compactSession, { sessionId: 'own-session' })).ok).toBe(true)
+    expect((await invoke(a, ACP_V1_IPC.forkSession, { sessionId: 'own-session' }))).toEqual(ok({ sessionId: 'forked-1', configOptions: [] }))
+    expect((await invoke(a, ACP_V1_IPC.rewindSession, { sessionId: 'own-session', numTurns: 1 })).ok).toBe(true)
+    expect((await invoke(a, ACP_V1_IPC.getQuota, { runtimeId: 'codex-native' }))).toEqual(ok({ runtimeId: 'codex-native', status: 'ok', updatedAt: 100 }))
     const blockedDelete = await invoke(a, ACP_V1_IPC.deleteSession, { sessionId: 'foreign-session' })
     expect(blockedDelete.ok).toBe(false)
     expect(blockedDelete.error.message).toContain('其他窗口')

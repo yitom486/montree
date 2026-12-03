@@ -16,7 +16,7 @@ import type { SdkStreamHandle } from './sdk-client'
 import type { SpawnedAcpProcess } from './process-manager'
 import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
 import type { MontreeSnapshotProgress } from './mcp/snapshot-call-context'
-import type { AcpModelChoice } from '@yitom/acp-client'
+import { QuotaCache, type AcpModelChoice } from '@yitom/acp-client'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
 import type {
   AgentTransportConnection,
@@ -27,6 +27,8 @@ import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-contex
 import {
   DEFAULT_MONTREE_MCP_CODE_MODE,
   DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
+  type AcpForkMode,
+  type AcpSteeringMode,
   type AcpV1Capabilities,
   type MontreeMcpCodeMode,
   type MontreeMcpDocumentProfile,
@@ -78,6 +80,13 @@ export interface AcpState {
   logoutSupported: boolean
   listSessionsSupported: boolean
   deleteSessionSupported: boolean
+  steeringMode: AcpSteeringMode
+  compactionSupported: boolean
+  compactionInstructionsSupported: boolean
+  forkMode: AcpForkMode
+  rewindSupported: boolean
+  quotaSupported: boolean
+  quotaCache: QuotaCache
   cachedPromptCapabilities: AcpPromptCapabilities
   /** 本次连接声明的会话级 code mode（PTC）能力；disconnect 清除。 */
   codeModeSupported: boolean
@@ -192,6 +201,13 @@ function createAcpState(context: AcpContext): AcpState {
     logoutSupported: false,
     listSessionsSupported: false,
     deleteSessionSupported: false,
+    steeringMode: 'queue',
+    compactionSupported: false,
+    compactionInstructionsSupported: false,
+    forkMode: false,
+    rewindSupported: false,
+    quotaSupported: false,
+    quotaCache: new QuotaCache(),
     cachedPromptCapabilities: {},
     codeModeSupported: false,
     pendingCodeMode: false,
@@ -293,6 +309,7 @@ export function releaseAcpSession(sessionId: string, runtimeId = acpState.runtim
   acpState.ownedSessionIds.get(runtimeId?.trim() ?? '')?.delete(cleanId)
   acpState.rawModelVariantsBySession.delete(cleanId)
   acpState.lastContextWindowSizeBySession.delete(cleanId)
+  acpState.quotaCache.delete(cleanId)
   acpState.transportConn?.releaseSession?.(cleanId)
 }
 
@@ -333,6 +350,12 @@ export function getAcpV1Capabilities(context = currentAcpContext()): AcpV1Capabi
     deleteSession: state.deleteSessionSupported,
     closeSession: state.closeSessionSupported,
     setMode: state.status === 'connected',
+    steering: state.steeringMode,
+    compaction: state.compactionSupported,
+    compactionInstructions: state.compactionInstructionsSupported,
+    fork: state.forkMode,
+    rewind: state.rewindSupported,
+    quota: state.quotaSupported,
   }
 }
 

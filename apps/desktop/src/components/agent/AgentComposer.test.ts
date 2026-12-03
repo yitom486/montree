@@ -83,4 +83,43 @@ describe('community composer keyboard', () => {
     })
     expect(host.querySelector('[role="listbox"]')).toBeNull()
   })
+
+  it('canSteer 启用且正在回复时：Enter 与中途引导按钮触发 onSteer 而不取消当前回合', async () => {
+    const send = vi.fn(), steer = vi.fn(), cancel = vi.fn(), change = vi.fn()
+    await act(async () => {
+      root.render(
+        createElement(AgentComposer, {
+          draft: '先重点检查第三章',
+          onDraftChange: change,
+          disabled: false,
+          prompting: true,
+          canSteer: true,
+          promptCapabilities: { image: false, audio: false, embeddedContext: false },
+          toolbarStart: null,
+          onSubmit: send,
+          onSteer: steer,
+          onCancel: cancel,
+        }),
+      )
+    })
+
+    const steerBtn = host.querySelector('[aria-label="中途引导"]') as HTMLButtonElement | null
+    expect(steerBtn).not.toBeNull()
+    expect(host.querySelector('[aria-label="停止"]')).not.toBeNull()
+
+    const textarea = host.querySelector('textarea')!
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(steer).toHaveBeenCalledTimes(1)
+    expect(steer.mock.calls[0][0].text).toBe('先重点检查第三章')
+    expect(change).toHaveBeenCalledWith('')
+    expect(cancel).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+
+    await act(async () => {
+      steerBtn!.click()
+    })
+    expect(steer).toHaveBeenCalledTimes(2)
+  })
 })

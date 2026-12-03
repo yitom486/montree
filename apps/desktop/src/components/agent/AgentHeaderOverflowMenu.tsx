@@ -1,4 +1,4 @@
-import { BookOpen, Code2, Columns2, Ellipsis, ExternalLink, LogOut, Minimize2, Plus, Plug, Trash2 } from 'lucide-react'
+import { Archive, BookOpen, Code2, Columns2, Ellipsis, ExternalLink, GitBranch, LogOut, Minimize2, Plus, Plug, RotateCcw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -43,6 +43,12 @@ export interface AgentHeaderOverflowMenuProps {
   /** Agent 是否声明 logout 能力（已连接且声明时展示退出登录入口） */
   logoutSupported?: boolean
   onLogout?: () => void
+  compactionSupported?: boolean
+  onCompact?: () => void
+  forkSupported?: boolean
+  onFork?: () => void
+  rewindSupported?: boolean
+  onRewind?: () => void
 }
 
 export function AgentHeaderOverflowMenu({
@@ -61,6 +67,12 @@ export function AgentHeaderOverflowMenu({
   onInspectSkills,
   logoutSupported = false,
   onLogout,
+  compactionSupported = false,
+  onCompact,
+  forkSupported = false,
+  onFork,
+  rewindSupported = false,
+  onRewind,
 }: AgentHeaderOverflowMenuProps) {
   return (
     <DropdownMenu>
@@ -85,6 +97,24 @@ export function AgentHeaderOverflowMenu({
           <Trash2 className="size-4" />
           清空当前对话
         </DropdownMenuItem>
+        {compactionSupported && onCompact ? (
+          <DropdownMenuItem disabled={actionDisabled} onClick={onCompact}>
+            <Archive className="size-4" />
+            压缩上下文
+          </DropdownMenuItem>
+        ) : null}
+        {forkSupported && onFork ? (
+          <DropdownMenuItem disabled={actionDisabled} onClick={onFork}>
+            <GitBranch className="size-4" />
+            分支当前对话
+          </DropdownMenuItem>
+        ) : null}
+        {rewindSupported && onRewind ? (
+          <DropdownMenuItem disabled={actionDisabled} onClick={onRewind}>
+            <RotateCcw className="size-4" />
+            回退上一轮
+          </DropdownMenuItem>
+        ) : null}
         {onInspectMcp ? <DropdownMenuItem onSelect={onInspectMcp}><Plug className="size-4" />MCP 连接详情</DropdownMenuItem> : null}
         {onInspectSkills ? <DropdownMenuItem onSelect={onInspectSkills}><BookOpen className="size-4" />Skills 技能详情</DropdownMenuItem> : null}
         {onChangeAntigravityMcpTrust && <DropdownMenuCheckboxItem

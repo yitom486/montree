@@ -1,16 +1,18 @@
 import { useRenderProbe } from '@/lib/perf/render-probe'
 import { subscribeAgentPrompts } from '@/lib/agent/agent-prompt-bus'
 import {
+  AlertTriangle,
   ChevronDown,
   Globe,
   Loader2,
+  RefreshCw,
   Settings2,
   Unplug,
   Wifi,
   X,
 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AgentComposer } from '@/components/agent/AgentComposer'
 import { AgentMark } from '@/components/agent/AgentMark'
 import { AgentAuthDialog } from '@/components/agent/AgentAuthDialog'
@@ -20,6 +22,7 @@ import { AgentAgyInstallBanner } from '@/components/agent/AgentAgyInstallBanner'
 import { AgentHistoryMenu } from '@/components/agent/AgentHistoryMenu'
 import { AgentHeaderOverflowMenu } from '@/components/agent/AgentHeaderOverflowMenu'
 import { AgentResourcesDialog } from '@/components/agent/AgentResourcesDialog'
+import { AgentRuntimeStatusBar } from '@/components/agent/AgentRuntimeStatusBar'
 import { CompactConfigMenu } from '@/components/agent/CompactConfigMenu'
 import { AgentMessageList } from '@/components/agent/chat/AgentMessageList'
 import type { ChapterMarkPlanSelectPayload } from '@yitom/chat-ui'
@@ -111,6 +114,11 @@ export const AgentPanel = memo(function AgentPanel({
   const setHudDisplayMode = useAcpUiStore((s) => s.setHudDisplayMode)
   const createThread = useAcpUiStore((s) => s.createThread)
   const logoutSupported = useAcpUiStore((s) => s.logoutSupported)
+  const steeringMode = useAcpUiStore((s) => s.steeringMode)
+  const compactionSupported = useAcpUiStore((s) => s.compactionSupported)
+  const forkMode = useAcpUiStore((s) => s.forkMode)
+  const rewindSupported = useAcpUiStore((s) => s.rewindSupported)
+  const quotaSupported = useAcpUiStore((s) => s.quotaSupported)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
   const antigravityTrustMontreeMcp = useAcpUiStore((s) => s.antigravityTrustMontreeMcp)
@@ -122,6 +130,10 @@ export const AgentPanel = memo(function AgentPanel({
     switchRuntime,
     syncAgentSessionToActiveThread,
     sendPrompt,
+    steerPrompt,
+    compactSession,
+    forkSession,
+    rewindSession,
     cancel,
     setModel,
     setSessionMode,
@@ -135,6 +147,9 @@ export const AgentPanel = memo(function AgentPanel({
   } = useAcpSession(workspaceRoot)
   const [draft, setDraft] = useState('')
   const [resourceKind, setResourceKind] = useState<'mcp' | 'skills' | null>(null)
+  const [runtimeMenuOpen, setRuntimeMenuOpen] = useState(false)
+  const [quotaRefreshing, setQuotaRefreshing] = useState(false)
+  const queryClient = useQueryClient()
   const [authHint, setAuthHint] = useState<string | null>(null)
   const composerInsertNonce = useAcpUiStore((s) => s.composerInsertNonce)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -251,6 +266,44 @@ export const AgentPanel = memo(function AgentPanel({
     () => mergeAcpRuntimeMetadata(BUILTIN_ACP_RUNTIMES, liveRuntimes),
     [liveRuntimes],
   )
+
+  const quotaQueryKey = queryKeys.acpQuota(
+    view.selectedRuntimeId,
+    view.status === 'connected' ? inspectionSessionId : null,
+  )
+  const { data: quotaData } = useQuery({
+    queryKey: quotaQueryKey,
+    queryFn: async () => {
+      const result = await acpApi.getQuota({
+        runtimeId: view.selectedRuntimeId,
+        ...(view.status === 'connected' && inspectionSessionId ? { sessionId: inspectionSessionId } : {}),
+      })
+      return isOk(result) ? result.value : null
+    },
+    enabled: runtimeMenuOpen || (view.status === 'connected' && quotaSupported),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const refreshQuota = useCallback(async () => {
+    setQuotaRefreshing(true)
+    try {
+      const result = await acpApi.getQuota({
+        runtimeId: view.selectedRuntimeId,
+        ...(view.status === 'connected' && inspectionSessionId ? { sessionId: inspectionSessionId } : {}),
+        force: true,
+      })
+      if (isOk(result)) {
+        queryClient.setQueryData(quotaQueryKey, result.value)
+      }
+    } finally {
+      setQuotaRefreshing(false)
+    }
+  }, [inspectionSessionId, queryClient, quotaQueryKey, view.selectedRuntimeId, view.status])
+  const quotaAlert =
+    quotaData &&
+    (quotaData.status === 'warning' || quotaData.status === 'exhausted' || quotaData.status === 'banned')
+      ? quotaData
+      : null
 
   // 思考档与 fast 切换只发 listed id：无目标即不发起
   const runtimeName =
@@ -455,7 +508,7 @@ export const AgentPanel = memo(function AgentPanel({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            <DropdownMenu>
+            <DropdownMenu open={runtimeMenuOpen} onOpenChange={setRuntimeMenuOpen}>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
@@ -470,7 +523,7 @@ export const AgentPanel = memo(function AgentPanel({
                   <ChevronDown className="size-3 text-muted-foreground shrink-0" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56">
+              <DropdownMenuContent align="start" className="w-60">
                 <DropdownMenuLabel className="text-[10px] text-muted-foreground">
                   切换 Agent 运行时
                 </DropdownMenuLabel>
@@ -478,7 +531,7 @@ export const AgentPanel = memo(function AgentPanel({
                   value={view.selectedRuntimeId}
                   onValueChange={(val) => void switchRuntime(val)}
                 >
-                  {/* 运行时切换器：全量读 runtimeOptions（8 项合入 SDK tier 与版本元数据） */}
+                  {/* 运行时切换器：全量读 runtimeOptions（10 项合入 SDK tier 与版本元数据） */}
                   {runtimeOptions.map((rt) => {
                     const tierLabel = formatAcpSupportTierLabel(rt.supportTier)
                     return (
@@ -523,8 +576,69 @@ export const AgentPanel = memo(function AgentPanel({
                     </DropdownMenuItem>
                   </>
                 ) : null}
+
+                {quotaData && (quotaData.account || quotaData.primaryWindow || quotaData.credits || quotaData.message) ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <div className="px-2 py-1.5 text-[10.5px] text-muted-foreground">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-medium text-foreground/85 truncate">
+                          {quotaData.account?.plan || quotaData.account?.email || '账户与配额'}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="刷新配额"
+                          title="刷新配额状态"
+                          disabled={quotaRefreshing}
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            void refreshQuota()
+                          }}
+                          className="rounded p-0.5 hover:bg-muted disabled:opacity-50"
+                        >
+                          <RefreshCw className={cn('size-3', quotaRefreshing && 'animate-spin')} />
+                        </button>
+                      </div>
+                      {quotaData.primaryWindow ? (
+                        <p className="mt-1 truncate">
+                          {quotaData.primaryWindow.label}：剩余 {Math.round(quotaData.primaryWindow.percentLeft)}%
+                          {quotaData.primaryWindow.resetsAt ? `（重置 ${quotaData.primaryWindow.resetsAt}）` : ''}
+                        </p>
+                      ) : null}
+                      {quotaData.secondaryWindow ? (
+                        <p className="truncate">
+                          {quotaData.secondaryWindow.label}：剩余 {Math.round(quotaData.secondaryWindow.percentLeft)}%
+                        </p>
+                      ) : null}
+                      {quotaData.credits ? (
+                        <p className="truncate">
+                          余额：{quotaData.credits.unlimited ? '无限' : `${quotaData.credits.balance ?? ''}${quotaData.credits.currency ? ` ${quotaData.credits.currency}` : ''}`}
+                        </p>
+                      ) : null}
+                      {quotaData.message ? (
+                        <p className="mt-0.5 text-amber-600 dark:text-amber-400 break-words">{quotaData.message}</p>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
+
+            {quotaAlert ? (
+              <span
+                title={
+                  quotaAlert.message ||
+                  (quotaAlert.primaryWindow
+                    ? `${quotaAlert.primaryWindow.label} 剩余 ${Math.round(quotaAlert.primaryWindow.percentLeft)}%`
+                    : '配额告警')
+                }
+                aria-label="配额告警"
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"
+              >
+                <AlertTriangle className="size-3" />
+              </span>
+            ) : null}
 
             {view.status === 'connected' ? (
               <button
@@ -636,6 +750,12 @@ export const AgentPanel = memo(function AgentPanel({
             } : undefined}
             logoutSupported={view.status === 'connected' && logoutSupported}
             onLogout={() => void logout()}
+            compactionSupported={view.status === 'connected' && compactionSupported}
+            onCompact={() => void compactSession()}
+            forkSupported={view.status === 'connected' && forkMode !== false}
+            onFork={() => void forkSession()}
+            rewindSupported={view.status === 'connected' && rewindSupported}
+            onRewind={() => void rewindSession(1)}
             onChangeMcpCodeMode={(mode) => {
               setMcpCodeMode(mode)
               const label =
@@ -694,6 +814,8 @@ export const AgentPanel = memo(function AgentPanel({
           )}
         </div>
       </div>
+
+      <AgentRuntimeStatusBar />
 
       <AgentMessageList
         bottomRef={bottomRef}
@@ -757,12 +879,19 @@ export const AgentPanel = memo(function AgentPanel({
             view.status === 'awaiting_auth'
           }
           prompting={view.prompting}
+          canSteer={view.status === 'connected' && steeringMode === 'inject'}
           workspaceRoot={workspaceRoot}
           promptCapabilities={view.promptCapabilities}
           availableCommands={view.availableCommands}
           draft={draft}
           onDraftChange={setDraft}
           onCancel={() => void cancel()}
+          onSteer={(payload) => {
+            void steerPrompt({
+              text: payload.text,
+              prompt: payload.prompt,
+            })
+          }}
           onSubmit={(payload) => {
             void sendPrompt({
               text: payload.text,

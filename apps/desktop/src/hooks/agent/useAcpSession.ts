@@ -86,6 +86,20 @@ async function applyStoredConfigPreferences(
   return latest
 }
 
+function extractV1Capabilities(value: AcpConnectResultWithCodeMode) {
+  return {
+    logout: value.logoutSupported,
+    listSessions: value.listSessionsSupported,
+    deleteSession: value.deleteSessionSupported,
+    steering: value.steeringMode,
+    compaction: value.compactionSupported,
+    compactionInstructions: value.compactionInstructionsSupported,
+    fork: value.forkMode,
+    rewind: value.rewindSupported,
+    quota: value.quotaSupported,
+  }
+}
+
 export function useAcpSession(workspaceRoot?: string) {
   const setStatus = useAcpUiStore((s) => s.setStatus)
   const setSession = useAcpUiStore((s) => s.setSession)
@@ -331,11 +345,7 @@ export function useAcpSession(workspaceRoot?: string) {
     }
 
     setCodeModeSupported(result.value.codeModeSupported === true)
-    setV1Capabilities({
-      logout: result.value.logoutSupported,
-      listSessions: result.value.listSessionsSupported,
-      deleteSession: result.value.deleteSessionSupported,
-    })
+    setV1Capabilities(extractV1Capabilities(result.value))
     if (result.value.phase === 'needs_auth') {
       // 防串 runtime：只接受归属当前选中运行时的认证请求
       if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) return
@@ -392,18 +402,9 @@ export function useAcpSession(workspaceRoot?: string) {
       setAuthOpen(false)
       setAuthMethods([])
       setAuthRuntimeId(null)
-      const typed = result.value as {
-        codeModeSupported?: boolean
-        logoutSupported?: boolean
-        listSessionsSupported?: boolean
-        deleteSessionSupported?: boolean
-      }
+      const typed = result.value as AcpConnectResultWithCodeMode
       setCodeModeSupported(typed.codeModeSupported === true)
-      setV1Capabilities({
-        logout: typed.logoutSupported,
-        listSessions: typed.listSessionsSupported,
-        deleteSession: typed.deleteSessionSupported,
-      })
+      setV1Capabilities(extractV1Capabilities(typed))
       await finalizeConnected(result.value, '已认证并连接')
     },
     [authRuntimeId, finalizeConnected, setCodeModeSupported, setV1Capabilities],
@@ -503,11 +504,7 @@ export function useAcpSession(workspaceRoot?: string) {
         }
 
         setCodeModeSupported(result.value.codeModeSupported === true)
-        setV1Capabilities({
-          logout: result.value.logoutSupported,
-          listSessions: result.value.listSessionsSupported,
-          deleteSession: result.value.deleteSessionSupported,
-        })
+        setV1Capabilities(extractV1Capabilities(result.value))
         if (result.value.phase === 'needs_auth') {
           // 防串 runtime：旧流程滞后返回的 needs_auth 直接丢弃
           if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) return
@@ -630,11 +627,7 @@ export function useAcpSession(workspaceRoot?: string) {
     }
 
     setCodeModeSupported(result.value.codeModeSupported === true)
-    setV1Capabilities({
-      logout: result.value.logoutSupported,
-      listSessions: result.value.listSessionsSupported,
-      deleteSession: result.value.deleteSessionSupported,
-    })
+    setV1Capabilities(extractV1Capabilities(result.value))
     if (result.value.phase === 'needs_auth') {
       if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) {
         // 滞后于切换的旧响应：静默丢弃
@@ -852,6 +845,76 @@ export function useAcpSession(workspaceRoot?: string) {
     [updateCurrentModeId],
   )
 
+  const steerPrompt = useCallback(
+    async (payload: { text: string; prompt: AcpContentBlock[] }): Promise<boolean> => {
+      const state = useAcpUiStore.getState()
+      const sid = state.sessionId
+      if (!sid || state.status !== 'connected') {
+        toast.error('请先连接 Agent')
+        return false
+      }
+      const result = await acpApi.steerSession({ sessionId: sid, prompt: payload.prompt })
+      if (!isOk(result)) {
+        toast.error(result.error.message)
+        return false
+      }
+      const preview = payload.text.trim()
+      appendSystemMessage(`↳ 中途补充引导：${preview || '已发送补充指令'}`)
+      toast.success('已注入补充引导')
+      return true
+    },
+    [appendSystemMessage],
+  )
+
+  const compactSession = useCallback(
+    async (instructions?: string): Promise<boolean> => {
+      const state = useAcpUiStore.getState()
+      const sid = state.sessionId
+      if (!sid || state.status !== 'connected' || state.prompting) return false
+      const result = await acpApi.compactSession({ sessionId: sid, instructions })
+      if (!isOk(result)) {
+        toast.error(result.error.message)
+        return false
+      }
+      appendSystemMessage('已完成会话上下文压缩')
+      toast.success('已完成上下文压缩')
+      return true
+    },
+    [appendSystemMessage],
+  )
+
+  const forkSession = useCallback(async (): Promise<boolean> => {
+    const state = useAcpUiStore.getState()
+    const sid = state.sessionId
+    if (!sid || state.status !== 'connected' || state.prompting) return false
+    const result = await acpApi.forkSession({ sessionId: sid, cwd: workspaceRoot })
+    if (!isOk(result)) {
+      toast.error(result.error.message)
+      return false
+    }
+    state.forkActiveThread(result.value.sessionId, result.value.configOptions)
+    appendSystemMessage('已从当前会话创建分支对话')
+    toast.success('已创建分支对话')
+    return true
+  }, [appendSystemMessage, workspaceRoot])
+
+  const rewindSession = useCallback(
+    async (numTurns = 1): Promise<boolean> => {
+      const state = useAcpUiStore.getState()
+      const sid = state.sessionId
+      if (!sid || state.status !== 'connected' || state.prompting) return false
+      const result = await acpApi.rewindSession({ sessionId: sid, numTurns })
+      if (!isOk(result)) {
+        toast.error(result.error.message)
+        return false
+      }
+      appendSystemMessage('已回退上一轮会话与文件改动')
+      toast.success('已回退上一轮')
+      return true
+    },
+    [appendSystemMessage],
+  )
+
   return {
     connect,
     disconnect,
@@ -859,6 +922,10 @@ export function useAcpSession(workspaceRoot?: string) {
     switchRuntime,
     syncAgentSessionToActiveThread,
     sendPrompt,
+    steerPrompt,
+    compactSession,
+    forkSession,
+    rewindSession,
     cancel,
     setModel,
     setSessionMode,

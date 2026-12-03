@@ -153,7 +153,16 @@ vi.mock('./process-manager', async (original) => {
 
 import { connectAcp, disconnectAcp } from './acp-connection'
 import { setAcpPermissionBridge } from './acp-bridges'
-import { cancelAcp, promptAcp, setAcpConfigOption } from './acp-session-ops'
+import {
+  cancelAcp,
+  compactAcpSession,
+  forkAcpSession,
+  getAcpQuota,
+  promptAcp,
+  rewindAcpSession,
+  setAcpConfigOption,
+  steerAcpSession,
+} from './acp-session-ops'
 import { onAcpSessionUpdate } from './acp-state'
 import { buildMissingRuntimeCliMessage } from './process-manager'
 
@@ -222,8 +231,52 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
         if (msg.method === 'account/read') {
           sendLine(child, {
             id,
-            result: { account: { email: 'user@example.com' }, requiresOpenaiAuth: true },
+            result: { account: { email: 'user@example.com', planType: 'plus' }, requiresOpenaiAuth: true },
           })
+          return
+        }
+        if (msg.method === 'account/rateLimits/read') {
+          sendLine(child, {
+            id,
+            result: {
+              rateLimits: {
+                limitId: 'codex',
+                limitName: '5h limit',
+                primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1800000000 },
+              },
+            },
+          })
+          return
+        }
+        if (msg.method === 'turn/steer') {
+          receivedMethods.push('turn/steer')
+          sendLine(child, { id, result: {} })
+          return
+        }
+        if (msg.method === 'thread/compact/start') {
+          receivedMethods.push('thread/compact/start')
+          sendLine(child, { id, result: {} })
+          return
+        }
+        if (msg.method === 'thread/fork') {
+          receivedMethods.push('thread/fork')
+          sendLine(child, {
+            id,
+            result: { thread: { id: 'thr-forked' }, model: 'gpt-5.3-codex', effort: 'high' },
+          })
+          return
+        }
+        if (msg.method === 'thread/turns/list') {
+          receivedMethods.push('thread/turns/list')
+          sendLine(child, {
+            id,
+            result: { data: [{ id: 'turn-1' }], nextCursor: null },
+          })
+          return
+        }
+        if (msg.method === 'thread/revert') {
+          receivedMethods.push('thread/revert')
+          sendLine(child, { id, result: { thread: { id: 'thr-1' } } })
           return
         }
         if (msg.method === 'thread/start') {
@@ -291,12 +344,18 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
     }
 
     const permissionRequests: Array<Record<string, unknown>> = []
+    let steerPromise: Promise<unknown> | null = null
     const updates: AcpSessionUpdateEvent[] = []
     const otherUpdates: AcpSessionUpdateEvent[] = []
 
     const unsubMain = runInAcpContext(scope, () => {
       setAcpPermissionBridge(async ({ params }) => {
         permissionRequests.push(params)
+        steerPromise = steerAcpSession({
+          sessionId: 'thr-1',
+          prompt: [{ type: 'text', text: '补充约束：只看第一章' }],
+        })
+        await steerPromise
         return { outcome: 'selected', optionId: 'accept' }
       })
       return onAcpSessionUpdate((ev) => updates.push(ev))
@@ -314,6 +373,13 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
         throw new Error('codex-native failed to become ready')
       }
       expect(connected.value.sessionId).toBe('thr-1')
+      expect(connected.value).toMatchObject({
+        steeringMode: 'inject',
+        compactionSupported: true,
+        forkMode: 'checkpoint',
+        rewindSupported: true,
+        quotaSupported: true,
+      })
       expect(connected.value.configOptions).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ configId: 'model', currentValue: 'gpt-5.3-codex' }),
@@ -340,9 +406,41 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
         }),
       )
       expect(prompted).toEqual({ ok: true, value: { stopReason: 'end_turn' } })
+      expect(await steerPromise).toEqual({ ok: true, value: undefined })
+      expect(receivedMethods).toContain('turn/steer')
       expect(permissionRequests).toHaveLength(1)
       expect(approvalDecision).toEqual({ decision: 'accept' })
       expect(otherUpdates).toHaveLength(0)
+
+      const compactRes = await runInAcpContext(scope, () =>
+        compactAcpSession({ sessionId: 'thr-1' }),
+      )
+      expect(compactRes).toEqual({ ok: true, value: undefined })
+      expect(receivedMethods).toContain('thread/compact/start')
+
+      const rewindRes = await runInAcpContext(scope, () =>
+        rewindAcpSession({ sessionId: 'thr-1', numTurns: 1 }),
+      )
+      expect(rewindRes).toEqual({ ok: true, value: undefined })
+      expect(receivedMethods).toContain('thread/turns/list')
+      expect(receivedMethods).toContain('thread/revert')
+
+      const forkRes = await runInAcpContext(scope, () =>
+        forkAcpSession({ sessionId: 'thr-1' }),
+      )
+      expect(forkRes.ok).toBe(true)
+      if (forkRes.ok) {
+        expect(forkRes.value.sessionId).toBe('thr-forked')
+      }
+      expect(receivedMethods).toContain('thread/fork')
+
+      const quotaRes = await runInAcpContext(scope, () =>
+        getAcpQuota({ runtimeId: 'codex-native', sessionId: 'thr-forked', force: true }),
+      )
+      expect(quotaRes.ok).toBe(true)
+      if (quotaRes.ok) {
+        expect(quotaRes.value?.primaryWindow?.percentLeft).toBe(88)
+      }
 
       expect(updates).toEqual(
         expect.arrayContaining([
@@ -371,7 +469,7 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
 
       const disconnected = await runInAcpContext(scope, () => disconnectAcp('done'))
       expect(disconnected).toEqual({ ok: true, value: undefined })
-      expect(unsubscribedThread).toBe('thr-1')
+      expect(unsubscribedThread).toBe('thr-forked')
       expect(mocks.killSpy).toHaveBeenCalledWith('codex-native')
       expect(runInAcpContext(scope, () => getAcpState().transportConn)).toBeNull()
     } finally {
@@ -380,11 +478,15 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
     }
   })
 
-  it('claude-native 完整生命周期：control_request 握手/MCP 注入/模型切换/权限回调/stream-json 与缓存用量/取消中断', async () => {
+  it('claude-native 完整生命周期：control_request 握手/MCP 注入/模型切换/权限回调/中途引导/压缩/分支/回退与取消中断', async () => {
     let capturedMcpServers: Record<string, unknown> | undefined
     let setModelTo: string | undefined
     let interrupted = false
     let canUseToolResponse: Record<string, unknown> | undefined
+    let compactedCommand = ''
+    let forkedCalled = false
+    let rewoundCalled = false
+    const userMessages: unknown[] = []
 
     mocks.onOutgoingLine = (msg, child) => {
       if (msg.type === 'control_request') {
@@ -423,6 +525,26 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
           })
           return
         }
+        if (subtype === 'fork_session') {
+          forkedCalled = true
+          sendLine(child, {
+            type: 'control_response',
+            response: {
+              subtype: 'success',
+              request_id: requestId,
+              response: { session_id: 'claude-forked-1' },
+            },
+          })
+          return
+        }
+        if (subtype === 'rewind_files') {
+          rewoundCalled = true
+          sendLine(child, {
+            type: 'control_response',
+            response: { subtype: 'success', request_id: requestId, response: {} },
+          })
+          return
+        }
         if (subtype === 'interrupt') {
           interrupted = true
           sendLine(child, {
@@ -440,24 +562,38 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
 
       if (msg.type === 'user') {
         const sid = String(msg.session_id ?? 'claude-session-1')
-        sendLine(child, {
-          type: 'stream_event',
-          session_id: sid,
-          event: {
-            type: 'content_block_delta',
-            delta: { type: 'text_delta', text: 'Claude 原生直连答复' },
-          },
-        })
-        sendLine(child, {
-          type: 'control_request',
-          request_id: 'claude-perm-1',
-          request: {
-            subtype: 'can_use_tool',
-            tool_name: 'Bash',
-            tool_use_id: 'tu-1',
-            input: { command: 'pwd' },
-          },
-        })
+        const message = (msg.message ?? {}) as { content?: Array<{ type?: string; text?: string }> }
+        const firstText = message.content?.[0]?.text ?? ''
+        userMessages.push(firstText)
+        if (firstText.startsWith('/compact')) {
+          compactedCommand = firstText
+          sendLine(child, {
+            type: 'result',
+            subtype: 'success',
+            session_id: sid,
+          })
+          return
+        }
+        if (firstText === 'hello') {
+          sendLine(child, {
+            type: 'stream_event',
+            session_id: sid,
+            event: {
+              type: 'content_block_delta',
+              delta: { type: 'text_delta', text: 'Claude 原生直连答复' },
+            },
+          })
+          sendLine(child, {
+            type: 'control_request',
+            request_id: 'claude-perm-1',
+            request: {
+              subtype: 'can_use_tool',
+              tool_name: 'Bash',
+              tool_use_id: 'tu-1',
+              input: { command: 'pwd' },
+            },
+          })
+        }
         return
       }
 
@@ -484,9 +620,18 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
       }
     }
 
+    let claudeSteerResult: unknown
     const updates: AcpSessionUpdateEvent[] = []
     const unsub = runInAcpContext(scope, () => {
-      setAcpPermissionBridge(async () => ({ outcome: 'selected', optionId: 'allow' }))
+      setAcpPermissionBridge(async ({ sessionId: permSid }) => {
+        if (permSid) {
+          claudeSteerResult = await steerAcpSession({
+            sessionId: permSid,
+            prompt: [{ type: 'text', text: '补充引导' }],
+          })
+        }
+        return { outcome: 'selected', optionId: 'allow' }
+      })
       return onAcpSessionUpdate((ev) => updates.push(ev))
     })
 
@@ -499,6 +644,14 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
         throw new Error('claude-native failed to become ready')
       }
       const sid = connected.value.sessionId
+      expect(connected.value).toMatchObject({
+        steeringMode: 'inject',
+        compactionSupported: true,
+        compactionInstructionsSupported: true,
+        forkMode: 'checkpoint',
+        rewindSupported: true,
+        quotaSupported: true,
+      })
       expect(capturedMcpServers?.montree).toMatchObject({ type: 'stdio' })
 
       const optRes = await runInAcpContext(scope, () =>
@@ -511,7 +664,30 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
         promptAcp({ sessionId: sid, prompt: [{ type: 'text', text: 'hello' }] }),
       )
       expect(promptRes).toEqual({ ok: true, value: { stopReason: 'end_turn' } })
+      expect(claudeSteerResult).toEqual({ ok: true, value: undefined })
+      expect(userMessages).toContain('补充引导')
       expect(canUseToolResponse).toMatchObject({ behavior: 'allow', toolUseID: 'tu-1' })
+
+      const compactRes = await runInAcpContext(scope, () =>
+        compactAcpSession({ sessionId: sid, instructions: '保留重点' }),
+      )
+      expect(compactRes).toEqual({ ok: true, value: undefined })
+      expect(compactedCommand).toBe('/compact 保留重点')
+
+      const rewindRes = await runInAcpContext(scope, () =>
+        rewindAcpSession({ sessionId: sid, userMessageId: 'u-1' }),
+      )
+      expect(rewindRes).toEqual({ ok: true, value: undefined })
+      expect(rewoundCalled).toBe(true)
+
+      const forkRes = await runInAcpContext(scope, () =>
+        forkAcpSession({ sessionId: sid }),
+      )
+      expect(forkRes.ok).toBe(true)
+      expect(forkedCalled).toBe(true)
+      if (forkRes.ok) {
+        expect(forkRes.value.sessionId).toBe('claude-forked-1')
+      }
 
       expect(updates).toEqual(
         expect.arrayContaining([
@@ -538,7 +714,7 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
         ]),
       )
 
-      const cancelled = runInAcpContext(scope, () => cancelAcp({ sessionId: sid }))
+      const cancelled = runInAcpContext(scope, () => cancelAcp({ sessionId: 'claude-forked-1' }))
       expect(cancelled).toEqual({ ok: true, value: undefined })
       await new Promise((r) => setTimeout(r, 20))
       expect(interrupted).toBe(true)

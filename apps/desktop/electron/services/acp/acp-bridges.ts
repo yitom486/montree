@@ -306,6 +306,12 @@ function forwardSessionUpdate(params: Record<string, unknown>, isReplay: boolean
       ? (params.update as Record<string, unknown>)
       : params
 
+  try {
+    acpState.quotaCache.observe({ sessionId: sid, update }, acpState.runtimeId ?? 'unknown')
+  } catch {
+    // 非配额文本忽略异常，不阻断流式更新
+  }
+
   const dialect = acpState.dialect
   if (
     dialect?.normalizeToolCallUpdate &&

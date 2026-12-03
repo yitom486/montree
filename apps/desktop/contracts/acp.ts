@@ -1,4 +1,4 @@
-import type { AppError, DocumentKind, Result } from '@yitom/contracts'
+import type { AcpConfigOption, AcpContentBlock, AppError, DocumentKind, Result } from '@yitom/contracts'
 
 /**
  * 主进程发给渲染端的合成 ACP 更新：一次 prompt 已终止。
@@ -53,12 +53,71 @@ export const ACP_V1_IPC = {
   setMode: 'acp:v1:set-mode',
   listSessions: 'acp:v1:list-sessions',
   deleteSession: 'acp:v1:delete-session',
+  steerSession: 'acp:v1:steer-session',
+  compactSession: 'acp:v1:compact-session',
+  forkSession: 'acp:v1:fork-session',
+  rewindSession: 'acp:v1:rewind-session',
+  getQuota: 'acp:v1:get-quota',
   setAntigravityMcpWriteTrust: 'acp:v1:set-antigravity-mcp-write-trust',
   setMcpCodeMode: 'acp:v1:set-mcp-code-mode',
   setMcpDocumentProfile: 'acp:v1:set-mcp-document-profile',
   snapshotCancel: 'acp:v1:snapshot-cancel',
   snapshotProgress: 'acp:v1:snapshot-progress',
 } as const
+
+export type AcpSteeringMode = 'inject' | 'queue'
+export type AcpForkMode = 'checkpoint' | 'tip' | false
+
+export interface AcpQuotaLimitWindowView {
+  label: string
+  group?: string
+  percentLeft: number
+  usedPercent?: number
+  used?: number | string
+  total?: number | string
+  windowDurationMins?: number
+  resetsAt?: string | number
+}
+
+export interface AcpQuotaCreditsView {
+  balance?: number | string
+  currency?: string
+  unlimited?: boolean
+}
+
+export interface AcpAccountInfoView {
+  name?: string
+  email?: string
+  plan?: string
+  type?: string
+}
+
+export type AcpQuotaStatusView =
+  | 'ok'
+  | 'warning'
+  | 'exhausted'
+  | 'banned'
+  | 'unauthorized'
+  | 'unknown'
+
+export interface AcpAgentQuotaView {
+  runtimeId: string
+  provider?: string
+  account?: AcpAccountInfoView
+  primaryWindow?: AcpQuotaLimitWindowView
+  secondaryWindow?: AcpQuotaLimitWindowView
+  credits?: AcpQuotaCreditsView
+  extraWindows?: AcpQuotaLimitWindowView[]
+  status?: AcpQuotaStatusView
+  message?: string
+  rawText?: string
+  updatedAt: number
+}
+
+export interface AcpForkSessionResult {
+  sessionId: string
+  configOptions: AcpConfigOption[]
+}
 
 export interface AcpSnapshotCancelEvent {
   requestId: number
@@ -77,6 +136,12 @@ export interface AcpV1Capabilities {
   deleteSession: boolean
   closeSession: boolean
   setMode: boolean
+  steering: AcpSteeringMode
+  compaction: boolean
+  compactionInstructions: boolean
+  fork: AcpForkMode
+  rewind: boolean
+  quota: boolean
 }
 
 export interface AcpSessionListItem {
@@ -114,6 +179,24 @@ export interface AcpV1API {
   setSessionMode: (payload: { sessionId: string; modeId: string }) => Promise<Result<void, AppError>>
   listSessions: (payload?: { cwd?: string; cursor?: string }) => Promise<Result<AcpSessionPage, AppError>>
   deleteSession: (payload: { sessionId: string }) => Promise<Result<void, AppError>>
+  steerSession: (payload: { sessionId: string; prompt: AcpContentBlock[] }) => Promise<Result<void, AppError>>
+  compactSession: (payload: { sessionId: string; instructions?: string }) => Promise<Result<void, AppError>>
+  forkSession: (payload: {
+    sessionId: string
+    cwd?: string
+    upToMessageId?: string
+    lastTurnId?: string
+    beforeTurnId?: string
+  }) => Promise<Result<AcpForkSessionResult, AppError>>
+  rewindSession: (payload: {
+    sessionId: string
+    numTurns?: number
+    userMessageId?: string
+    checkpointId?: string
+    beforeTurnId?: string
+    dryRun?: boolean
+  }) => Promise<Result<void, AppError>>
+  getQuota: (payload?: { sessionId?: string; runtimeId?: string; force?: boolean }) => Promise<Result<AcpAgentQuotaView | null, AppError>>
   setAntigravityMcpWriteTrust: (enabled: boolean) => Promise<Result<void, AppError>>
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => Promise<Result<{ notified: number }, AppError>>
   setMcpDocumentProfile: (profile: MontreeMcpDocumentProfile) => Promise<Result<{ notified: number }, AppError>>

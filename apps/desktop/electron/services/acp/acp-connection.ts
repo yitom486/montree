@@ -27,6 +27,7 @@ import {
   getAcpRuntime,
   hasSessionCapability,
   mergeSessionMeta,
+  narrowAgentCapabilities,
   parseLoadSessionSupported,
   parsePromptCapabilities,
   parseResumeSessionSupported,
@@ -56,6 +57,8 @@ import { parseSessionConfigOptions } from './config-options'
 import {
   normalizeMontreeMcpCodeMode,
   normalizeMontreeMcpDocumentProfile,
+  type AcpForkMode,
+  type AcpSteeringMode,
   type MontreeMcpCodeMode,
   type MontreeMcpDocumentProfile,
 } from '../../../contracts/acp'
@@ -467,6 +470,12 @@ async function openSessionAfterAuth(
       logoutSupported: acpState.logoutSupported,
       listSessionsSupported: acpState.listSessionsSupported,
       deleteSessionSupported: acpState.deleteSessionSupported,
+      steeringMode: acpState.steeringMode,
+      compactionSupported: acpState.compactionSupported,
+      compactionInstructionsSupported: acpState.compactionInstructionsSupported,
+      forkMode: acpState.forkMode,
+      rewindSupported: acpState.rewindSupported,
+      quotaSupported: acpState.quotaSupported,
       sessionRestored: opened.sessionRestored,
       recoveredToolOutputs: opened.sessionRestored ? opened.recoveredToolOutputs : undefined,
       restoreMethod: opened.restoreMethod,
@@ -540,6 +549,12 @@ type AcpConnectExtraFields = {
   logoutSupported?: boolean
   listSessionsSupported?: boolean
   deleteSessionSupported?: boolean
+  steeringMode?: AcpSteeringMode
+  compactionSupported?: boolean
+  compactionInstructionsSupported?: boolean
+  forkMode?: AcpForkMode
+  rewindSupported?: boolean
+  quotaSupported?: boolean
   modes?: AcpSessionModes
 }
 
@@ -1062,6 +1077,13 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     acpState.resumeSessionSupported = parseResumeSessionSupported(caps)
     acpState.listSessionsSupported = hasSessionCapability(caps, 'list')
     acpState.deleteSessionSupported = hasSessionCapability(caps, 'delete')
+    const narrowed = narrowAgentCapabilities(adapter.capabilities, caps)
+    acpState.steeringMode = narrowed.steering
+    acpState.compactionSupported = narrowed.compaction
+    acpState.compactionInstructionsSupported = narrowed.compactionInstructions
+    acpState.forkMode = narrowed.fork
+    acpState.rewindSupported = narrowed.rewind
+    acpState.quotaSupported = Boolean(adapter.probeQuota)
     // 多模态图片能力裁决：服务端显式声明优先；未显式禁用时默认开启并自动检测大模型/多模态证据
     acpState.cachedPromptCapabilities = resolveAcpPromptCapabilities(caps, initResult, runtime)
     // 会话级 code mode（PTC）只认 initialize 的显式声明，不从运行时名推断。
@@ -1138,6 +1160,12 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
         logoutSupported: acpState.logoutSupported,
         listSessionsSupported: acpState.listSessionsSupported,
         deleteSessionSupported: acpState.deleteSessionSupported,
+        steeringMode: acpState.steeringMode,
+        compactionSupported: acpState.compactionSupported,
+        compactionInstructionsSupported: acpState.compactionInstructionsSupported,
+        forkMode: acpState.forkMode,
+        rewindSupported: acpState.rewindSupported,
+        quotaSupported: acpState.quotaSupported,
       })
     }
 
@@ -1306,6 +1334,13 @@ async function disconnectAcpNow(
   acpState.logoutSupported = false
   acpState.listSessionsSupported = false
   acpState.deleteSessionSupported = false
+  acpState.steeringMode = 'queue'
+  acpState.compactionSupported = false
+  acpState.compactionInstructionsSupported = false
+  acpState.forkMode = false
+  acpState.rewindSupported = false
+  acpState.quotaSupported = false
+  acpState.quotaCache.clear()
   acpState.promptActivityTrackers.clear()
   acpState.cachedPromptCapabilities = {}
   acpState.codeModeSupported = false

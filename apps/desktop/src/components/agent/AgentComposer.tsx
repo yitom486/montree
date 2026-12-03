@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { isOk } from '@yitom/contracts'
 import type { AcpContentBlock, AcpPromptCapabilities } from '@yitom/contracts'
 import { toast } from 'sonner'
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, CornerDownLeft, Square } from 'lucide-react'
 import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
 import type { AcpAvailableCommandItem } from '../../../contracts/acp'
 import {
@@ -45,12 +45,14 @@ export interface AgentComposerSubmitPayload {
 interface AgentComposerProps {
   disabled: boolean
   prompting: boolean
+  canSteer?: boolean
   workspaceRoot?: string
   promptCapabilities: AcpPromptCapabilities
   availableCommands?: readonly AcpAvailableCommandItem[]
   draft: string
   onDraftChange: (value: string) => void
   onSubmit: (payload: AgentComposerSubmitPayload) => void
+  onSteer?: (payload: AgentComposerSubmitPayload) => void
   onCancel: () => void
   toolbarStart: ReactNode
 }
@@ -58,12 +60,14 @@ interface AgentComposerProps {
 export function AgentComposer({
   disabled,
   prompting,
+  canSteer = false,
   workspaceRoot,
   promptCapabilities,
   availableCommands = [],
   draft,
   onDraftChange,
   onSubmit,
+  onSteer,
   onCancel,
   toolbarStart,
 }: AgentComposerProps) {
@@ -97,6 +101,31 @@ export function AgentComposer({
     onSubmit,
     promptCapabilities,
   ])
+
+  const hasSteerableDraft =
+    prompting &&
+    canSteer &&
+    !disabled &&
+    Boolean(onSteer) &&
+    (draft.trim().length > 0 || attachments.length > 0)
+
+  const submitSteer = useCallback(() => {
+    if (!onSteer || disabled) return false
+    const prompt = buildAcpPromptBlocks({
+      text: draft,
+      attachments,
+      promptCapabilities,
+    })
+    if (prompt.length === 0) return false
+    onSteer({
+      text: draft.trim(),
+      prompt,
+      messageAttachments: attachments.map(attachmentToMessageMeta),
+    })
+    onDraftChange('')
+    setAttachments([])
+    return true
+  }, [attachments, disabled, draft, onDraftChange, onSteer, promptCapabilities])
 
   const { canSend, submit, stop, textareaRef, focusEnd: focusComposerEnd } = useChatComposerController({
     value: draft,
@@ -438,7 +467,15 @@ export function AgentComposer({
       <div
         className="w-full"
         onKeyDownCapture={(e) => {
-          if (!slashMenuOpen || e.nativeEvent.isComposing) return
+          if (e.nativeEvent.isComposing) return
+          if (!slashMenuOpen) {
+            if (e.key === 'Enter' && !e.shiftKey && hasSteerableDraft) {
+              e.preventDefault()
+              e.stopPropagation()
+              submitSteer()
+            }
+            return
+          }
           if (e.key === 'ArrowDown') {
             e.preventDefault()
             e.stopPropagation()
@@ -473,11 +510,13 @@ export function AgentComposer({
         placeholder={
           disabled
             ? '暂不可发送（等待连接或认证完成）'
-            : workspaceRoot?.trim()
-              ? availableCommands.length > 0
-                ? '发送消息… 输入 / 查看命令，可拖入文件或粘贴图片'
-                : '发送消息… 可拖入文件或粘贴图片'
-              : '发送消息… 可直接提问当前网页'
+            : prompting && canSteer
+              ? '正在回复中… 输入内容按 Enter 可中途补充引导，或点击右侧停止'
+              : workspaceRoot?.trim()
+                ? availableCommands.length > 0
+                  ? '发送消息… 输入 / 查看命令，可拖入文件或粘贴图片'
+                  : '发送消息… 可拖入文件或粘贴图片'
+                : '发送消息… 可直接提问当前网页'
         }
         value={draft}
         disabled={disabled}
@@ -496,15 +535,28 @@ export function AgentComposer({
       <PromptInputFooter className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 px-2 py-2">
         {/* 控件不可溢出到发送按钮上（Windows 1x 窄聊天栏时下拉触发器曾盖住发送键） */}
         <div data-slot="agent-composer-controls" className="flex min-w-0 flex-wrap items-center gap-1 overflow-hidden">{toolbarStart}</div>
-        <PromptInputSubmit
-          type={prompting ? 'button' : 'submit'}
-          status={prompting ? 'streaming' : 'ready'}
-          aria-label={prompting ? '停止' : '发送'}
-          title={prompting ? '停止' : '发送'}
-          className="relative z-10 size-8 shrink-0 self-end rounded-lg bg-foreground text-background transition-colors hover:bg-foreground/85 disabled:opacity-30 motion-reduce:transition-none"
-          disabled={!prompting && !canSend}
-          onClick={prompting ? stop : undefined}
-        >{prompting ? <Square className="size-3.5" /> : <ArrowUp className="size-4" />}</PromptInputSubmit>
+        <div className="flex items-center gap-1 self-end">
+          {hasSteerableDraft ? (
+            <button
+              type="button"
+              aria-label="中途引导"
+              title="向当前回合注入补充引导 (Enter)"
+              onClick={submitSteer}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-foreground transition-colors hover:bg-muted"
+            >
+              <CornerDownLeft className="size-3.5" />
+            </button>
+          ) : null}
+          <PromptInputSubmit
+            type={prompting ? 'button' : 'submit'}
+            status={prompting ? 'streaming' : 'ready'}
+            aria-label={prompting ? '停止' : '发送'}
+            title={prompting ? '停止' : '发送'}
+            className="relative z-10 size-8 shrink-0 rounded-lg bg-foreground text-background transition-colors hover:bg-foreground/85 disabled:opacity-30 motion-reduce:transition-none"
+            disabled={!prompting && !canSend}
+            onClick={prompting ? stop : undefined}
+          >{prompting ? <Square className="size-3.5" /> : <ArrowUp className="size-4" />}</PromptInputSubmit>
+        </div>
       </PromptInputFooter>
       </PromptInputAttachmentBridge>
     </PromptInput>

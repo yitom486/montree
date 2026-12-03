@@ -1156,4 +1156,118 @@ describe('C1 协议适配分发（同一事件只应用一次、各状态不串�
     expect(tools[0]).toMatchObject({ toolCallId: 'existing-tool', toolTitle: '原工具', toolStatus: 'in_progress' })
     expect(activeThread().messages.find((message) => message.role === 'agent')?.text).toBe('处理中')
   })
+
+  it('Wave 3 瞬态运行时信号：provider_notice/subagent_update/thread_goal/plan_proposed 不入持久化历史并在新回合/断连时收敛', () => {
+    const store = useAcpUiStore.getState()
+    store.appendUserMessage('测试')
+    const baseLen = activeThread().messages.length
+
+    store.applySessionUpdate({
+      sessionUpdate: 'thread_goal',
+      state: 'set',
+      goal: { title: '完成 Wave 3 接线' },
+    })
+    expect(useAcpUiStore.getState().threadGoal).toBe('完成 Wave 3 接线')
+
+    store.applySessionUpdate({
+      sessionUpdate: 'subagent_update',
+      agentId: 'sub-a',
+      state: 'running',
+      label: '研究员',
+      summary: '扫描代码库',
+    })
+    store.applySessionUpdate({
+      sessionUpdate: 'subagent_update',
+      agentId: 'sub-b',
+      state: 'completed',
+      label: '测试员',
+    })
+    expect(useAcpUiStore.getState().activeSubagents).toHaveLength(2)
+
+    store.applySessionUpdate({
+      sessionUpdate: 'provider_notice',
+      kind: 'quota',
+      message: '5 小时限额剩余 9%',
+      resetsAt: '19:00',
+    })
+    expect(useAcpUiStore.getState().providerNotice).toMatchObject({
+      kind: 'quota',
+      message: '5 小时限额剩余 9%',
+      resetsAt: '19:00',
+    })
+
+    store.applySessionUpdate({
+      sessionUpdate: 'plan_proposed',
+      text: '建议分三步重构',
+    })
+    expect(useAcpUiStore.getState().providerNotice).toMatchObject({
+      kind: 'plan',
+      message: '建议分三步重构',
+    })
+
+    // 均不污染持久化消息列表
+    expect(activeThread().messages).toHaveLength(baseLen)
+
+    // 新回合仅清除已完成子代理，保留仍在 running 的子代理
+    store.beginAgentReply()
+    expect(useAcpUiStore.getState().activeSubagents.map((s) => s.agentId)).toEqual(['sub-a'])
+
+    store.applySessionUpdate({ sessionUpdate: 'thread_goal', state: 'cleared' })
+    expect(useAcpUiStore.getState().threadGoal).toBeNull()
+
+    // 断连重置全部 Wave 3 能力与瞬态信号
+    store.setV1Capabilities({
+      steering: 'inject',
+      compaction: true,
+      compactionInstructions: true,
+      fork: 'checkpoint',
+      rewind: true,
+      quota: true,
+    })
+    expect(useAcpUiStore.getState()).toMatchObject({
+      steeringMode: 'inject',
+      compactionSupported: true,
+      forkMode: 'checkpoint',
+      rewindSupported: true,
+      quotaSupported: true,
+    })
+    store.setStatus('disconnected')
+    expect(useAcpUiStore.getState()).toMatchObject({
+      steeringMode: 'queue',
+      compactionSupported: false,
+      compactionInstructionsSupported: false,
+      forkMode: false,
+      rewindSupported: false,
+      quotaSupported: false,
+      providerNotice: null,
+      activeSubagents: [],
+      threadGoal: null,
+    })
+  })
+
+  it('forkActiveThread 克隆当前对话并绑定分支会话 ID', () => {
+    const store = useAcpUiStore.getState()
+    store.appendUserMessage('原始问题')
+    store.beginAgentReply()
+    store.applySessionUpdate({ sessionUpdate: 'agent_message_chunk', content: '原始答复' })
+    store.finishStreaming()
+    const origId = useAcpUiStore.getState().activeThreadId
+
+    const forkedThreadId = store.forkActiveThread('forked-sess-1', [
+      { configId: 'model', name: 'Model', type: 'select', currentValue: 'gpt-5.3-codex' },
+    ])
+
+    const next = useAcpUiStore.getState()
+    expect(forkedThreadId).not.toBe(origId)
+    expect(next.activeThreadId).toBe(forkedThreadId)
+    expect(next.sessionId).toBe('forked-sess-1')
+    expect(next.configOptions).toEqual([
+      { configId: 'model', name: 'Model', type: 'select', currentValue: 'gpt-5.3-codex' },
+    ])
+    const forkedThread = next.threads.find((t) => t.id === forkedThreadId)!
+    expect(forkedThread.title).toContain('(分支)')
+    expect(forkedThread.agentSessionIds?.[next.selectedRuntimeId]).toBe('forked-sess-1')
+    expect(forkedThread.messages.some((m) => m.text.includes('原始问题'))).toBe(true)
+    expect(forkedThread.messages.some((m) => m.text.includes('原始答复'))).toBe(true)
+  })
 })

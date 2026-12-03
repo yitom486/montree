@@ -5,7 +5,9 @@ import {
   DEFAULT_MONTREE_MCP_CODE_MODE,
   normalizeMontreeMcpCodeMode,
   type AcpAvailableCommandItem,
+  type AcpForkMode,
   type AcpSessionModesState,
+  type AcpSteeringMode,
   type MontreeMcpCodeMode,
 } from '../../../contracts/acp'
 import type {
@@ -19,7 +21,7 @@ import {
   rememberPreferredConfig,
   type AcpPreferredConfigMap,
 } from '@/lib/agent/acp-config-preferences'
-import type { AcpUiStore } from './acp-types'
+import type { AcpProviderNoticeState, AcpSubagentState, AcpUiStore } from './acp-types'
 import { createEmptyThread, patchActiveThread } from './chat-helpers'
 import { getOwnedChatSessionStore } from '@/lib/agent/chat-session-owner'
 import { reconcileOwnedChatThreadMetadata } from '@/lib/agent/chat-session-authority'
@@ -40,6 +42,15 @@ export interface SessionSlice {
   logoutSupported: boolean
   listSessionsSupported: boolean
   deleteSessionSupported: boolean
+  steeringMode: AcpSteeringMode
+  compactionSupported: boolean
+  compactionInstructionsSupported: boolean
+  forkMode: AcpForkMode
+  rewindSupported: boolean
+  quotaSupported: boolean
+  providerNotice: AcpProviderNoticeState | null
+  activeSubagents: AcpSubagentState[]
+  threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
   mcpCodeMode: MontreeMcpCodeMode
   antigravityTrustMontreeMcp: boolean
@@ -69,7 +80,22 @@ export interface SessionSlice {
   setAvailableCommands: (commands: AcpAvailableCommandItem[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
-  setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void
+  setV1Capabilities: (caps: {
+    logout?: boolean
+    listSessions?: boolean
+    deleteSession?: boolean
+    steering?: AcpSteeringMode
+    compaction?: boolean
+    compactionInstructions?: boolean
+    fork?: AcpForkMode
+    rewind?: boolean
+    quota?: boolean
+  }) => void
+  setProviderNotice: (notice: AcpProviderNoticeState | null) => void
+  dismissProviderNotice: () => void
+  upsertSubagent: (entry: AcpSubagentState) => void
+  clearCompletedSubagents: () => void
+  setThreadGoal: (goal: string | null) => void
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
   setPrompting: (prompting: boolean) => void
@@ -110,6 +136,15 @@ export const createSessionSlice: StateCreator<
   logoutSupported: false,
   listSessionsSupported: false,
   deleteSessionSupported: false,
+  steeringMode: 'queue',
+  compactionSupported: false,
+  compactionInstructionsSupported: false,
+  forkMode: false,
+  rewindSupported: false,
+  quotaSupported: false,
+  providerNotice: null,
+  activeSubagents: [],
+  threadGoal: null,
   mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
   antigravityTrustMontreeMcp: false,
   preferredConfigByRuntime: {},
@@ -161,6 +196,15 @@ export const createSessionSlice: StateCreator<
         logoutSupported: false,
         listSessionsSupported: false,
         deleteSessionSupported: false,
+        steeringMode: 'queue',
+        compactionSupported: false,
+        compactionInstructionsSupported: false,
+        forkMode: false,
+        rewindSupported: false,
+        quotaSupported: false,
+        providerNotice: null,
+        activeSubagents: [],
+        threadGoal: null,
         modelCatalogByRuntime: {},
         // 连接模式随新连接重裁，未确认前回落兼容（防旧 native 标记串到新会话）
         sessionPromptMode: 'compatibility',
@@ -187,6 +231,15 @@ export const createSessionSlice: StateCreator<
             logoutSupported: false,
             listSessionsSupported: false,
             deleteSessionSupported: false,
+            steeringMode: 'queue' as AcpSteeringMode,
+            compactionSupported: false,
+            compactionInstructionsSupported: false,
+            forkMode: false as AcpForkMode,
+            rewindSupported: false,
+            quotaSupported: false,
+            providerNotice: null,
+            activeSubagents: [],
+            threadGoal: null,
             configOptions: [],
             sessionModes: null,
             availableCommands: [],
@@ -235,7 +288,40 @@ export const createSessionSlice: StateCreator<
       logoutSupported: caps.logout === true,
       listSessionsSupported: caps.listSessions === true,
       deleteSessionSupported: caps.deleteSession === true,
+      steeringMode: caps.steering === 'inject' ? 'inject' : 'queue',
+      compactionSupported: caps.compaction === true,
+      compactionInstructionsSupported: caps.compactionInstructions === true,
+      forkMode: caps.fork === 'checkpoint' || caps.fork === 'tip' ? caps.fork : false,
+      rewindSupported: caps.rewind === true,
+      quotaSupported: caps.quota === true,
     }),
+  setProviderNotice: (notice) => set({ providerNotice: notice }),
+  dismissProviderNotice: () => set({ providerNotice: null }),
+  upsertSubagent: (entry) =>
+    set((s) => {
+      const idx = s.activeSubagents.findIndex((item) => item.agentId === entry.agentId)
+      const next = [...s.activeSubagents]
+      if (idx >= 0) {
+        const prev = next[idx]!
+        next[idx] = {
+          ...prev,
+          ...entry,
+          label: entry.label ?? prev.label,
+        }
+      } else {
+        next.push(entry)
+      }
+      return {
+        activeSubagents: next
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .slice(0, 8),
+      }
+    }),
+  clearCompletedSubagents: () =>
+    set((s) => ({
+      activeSubagents: s.activeSubagents.filter((item) => item.state === 'running'),
+    })),
+  setThreadGoal: (goal) => set({ threadGoal: goal }),
   setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),
   setAntigravityTrustMontreeMcp: (enabled) => set({ antigravityTrustMontreeMcp: enabled }),
   setPrompting: (prompting) => set({ prompting }),

@@ -8,12 +8,18 @@
 import type { AcpAuthMethod, AcpProxySettings, CodexAuthPreflight } from '@yitom/contracts'
 import {
   emptyAcpAuthPreflight,
+  type AcpAgentCapabilities,
   type AcpAgentQuota,
   type AcpAuthPreflight,
   type AcpRuntimePlugin,
   type AppResourcePrep,
 } from '@yitom/acp-client'
-import { getRuntimePlugin, type AgentTransportPort, type RuntimeDialectCapability } from '@yitom/acp-client/plugin'
+import {
+  getRuntimePlugin,
+  type AgentTransportPort,
+  type RuntimeDialectCapability,
+  type RuntimeQuotaProbeOptions,
+} from '@yitom/acp-client/plugin'
 import { codexAdapter as localCodexAdapter } from './codex'
 import { resolveAgySpawnCommand } from './agy'
 import { deepseekAdapter as localDeepseekAdapter } from './deepseek'
@@ -23,7 +29,8 @@ export interface GenericRuntimeAdapter {
   beforeSpawn?: () => Promise<void>
   onColdStart?: () => Promise<void>
   probeAuth: () => CodexAuthPreflight
-  probeQuota?: (options?: { sessionId?: string }) => Promise<AcpAgentQuota | null>
+  probeQuota?: (options?: RuntimeQuotaProbeOptions) => Promise<AcpAgentQuota | null>
+  capabilities?: Partial<AcpAgentCapabilities>
   resolveSpawnCommand?: () => { command: string; args: string[] } | null
   resolveSpawnBlocker?: () => string | null | undefined
   getSpawnEnv?: (proxySettings?: Partial<AcpProxySettings>) => {
@@ -66,6 +73,7 @@ function fromRuntimePlugin(plugin: AcpRuntimePlugin): AcpRuntimeAdapter {
     onColdStart: plugin.spawn?.onColdStart,
     probeAuth: () => toLegacyPreflight(plugin.auth?.probeAuth?.() ?? emptyAcpAuthPreflight()),
     probeQuota: plugin.quota ? (opts) => plugin.quota!.probeQuota(opts) : undefined,
+    capabilities: plugin.capabilities,
     resolveSpawnCommand: plugin.spawn?.resolveCommand,
     resolveSpawnBlocker: plugin.spawn?.resolveBlocker,
     getSpawnEnv: plugin.spawn?.getSpawnEnv

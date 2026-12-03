@@ -14,10 +14,28 @@ import type { AcpThreadUsage } from '@/lib/agent/acp-update-adapter'
 import type { MarkProposalStatus } from '@yitom/annotations'
 import type {
   AcpAvailableCommandItem,
+  AcpForkMode,
   AcpSessionModesState,
+  AcpSteeringMode,
   MontreeMcpCodeMode,
 } from '../../../contracts/acp'
 import type { ChatScrollState } from './chat-slice'
+
+export interface AcpProviderNoticeState {
+  kind: 'quota' | 'retry' | 'warning' | 'info' | 'plan'
+  message: string
+  resetsAt?: string
+  receivedAt: number
+}
+
+export interface AcpSubagentState {
+  agentId: string
+  state: 'running' | 'completed' | 'failed' | 'cancelled'
+  label?: string
+  summary?: string
+  error?: string
+  updatedAt: number
+}
 
 export type AcpHudDisplayMode = 'docked' | 'floating' | 'capsule'
 
@@ -85,6 +103,16 @@ export interface AcpUiStore {
   logoutSupported: boolean
   listSessionsSupported: boolean
   deleteSessionSupported: boolean
+  steeringMode: AcpSteeringMode
+  compactionSupported: boolean
+  compactionInstructionsSupported: boolean
+  forkMode: AcpForkMode
+  rewindSupported: boolean
+  quotaSupported: boolean
+  /** 瞬态运行时状态条信号（不持久化，断线/切运行时/新会话清空）。 */
+  providerNotice: AcpProviderNoticeState | null
+  activeSubagents: AcpSubagentState[]
+  threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
   mcpCodeMode: MontreeMcpCodeMode
   antigravityTrustMontreeMcp: boolean
@@ -166,7 +194,23 @@ export interface AcpUiStore {
   setAvailableCommands: (commands: AcpAvailableCommandItem[]) => void
   setPromptCapabilities: (caps: AcpPromptCapabilities) => void
   setCodeModeSupported: (supported: boolean) => void
-  setV1Capabilities: (caps: { logout?: boolean; listSessions?: boolean; deleteSession?: boolean }) => void
+  setV1Capabilities: (caps: {
+    logout?: boolean
+    listSessions?: boolean
+    deleteSession?: boolean
+    steering?: AcpSteeringMode
+    compaction?: boolean
+    compactionInstructions?: boolean
+    fork?: AcpForkMode
+    rewind?: boolean
+    quota?: boolean
+  }) => void
+  setProviderNotice: (notice: AcpProviderNoticeState | null) => void
+  dismissProviderNotice: () => void
+  upsertSubagent: (entry: AcpSubagentState) => void
+  clearCompletedSubagents: () => void
+  setThreadGoal: (goal: string | null) => void
+  forkActiveThread: (forkedSessionId: string, configOptions?: AcpConfigOption[]) => string
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
   setPrompting: (prompting: boolean) => void

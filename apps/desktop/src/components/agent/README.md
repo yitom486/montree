@@ -12,13 +12,14 @@ BeUI 来源为 `https://beui.dev/r/` 下 message-bubble、streaming-response、a
 
 | 文件 | 功能 |
 |------|------|
-| `AgentPanel` | 右侧 Agent 主面板（embedded 模式复用工作区辅助区的边框与关闭入口；壳 + 接线；配置项分类纯逻辑已出库 `lib/agent/acp-config-menu`；未下发 mode configOptions 时回退合成 `sessionModes` 并走 `session/set_mode`；「已连接」状态徽标可直接点击打开 MCP 连接与工具详情；模型尾缀思考档只读徽标见 `lib/agent/acp-model-thinking`，fast 类 boolean 在输入栏给可见开关（`findFastToggle` 单列，不进 secondary），其余 boolean 仍在 secondary；运行时切换器全量读 `BUILTIN_ACP_RUNTIMES`，下游 8 项落地后零改动展示，非 codex 走中性认证提示；生成式 UI 提交经 `handleGenerativeSubmit` 做线程归属校验后沿 `sendPrompt` 回到同一会话；消息列表统一通过 `useAcpActiveMessages` 读取包权威 feed） |
-| `AgentHeaderOverflowMenu` | 聊天头部 ⋯ 溢出菜单（新对话/清空/模式切换）；提供统一的「Code Mode」子菜单（`read-only` / `full` / `off`，默认开启 `read-only`；已连接时切换通过 MCP 2.0 `tools/list_changed` 热通知刷新目录）；Antigravity 下另展示可选「Full mode」免确认热开关 |
+| `AgentPanel` | 右侧 Agent 主面板（embedded 模式复用工作区辅助区的边框与关闭入口；壳 + 接线；配置项分类纯逻辑已出库 `lib/agent/acp-config-menu`；未下发 mode configOptions 时回退合成 `sessionModes` 并走 `session/set_mode`；「已连接」状态徽标可直接点击打开 MCP 连接与工具详情；模型尾缀思考档只读徽标见 `lib/agent/acp-model-thinking`，fast 类 boolean 在输入栏给可见开关（`findFastToggle` 单列，不进 secondary），其余 boolean 仍在 secondary；运行时切换器全量读 `BUILTIN_ACP_RUNTIMES`，合并配额概览与刷新，异常配额在头部展示告警图标；支持中途插话 `steerPrompt` 与溢出菜单会话操作；非 codex 走中性认证提示；生成式 UI 提交经 `handleGenerativeSubmit` 做线程归属校验后沿 `sendPrompt` 回到同一会话；消息列表统一通过 `useAcpActiveMessages` 读取包权威 feed） |
+| `AgentHeaderOverflowMenu` | 聊天头部 ⋯ 溢出菜单（新对话/清空/压缩上下文/分支对话/回退上一轮/模式切换/退出登录）；提供统一的「Code Mode」子菜单（`read-only` / `full` / `off`，默认开启 `read-only`；已连接时切换通过 MCP 2.0 `tools/list_changed` 热通知刷新目录）；Antigravity 下另展示可选「Full mode」免确认热开关 |
+| `AgentRuntimeStatusBar` / `.test.ts` | 瞬态运行时状态条（目标胶囊 `threadGoal`、并行子代理 chip `activeSubagents`、可关闭供应商通知 `providerNotice`）；不写入持久化对话历史，三项全空时不占位 |
 | `AgentResourcesDialog` | ⋯ 菜单的 MCP / Skills 双栏弹窗。显示连接状态、工具用量、目录大小和工具参数，支持搜索技能、查看原文、复制示例和打开文件位置。窄屏上下排列，Escape 关闭后恢复菜单焦点。轮询失败保留上次成功结果。 |
 | `AgentResourcesDialog.test.ts` | 后台 MCP 轮询失败时不清空已展示数据；无成功结果时才显示首次加载错误 |
 | `FloatingAIHud` | 悬浮 AI 伴读浮窗与微型药丸胶囊（支持 docked / floating / capsule 三态切换、四大 Tab 与自由拖拽） |
 | `CompactConfigMenu` | 输入栏旁的紧凑配置下拉（primary 配置项） |
-| `AgentComposer` | BeUI Prompt Input 布局适配：支持 `/` 斜杠命令自动补全浮层（捕获方向键/Enter/Tab/Esc 选择而不误触提交）、可换行参数与独立 32px 发送/停止；受控发送/停止、草稿清空、附件可发送判定与焦点由包 `useChatComposerController` 共用；附件获取、ACP payload、右键编辑留宿主；社区 PromptInput 保持唯一 IME/Enter 入口 |
+| `AgentComposer` | BeUI Prompt Input 布局适配：支持 `/` 斜杠命令自动补全浮层（捕获方向键/Enter/Tab/Esc 选择而不误触提交）、回复进行中支持中途补充引导（`canSteer` / `onSteer` 快捷键 Enter 与独立引导键）、可换行参数与独立 32px 发送/停止；受控发送/停止、草稿清空、附件可发送判定与焦点由包 `useChatComposerController` 共用；附件获取、ACP payload、右键编辑留宿主；社区 PromptInput 保持唯一 IME/Enter 入口 |
 | `AgentMark` | Agent 徽标（布局/TitleBar 共用） |
 | `AgentAuthDialog` | 认证方式选择（复用本机 Codex / Google 登录，对齐 VS Code / Zed） |
 | `AgentProviderDialog` | 自定义模型供应商配置（base URL + API Key + 模型，Key 只存主进程） |
