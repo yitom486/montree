@@ -56,6 +56,7 @@ import {
   savePastedImage,
   scanWorkspaceFolder,
 } from './file-service'
+import type { ReadBinaryFileOptions } from './binary-document-open'
 import {
   workspaceCopy,
   workspaceCreateDirectory,
@@ -126,7 +127,10 @@ export interface WorkspaceHost {
   gitCommit: (
     payload: { cwd: string } & GitCommitOptions,
   ) => Promise<Result<GitCommitResult, AppError>>
-  readBinary: (filePath: string) => Promise<Result<ReadBinaryResult, AppError>>
+  readBinary: (
+    filePath: string,
+    options?: ReadBinaryFileOptions,
+  ) => Promise<Result<ReadBinaryResult, AppError>>
   readImage: (filePath: string) => Promise<Result<ReadImageResult, AppError>>
   savePastedImage: (
     payload: SavePastedImagePayload,
@@ -258,8 +262,11 @@ export class LocalWorkspaceHost implements WorkspaceHost {
     return gitCommit(payload.cwd, payload)
   }
 
-  readBinary(filePath: string): Promise<Result<ReadBinaryResult, AppError>> {
-    return readBinaryFileByPath(filePath)
+  readBinary(
+    filePath: string,
+    options?: ReadBinaryFileOptions,
+  ): Promise<Result<ReadBinaryResult, AppError>> {
+    return readBinaryFileByPath(filePath, options)
   }
 
   readImage(filePath: string): Promise<Result<ReadImageResult, AppError>> {

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,24 +42,27 @@ function okUniver() {
 describe('Univer 画布预览', () => {
   let host: HTMLDivElement
   let root: Root
+  let queryClient: QueryClient
 
   beforeEach(() => {
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
+    queryClient = new QueryClient()
     createUniver.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
   afterEach(() => {
     act(() => root.unmount())
+    queryClient.clear()
     host.remove()
     vi.restoreAllMocks()
   })
 
   async function render(props: Record<string, unknown> = {}) {
     await act(async () => {
-      root.render(createElement(UniverSheetViewer, { workbook: workbook(), filePath: '/tmp/a.xlsx', readOnly: true, ...props }))
+      root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(UniverSheetViewer, { workbook: workbook(), filePath: '/tmp/a.xlsx', readOnly: true, ...props })))
       await Promise.resolve()
     })
   }

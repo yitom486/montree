@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,21 +26,24 @@ function cellInputs(host: HTMLElement): HTMLInputElement[] {
 describe('电子表格网格体验', () => {
   let host: HTMLDivElement
   let root: Root
+  let queryClient: QueryClient
 
   beforeEach(() => {
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
+    queryClient = new QueryClient()
   })
 
   afterEach(() => {
     act(() => root.unmount())
+    queryClient.clear()
     host.remove()
   })
 
   async function render(content: string, filePath = '/tmp/sheet.csv') {
     await act(async () => {
-      root.render(createElement(SpreadsheetViewer, { filePath, content }))
+      root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(SpreadsheetViewer, { filePath, content })))
       await Promise.resolve()
     })
   }

@@ -12,6 +12,7 @@ import type { AgentInspectionAPI } from '../contracts/agent-inspection'
 import type { HtmlPreviewAPI } from '../contracts/html-preview'
 import type { InlineCompletionAPI } from '../contracts/inline-completion'
 import type { FileDropAPI } from '../contracts/file-drop'
+import type { BinaryDocumentOpenAPI } from '../contracts/binary-document-open'
 import type {
   WebDocFetchPayloadWithMarkdown,
   WebDocFetchResultWithMarkdown,
@@ -43,6 +44,7 @@ declare global {
     montreeHtmlPreview?: HtmlPreviewAPI
     montreeInlineCompletion?: InlineCompletionAPI
     montreeFileDrop?: FileDropAPI
+    montreeBinaryDocumentOpen?: BinaryDocumentOpenAPI
   }
 }
 

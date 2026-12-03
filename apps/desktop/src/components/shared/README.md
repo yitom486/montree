@@ -12,6 +12,7 @@
 | `TtsSettingsSection` | 语音朗读（TTS）配置：Google Gemini / 微软 Azure Speech / Local OpenAI / 服务默认切换、双 Key 容灾、Region/音色选择、试听与本地缓存管理 |
 | `QuickOpenDialog` | 全局快速切换文件对话框（Ctrl+P） |
 | `UnsavedChangesDialog` / `DraftRecoveryDialog` | 未保存确认、草稿恢复 |
+| `BinaryDocumentOpenStatus.tsx` | 二进制文档打开确认、读取进度与失败重试 |
 | `ErrorLogDialog` / `ErrorBanner` | 错误日志与横幅 |
 | `AppErrorBoundary` / `PaneErrorBoundary` | 应用级 / 分栏级错误边界 |
 | `AnchoredSurface` | BeUI Morph 风格浮层壳：Radix 虚拟锚点、碰撞避让、焦点与关闭管理，供阅读标记预览和操作共用 |

@@ -5,8 +5,8 @@ import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core'
 import zhCN from '@univerjs/preset-sheets-core/locales/zh-CN'
 import enUS from '@univerjs/preset-sheets-core/locales/en-US'
 import '@univerjs/preset-sheets-core/lib/index.css'
-import { fileApi } from '@/api/file-api'
-import { isOk } from '@yitom/contracts'
+import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { Button } from '@/components/ui/button'
 import { FileSpreadsheet, Loader2, AlertCircle, RefreshCw } from 'lucide-react'
@@ -42,6 +42,7 @@ export function UniverSheetViewer({
   const [retryNonce, setRetryNonce] = useState(0)
 
   const isBinaryExcel = filePath?.endsWith('.xlsx') || filePath?.endsWith('.xls')
+  const binaryOpen = useBinaryDocumentOpen(isBinaryExcel && !workbook ? filePath : undefined)
   const fileName = filePath?.split(/[/\\]/).pop() ?? '电子表格'
 
   useEffect(() => {
@@ -70,15 +71,11 @@ export function UniverSheetViewer({
         if (workbook) {
           workbookData = workbook
         } else if (isBinaryExcel && filePath) {
-          const res = await fileApi.readBinaryFile(filePath)
-          if (!isOk(res)) {
-            if (!isCancelled) {
-              setError(res.error.message || '无法读取 Excel 表格文件')
-              setLoading(false)
-            }
+          if (binaryOpen.status !== 'ready' || !binaryOpen.data) {
+            if (!isCancelled) setLoading(false)
             return
           }
-          workbookData = XLSX.read(res.value.data.buffer, { type: 'buffer' })
+          workbookData = XLSX.read(binaryOpen.data.data.buffer, { type: 'buffer' })
           new FormulaEvaluator(workbookData).evaluateAll()
         } else {
           // CSV / TSV 纯文本
@@ -191,7 +188,7 @@ export function UniverSheetViewer({
         univerInstanceRef.current = null
       }
     }
-  }, [filePath, content, isBinaryExcel, theme, fileName, workbook, readOnly, revision, retryNonce])
+  }, [filePath, content, isBinaryExcel, theme, fileName, workbook, readOnly, revision, retryNonce, binaryOpen.status, binaryOpen.data])
 
   return (
     <div className={cn('relative flex h-full w-full flex-col bg-background text-foreground', className)}>
@@ -231,12 +228,18 @@ export function UniverSheetViewer({
 
       {/* 主画布容器 */}
       <div className="relative flex-1 overflow-hidden">
-        {loading && (
+        {!workbook && binaryOpen.status !== 'idle' && binaryOpen.status !== 'ready' ? (
+          <BinaryDocumentOpenStatus
+            label=" 表格"
+            open={binaryOpen}
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/80 p-6 text-center backdrop-blur-xs"
+          />
+        ) : loading ? (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-xs">
             <Loader2 className="size-6 animate-spin text-primary" />
             <span className="text-xs text-muted-foreground">正在加载 Univer Canvas 渲染引擎...</span>
           </div>
-        )}
+        ) : null}
 
         {error && (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">

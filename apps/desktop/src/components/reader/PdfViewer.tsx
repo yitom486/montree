@@ -15,6 +15,7 @@ import { SelectionToolbar } from '@/components/reader/SelectionToolbar'
 import { TranslationCard } from '@/components/reader/TranslationCard'
 import { DeepAnswerDialog } from '@/components/reader/DeepAnswerDialog'
 import { useReaderBinary } from '@/hooks/reader/useReaderBinary'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { useReadingMarkInspector } from '@/hooks/reader/useReadingMarkInspector'
 import { useReadingMarks } from '@/hooks/reader/useReadingMarks'
 import { usePdfPageOcr } from '@/hooks/reader/usePdfPageOcr'
@@ -62,8 +63,8 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
     tocLifecycleRef.current = new TocDocLifecycle()
   }
 
-  const { data, isLoading, isFetching, error, refetch } = useReaderBinary(filePath)
-  const isBinaryLoading = isLoading || (isFetching && !data)
+  const binaryOpen = useReaderBinary(filePath)
+  const { data, error, isLoading: isBinaryLoading, retry: retryBinary } = binaryOpen
   const fileFingerprint = useMemo(
     () => (data ? buildReadingFileFingerprint(filePath, data.data.byteLength) : ''),
     [data, filePath],
@@ -127,8 +128,8 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
   const handleRetryPdfLoad = useCallback(() => {
     const shouldRefetchBinary = session.loadError?.kind === 'read' || !data
     session.retryLoad()
-    if (shouldRefetchBinary) void refetch()
-  }, [data, refetch, session])
+    if (shouldRefetchBinary) retryBinary()
+  }, [data, retryBinary, session])
 
   // 3. OCR 目录管理器
   const ocrTocManager = usePdfOcrTocManager({
@@ -576,7 +577,9 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
             onMouseLeave={handlePdfMarkHoverLeave}
           >
             <PaneErrorBoundary name="PDF 阅读" filePath={filePath}>
-              {pdfPhase !== 'ready' ? (
+              {binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+                <BinaryDocumentOpenStatus label=" PDF" open={binaryOpen} />
+              ) : pdfPhase !== 'ready' ? (
                 <PdfLoadFallback
                   phase={pdfPhase}
                   message={session.loadError?.message}
