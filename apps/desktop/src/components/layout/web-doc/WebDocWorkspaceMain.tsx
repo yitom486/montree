@@ -1,16 +1,24 @@
 import { WorkspaceDocumentArea } from '@/components/layout/WorkspaceDocumentArea'
-import { Suspense, forwardRef, lazy, useImperativeHandle, useRef } from 'react'
-import { ArrowLeft, Loader2, MessageSquare } from 'lucide-react'
+import { Suspense, forwardRef, lazy, useCallback, useImperativeHandle, useRef } from 'react'
+import { ArrowLeft, BookOpen, Globe, Loader2, MessageSquare } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { normalizeWebDocInputUrl, stripWebDocFragment } from '@montree/web-doc'
 import type { WebDocViewerHandle } from '@/components/reader/WebDocViewer'
+import { WebDocBrowserView } from '@/components/reader/WebDocBrowserView'
 import { WebDocAddressBar } from '@/components/layout/web-doc/WebDocAddressBar'
 import type { EditorOutlineState } from '@/components/layout/main/EditorWorkspaceMain'
 import type { MarkdownHeading } from '@/lib/editor/markdown-headings'
 import { Button } from '@/components/ui/button'
+import { queryKeys } from '@/api/query-keys'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useLibraryStore, useLibraryUi } from '@/stores/library-store'
-import { useWebDocPage } from '@/hooks/reader/useWebDocPage'
+import { useWebDocStore } from '@/stores/web-doc-store'
+import { buildWebDocPageDataFromHtml, useWebDocPage } from '@/hooks/reader/useWebDocPage'
 import { useHnDiscussionLookup } from '@/hooks/reader/useHnDiscussionLookup'
 import { identifyDiscussionProvider } from '@/lib/reader/web-doc/discussion-link'
+import { cn } from '@/lib/utils'
+import type { WebDocBrowserExtractedPage } from '../../../../contracts/web-doc'
 
 import type { AppTheme } from '@/stores/editor-ui-store'
 
@@ -40,6 +48,11 @@ export const WebDocWorkspaceMain = forwardRef<WebDocWorkspaceMainHandle, WebDocW
     ref,
   ) {
     const viewerRef = useRef<WebDocViewerHandle>(null)
+    const queryClient = useQueryClient()
+    const viewMode = useWebDocStore((s) => s.viewMode)
+    const setViewMode = useWebDocStore((s) => s.setViewMode)
+    const openWebDocPage = useWebDocStore((s) => s.openPage)
+    const syncBrowserUrl = useWebDocStore((s) => s.syncBrowserUrl)
     const setIsLibraryOpen = useReaderHudUiStore((s) => s.setIsLibraryOpen)
     const returnContext = useLibraryUi((s) => s.returnContext)
     const clearReturnContext = useLibraryStore((s) => s.clearReturnContext)
@@ -52,7 +65,24 @@ export const WebDocWorkspaceMain = forwardRef<WebDocWorkspaceMainHandle, WebDocW
       [],
     )
 
-    const { data: pageData } = useWebDocPage(pageUrl)
+    const { data: pageData } = useWebDocPage(viewMode === 'reader' ? pageUrl : null)
+
+    const handleExtractedToReader = useCallback(
+      async (extracted: WebDocBrowserExtractedPage) => {
+        const targetUrl = normalizeWebDocInputUrl(extracted.url) ?? pageUrl
+        const docUrl = stripWebDocFragment(targetUrl)
+        try {
+          const built = await buildWebDocPageDataFromHtml(extracted.html, targetUrl)
+          queryClient.setQueryData(queryKeys.webDocPage(docUrl), built)
+          openWebDocPage(targetUrl)
+          setViewMode('reader')
+          toast.success('已提取正文并切换至阅读模式')
+        } catch (cause) {
+          toast.error(cause instanceof Error ? cause.message : '解析提取的网页内容失败')
+        }
+      },
+      [openWebDocPage, pageUrl, queryClient, setViewMode],
+    )
     const setReturnContext = useLibraryStore((s) => s.setReturnContext)
     const pageUrlWithoutFragment = pageUrl.split('#')[0]
 
@@ -194,27 +224,76 @@ export const WebDocWorkspaceMain = forwardRef<WebDocWorkspaceMainHandle, WebDocW
             recentUrls={recentUrls}
             onNavigate={(nextUrl) => {
               cleanContextOnNavigate(nextUrl)
+              if (viewMode === 'browser') {
+                openWebDocPage(nextUrl, { preserveViewMode: true })
+                return
+              }
               onNavigateUrl(nextUrl)
             }}
           />
+          <div
+            role="group"
+            aria-label="在线文档浏览模式"
+            className="flex shrink-0 items-center rounded-md border border-border/70 bg-muted/40 p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === 'reader'}
+              onClick={() => setViewMode('reader')}
+              className={cn(
+                'inline-flex h-6 items-center gap-1 rounded px-2 text-xs font-medium transition-colors',
+                viewMode === 'reader'
+                  ? 'bg-background text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+              title="纯净阅读模式（支持批注、主题、朗读与目录）"
+            >
+              <BookOpen className="size-3" />
+              <span>阅读</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'browser'}
+              onClick={() => setViewMode('browser')}
+              className={cn(
+                'inline-flex h-6 items-center gap-1 rounded px-2 text-xs font-medium transition-colors',
+                viewMode === 'browser'
+                  ? 'bg-background text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+              title="原网页模式（用于通过人机验证、登录站点或查看动态页面）"
+            >
+              <Globe className="size-3" />
+              <span>原网页</span>
+            </button>
+          </div>
         </div>
         <WorkspaceDocumentArea>
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center text-muted-foreground">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                正在加载在线文档阅读器…
-              </div>
-            }
-          >
-            <WebDocViewer
-              ref={viewerRef}
+          {viewMode === 'browser' ? (
+            <WebDocBrowserView
               pageUrl={pageUrl}
-              theme={theme}
-              onOutlineChange={onOutlineChange}
-              workspaceRoot={workspaceRoot}
+              onUrlChanged={syncBrowserUrl}
+              onExtractedToReader={handleExtractedToReader}
             />
-          </Suspense>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center text-muted-foreground">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  正在加载在线文档阅读器…
+                </div>
+              }
+            >
+              <WebDocViewer
+                ref={viewerRef}
+                pageUrl={pageUrl}
+                theme={theme}
+                onOutlineChange={onOutlineChange}
+                workspaceRoot={workspaceRoot}
+                onSwitchToBrowser={() => setViewMode('browser')}
+              />
+            </Suspense>
+          )}
         </WorkspaceDocumentArea>
         {activeDiscussion && !isViewingDiscussion && (
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-muted/30 px-3 py-2">

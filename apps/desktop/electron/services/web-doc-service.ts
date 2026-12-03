@@ -6,11 +6,13 @@ import type {
   WebDocDiscoverTocResult,
   WebDocTocEntry,
 } from '@yitom/contracts'
-import type {
-  WebDocFetchPayloadWithMarkdown,
-  WebDocFetchResultWithMarkdown,
-  WebDocMarkdownSource,
-  WebDocImagePayload, WebDocImageResult,
+import {
+  WEB_DOC_BROWSER_PARTITION,
+  type WebDocFetchPayloadWithMarkdown,
+  type WebDocFetchResultWithMarkdown,
+  type WebDocMarkdownSource,
+  type WebDocImagePayload,
+  type WebDocImageResult,
 } from '../../contracts/web-doc'
 import {
   extractGenericWebDocToc,
@@ -49,6 +51,23 @@ const WEB_DOC_USER_AGENT =
  */
 function isHackerNewsItemUrl(url: URL): boolean {
   return url.hostname === 'news.ycombinator.com' && url.pathname === '/item'
+}
+
+function isLobstersStoryUrl(url: URL): boolean {
+  return (url.hostname === 'lobste.rs' || url.hostname === 'www.lobste.rs') && /^\/s\/[a-z0-9]+/i.test(url.pathname)
+}
+
+function lobstersPageTitle(html: string): string {
+  const raw = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ''
+  return raw
+    .replace(/\s*\|\s*Lobsters\s*$/i, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function hackerNewsPageTitle(html: string): string {
@@ -123,10 +142,8 @@ function resolveMarkdownAlternateUrl(
   return null
 }
 
-/**
- * 重定向逐跳重验协议与主机；显式本机文档只继承初始同源权限，公网不能转入本机。
- */
-async function fetchWebDocResponse(
+async function fetchWithFetcher(
+  fetcher: typeof fetch,
   initialUrl: string,
   headers: Record<string, string>,
   localOrigin?: string,
@@ -139,7 +156,7 @@ async function fetchWebDocResponse(
 
     let response: Response
     try {
-      response = await fetch(current, {
+      response = await fetcher(current, {
         signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
         redirect: 'manual',
         headers,
@@ -168,6 +185,42 @@ async function fetchWebDocResponse(
   throw new Error('重定向处理异常')
 }
 
+/**
+ * 重定向逐跳重验协议与主机；显式本机文档只继承初始同源权限，公网不能转入本机。
+ */
+async function fetchWebDocResponse(
+  initialUrl: string,
+  headers: Record<string, string>,
+  localOrigin?: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetchWithFetcher(fetch, initialUrl, headers, localOrigin, signal)
+}
+
+/** 图片遇 401/403 时，复用原网页模式的持久化会话分区重试（仅在 Electron 主进程内生效） */
+async function tryFetchImageWithBrowserSession(
+  initialUrl: string,
+  headers: Record<string, string>,
+  localOrigin?: string,
+  signal?: AbortSignal,
+): Promise<Response | null> {
+  if (!process.versions?.electron) return null
+  try {
+    const { session } = await import('electron')
+    const ses = session.fromPartition(WEB_DOC_BROWSER_PARTITION)
+    if (typeof ses.fetch !== 'function') return null
+    return await fetchWithFetcher(
+      (input, init) => ses.fetch(String(input), init as RequestInit),
+      initialUrl,
+      headers,
+      localOrigin,
+      signal,
+    )
+  } catch {
+    return null
+  }
+}
+
 const IMAGE_MAX_BYTES = 12 * 1024 * 1024
 const IMAGE_CACHE_MAX_BYTES = 32 * 1024 * 1024
 const imageCache = new Map<string, { result: WebDocImageResult; expires: number; bytes: number }>()
@@ -192,7 +245,23 @@ export async function fetchWebDocImage(payload: WebDocImagePayload): Promise<Res
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), WEB_DOC_FETCH_TIMEOUT_MS)
       try {
-        const response = await fetchWebDocResponse(url, { ...webDocHtmlHeaders(), Accept: 'image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8' }, localOrigin, controller.signal)
+        const imageHeaders = {
+          ...webDocHtmlHeaders(),
+          Accept: 'image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8',
+        }
+        let response = await fetchWebDocResponse(url, imageHeaders, localOrigin, controller.signal)
+        if (!response.ok && (response.status === 401 || response.status === 403)) {
+          const sessionResponse = await tryFetchImageWithBrowserSession(
+            url,
+            { ...imageHeaders, Referer: payload.pageUrl },
+            localOrigin,
+            controller.signal,
+          )
+          if (sessionResponse) {
+            await response.body?.cancel().catch(() => undefined)
+            response = sessionResponse
+          }
+        }
         if (!response.ok) { await response.body?.cancel(); return toFetchError(httpStatusErrorMessage(response.status)) }
         const type = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         if (!/^image\/(png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon|vnd\.microsoft\.icon)$/.test(type)) {
@@ -378,9 +447,16 @@ export async function discoverWebDocToc(
   try {
     const pageUrl = new URL(fetchResult.value.url)
     const siteId = resolveWebDocSiteId(pageUrl)
-    // HN 讨论页单页成文：不要抓同源链接当目录
+    // HN / Lobsters 讨论页单页成文：不要抓同源链接当目录
     if (isHackerNewsItemUrl(pageUrl)) {
       const label = hackerNewsPageTitle(fetchResult.value.html)
+      return ok({
+        siteId,
+        entries: label ? [{ href: fetchResult.value.url, label, level: 1 }] : [],
+      })
+    }
+    if (isLobstersStoryUrl(pageUrl)) {
+      const label = lobstersPageTitle(fetchResult.value.html)
       return ok({
         siteId,
         entries: label ? [{ href: fetchResult.value.url, label, level: 1 }] : [],

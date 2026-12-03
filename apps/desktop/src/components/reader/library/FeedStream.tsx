@@ -45,6 +45,7 @@ import {
 } from '@/stores/library-store'
 import { FeedRow } from './FeedRow'
 import { formatClock } from './format'
+import { registerReaderContent } from '@/lib/agent/context/reader-content-registry'
 
 interface FeedStreamProps {
   searchQuery: string
@@ -196,6 +197,90 @@ export function FeedStream({
     })
   }, [allItems, searchQuery, unreadOnly, readItemKeys])
 
+  // 将当前「发现」资讯列表注册给顶层 montree_read，供右侧 AI 直接阅读并推荐值得看的文章
+  useEffect(() => {
+    const channelLabel = channels.find((c) => c.id === feedChannel)?.label ?? feedChannel
+    const path = 'montree://library/discover'
+    const unitLabel = `阅读馆 · 发现 — ${source.label} · ${channelLabel}`
+    const readSet = new Set(readItemKeys)
+    const laterSet = new Set(readLaterItems.map((entry) => entry.id))
+    const shelfSet = new Set(shelfItems.map((entry) => entry.id))
+
+    const buildFeedListText = (): string => {
+      const filters: string[] = []
+      if (unreadOnly) filters.push('仅未读')
+      if (searchQuery.trim()) filters.push(`搜索：${searchQuery.trim()}`)
+      const filterSuffix = filters.length > 0 ? ` · ${filters.join(' / ')}` : ''
+      const header = `# ${unitLabel}（共 ${items.length} 条${filterSuffix}）`
+      if (isPending && items.length === 0) {
+        return `${header}\n\n（正在加载资讯列表…）`
+      }
+      if (isError && items.length === 0) {
+        return `${header}\n\n（加载失败：${error instanceof Error ? error.message : '网络错误'}）`
+      }
+      if (items.length === 0) {
+        return `${header}\n\n（当前筛选下暂无条目）`
+      }
+      const lines = items.map((item, idx) => {
+        const key = feedItemKey(item.source, item.id)
+        const flags: string[] = []
+        flags.push(readSet.has(key) ? '已读' : '未读')
+        if (laterSet.has(key)) flags.push('已加稍后阅读')
+        if (shelfSet.has(key)) flags.push('已入书架')
+        const dateStr = item.createdAt
+          ? new Date(item.createdAt * 1000).toISOString().slice(0, 10)
+          : ''
+        const meta = [
+          item.domain ? `域名: ${item.domain}` : '',
+          item.author && item.author !== 'unknown' ? `作者: ${item.author}` : '',
+          item.points > 0 ? `${item.points} 分` : '',
+          item.comments > 0 ? `${item.comments} 条评论` : '',
+          dateStr,
+          flags.join(' / '),
+        ]
+          .filter(Boolean)
+          .join(' | ')
+        const parts = [`${idx + 1}. ${item.title}`, `   ${meta}`]
+        if (item.url) parts.push(`   原文: ${item.url}`)
+        if (item.discussionUrl && item.discussionUrl !== item.url) {
+          parts.push(`   讨论: ${item.discussionUrl}`)
+        }
+        if (item.text) {
+          const snippet = item.text.replace(/\s+/g, ' ').trim().slice(0, 180)
+          if (snippet) parts.push(`   摘要: ${snippet}`)
+        }
+        return parts.join('\n')
+      })
+      return `${header}\n\n${lines.join('\n\n')}`
+    }
+
+    return registerReaderContent({
+      filePath: path,
+      getCurrentText: buildFeedListText,
+      getViewportText: buildFeedListText,
+      getUnits: () => [{ label: unitLabel, level: 1, href: path }],
+      getCurrentUnitIndex: () => 0,
+      iterateUnits: async function* () {
+        yield { label: unitLabel, flatIndex: 0, text: buildFeedListText(), href: path }
+      },
+      getUnitByIndex: (flatIndex) =>
+        flatIndex === 0 ? { label: unitLabel, flatIndex: 0, text: buildFeedListText(), href: path } : null,
+    })
+  }, [
+    channels,
+    error,
+    feedChannel,
+    isError,
+    isPending,
+    items,
+    readItemKeys,
+    readLaterItems,
+    searchQuery,
+    shelfItems,
+    source.label,
+    unreadOnly,
+  ])
+
   const handleRefresh = async () => {
     const failure = await refresh()
     if (failure) toast.error('刷新失败', { description: failure.message })
@@ -314,10 +399,10 @@ export function FeedStream({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <Tabs value={feedChannel} onValueChange={setFeedChannel}>
-          <TabsList className="h-8 bg-muted/70 p-0.5">
+        <Tabs value={feedChannel} onValueChange={setFeedChannel} className="min-w-0">
+          <TabsList className="h-auto flex-wrap bg-muted/70 p-0.5">
             {channels.map((channel) => (
-              <TabsTrigger key={channel.id} value={channel.id} className="h-7 px-3 text-xs">
+              <TabsTrigger key={channel.id} value={channel.id} className="h-7 px-2.5 text-xs">
                 {channel.label}
               </TabsTrigger>
             ))}

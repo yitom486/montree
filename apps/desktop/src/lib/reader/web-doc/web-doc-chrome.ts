@@ -652,10 +652,13 @@ export function normalizeWebDocStandaloneFigures(root: HTMLElement): void {
   const doc = root.ownerDocument
   for (const img of Array.from(root.querySelectorAll('img'))) {
     if (img.closest('figure')) continue
-    // 追踪像素跳过（宽高俱全且 ≤2px）
+    // 追踪像素与论坛小头像/表情/徽标跳过，不提升为独立居中插图
     const w = Number(img.getAttribute('width') ?? NaN)
     const h = Number(img.getAttribute('height') ?? NaN)
-    if (Number.isFinite(w) && Number.isFinite(h) && w <= 2 && h <= 2) continue
+    if (Number.isFinite(w) && Number.isFinite(h) && w <= 48 && h <= 48) continue
+    const imgClass = (img.getAttribute('class') ?? '').toLowerCase()
+    const imgSrc = (img.getAttribute('src') ?? '').toLowerCase()
+    if (/\b(avatar|gravatar|emoji|favicon|icon)\b/.test(imgClass) || /\/avatars?\//.test(imgSrc)) continue
     // 向上穿过透明包装（span/picture/纯图链接），要求每层除本链外无实质内容
     let top: Element = img
     let parent = img.parentElement

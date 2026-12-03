@@ -25,7 +25,11 @@ export async function readSelectionWithContext(): Promise<SelectionContextResult
     const selection = target.ranges.map((range) => range.text).join('\n')
     return { selection, excerpt: selection, expanded: false, selectionLength: selection.length, target }
   }
-  const selection = readSelectionText()
+  let selection = readSelectionText()
+  if (!selection && provider?.getSelectionTextAsync) {
+    const asyncText = (await provider.getSelectionTextAsync())?.trim()
+    if (asyncText) selection = asyncText
+  }
   if (!selection) {
     throw new Error('当前没有选中文本')
   }

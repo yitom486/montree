@@ -415,4 +415,59 @@ describe('feed-service', () => {
       expect.objectContaining({ signal: expect.anything() }),
     )
   })
+
+  it('DeepSeek 频道解析官方中文更新日志并优先指向新闻页或锚点', async () => {
+    const html = `<!doctype html><html><body><div class="theme-doc-markdown markdown">
+      <h1>更新日志</h1>
+      <h2 id="时间-2026-11-13">时间: 2026-11-13<a href="#时间-2026-11-13">​</a></h2>
+      <h3 id="发布全家桶应用-api">发布全家桶应用 API<a href="#发布全家桶应用-api">​</a></h3>
+      <p>今天，我们把联网搜索与文件输入等能力开放给开发者。</p>
+      <p>详情见 <a href="/zh-cn/news/news261113/">新闻</a>。</p>
+      <h2 id="时间-2026-10-17">时间: 2026-10-17</h2>
+      <h3 id="开放自研搜索-api">开放自研搜索 API</h3>
+      <p>开放自研搜索接口。</p>
+    </div></body></html>`
+    const fetchImpl = vi.fn(async () => textResponse(html)) as unknown as typeof fetch
+
+    const result = await fetchFeed({ source: 'ai', channel: 'deepseek', limit: 10 }, { fetchImpl })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.items).toHaveLength(2)
+    expect(result.value.items[0]).toMatchObject({
+      source: 'ai',
+      title: '发布全家桶应用 API',
+      author: 'DeepSeek',
+      url: 'https://api-docs.deepseek.com/zh-cn/news/news261113/',
+    })
+    expect(result.value.items[0]?.text).toContain('联网搜索')
+    expect(result.value.items[1]?.url).toContain('https://api-docs.deepseek.com/zh-cn/updates#')
+  })
+
+  it('GitHub 工程与 GitHub AI 频道使用官方 RSS 源', async () => {
+    const fetchImpl = vi.fn(async () =>
+      textResponse(`<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>The GitHub Blog</title>
+          <item>
+            <title>Scaling GitHub Engineering</title>
+            <link>https://github.blog/engineering/scaling/</link>
+            <pubDate>Tue, 02 Dec 2026 10:00:00 +0000</pubDate>
+          </item>
+        </channel></rss>`),
+    ) as unknown as typeof fetch
+
+    const eng = await fetchFeed({ source: 'rss', channel: 'github-engineering', limit: 5 }, { fetchImpl })
+    expect(eng.ok).toBe(true)
+    if (eng.ok) expect(eng.value.items[0]?.domain).toBe('github.blog')
+
+    const ai = await fetchFeed({ source: 'ai', channel: 'github-ai', limit: 5 }, { fetchImpl })
+    expect(ai.ok).toBe(true)
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://github.blog/engineering/feed/',
+      expect.anything(),
+    )
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://github.blog/ai-and-ml/feed/',
+      expect.anything(),
+    )
+  })
 })

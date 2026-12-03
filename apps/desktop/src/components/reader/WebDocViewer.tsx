@@ -6,7 +6,8 @@ import {
   useMemo,
   useRef,
 } from 'react'
-import { Loader2 } from 'lucide-react'
+import { ExternalLink, Globe, Loader2, RefreshCw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { useQueryClient } from '@tanstack/react-query'
 import { PaneErrorBoundary } from '@/components/shared/PaneErrorBoundary'
 import { AnnotationNoteDialog } from '@/components/reader/AnnotationNoteDialog'
@@ -50,10 +51,12 @@ interface WebDocViewerProps {
   onOutlineChange?: (state: EditorOutlineState) => void
   /** 透传给内框 docked 侧栏，供 Agent 会话 cwd */
   workspaceRoot?: string
+  /** 切入原网页模式（用于 403 / 人机验证 / 登录墙 / SPA 页面） */
+  onSwitchToBrowser?: () => void
 }
 
 export const WebDocViewer = forwardRef<WebDocViewerHandle, WebDocViewerProps>(
-  function WebDocViewer({ pageUrl, theme, onOutlineChange, workspaceRoot }, ref) {
+  function WebDocViewer({ pageUrl, theme, onOutlineChange, workspaceRoot, onSwitchToBrowser }, ref) {
     const iframeRef = useRef<HTMLIFrameElement>(null)
     const queryClient = useQueryClient()
 
@@ -267,8 +270,29 @@ export const WebDocViewer = forwardRef<WebDocViewerHandle, WebDocViewerProps>(
             </div>
           ) : null}
           {error && !data ? (
-            <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              {error.message}
+            <div className="absolute inset-0 flex items-center justify-center px-6">
+              <div className="flex max-w-md flex-col items-center gap-3 text-center">
+                <p className="text-sm font-medium text-foreground">{error.message}</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  若目标站点开启了人机验证、需要登录或依赖动态脚本渲染，可先切换到原网页模式完成浏览或验证，再一键提取到阅读器。
+                </p>
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                  {onSwitchToBrowser ? (
+                    <Button type="button" size="sm" className="gap-1.5" onClick={onSwitchToBrowser}>
+                      <Globe className="size-3.5" />
+                      切换到原网页
+                    </Button>
+                  ) : null}
+                  <Button type="button" size="sm" variant="secondary" className="gap-1.5" onClick={handleReload}>
+                    <RefreshCw className="size-3.5" />
+                    重试
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" className="gap-1.5" onClick={handleOpenInBrowser}>
+                    <ExternalLink className="size-3.5" />
+                    系统浏览器打开
+                  </Button>
+                </div>
+              </div>
             </div>
           ) : null}
           <iframe
@@ -291,6 +315,9 @@ export const WebDocViewer = forwardRef<WebDocViewerHandle, WebDocViewerProps>(
           onAddBookmark={() => void addPageBookmark()}
           menuItems={[
             { key: 'reload', label: '重新加载', disabled: isLoading || isFetching, onSelect: handleReload },
+            ...(onSwitchToBrowser
+              ? [{ key: 'switch-browser', label: '切换到原网页模式', onSelect: onSwitchToBrowser }]
+              : []),
             { key: 'open-browser', label: '在浏览器中打开', onSelect: handleOpenInBrowser },
             { key: 'export-markdown', label: '导出为 Markdown', disabled: !ready || !data, onSelect: () => void handleExportMarkdown() },
           ]}

@@ -13,7 +13,8 @@ import {
 import { ACP_V1_IPC, type AcpSnapshotProgressPayload } from '../../contracts/acp'
 import { currentAcpContext, getAcpContext, listAcpContexts, runInAcpContext, forgetAcpContext, type AcpContext } from '../services/acp/acp-context'
 import { disposeContextAcpProcesses } from '../services/acp/process-manager'
-import { captureReaderViewport } from '../services/reader-screenshot-service'
+import { captureFullWebContentsViewport, captureReaderViewport } from '../services/reader-screenshot-service'
+import { getActiveWebDocBrowserWebContents } from '../services/web-doc/web-doc-browser-manager'
 import { startWindowMcpServer, stopWindowMcpServers } from '../services/acp/mcp/stdio-server'
 import { handleSnapshotRequest } from '../services/acp/acp-bridges'
 import { ACP_ELICITATION_IPC, type ElicitationReply } from '../../contracts/acp-elicitation'
@@ -170,7 +171,12 @@ export function withAcpWindow<T>(sender: WebContents, callback: () => T, transla
           signal?.addEventListener('abort', onAbort, { once: true })
           send(IPC.ACP_SNAPSHOT_REQUEST, { requestId, resource, args })
         })
-        return resource === 'viewport-image' ? JSON.stringify(await captureReaderViewport(sender, content)) : content
+        if (resource !== 'viewport-image') return content
+        const liveBrowserWc = getActiveWebDocBrowserWebContents(sender.id)
+        if (liveBrowserWc) {
+          return JSON.stringify(await captureFullWebContentsViewport(liveBrowserWc, content))
+        }
+        return JSON.stringify(await captureReaderViewport(sender, content))
       })
       sender.once('destroyed', () => {
         runInAcpContext(context, () => cancelElicitations())

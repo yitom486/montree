@@ -47,7 +47,15 @@ import type {
   AcpProxySettings,
 } from '@yitom/contracts'
 import type { WebDocDiscoverTocPayload } from '@yitom/contracts'
-import { WEB_DOC_IMAGE_IPC, type WebDocImagePayload, type WebDocFetchPayloadWithMarkdown } from '../../contracts/web-doc'
+import {
+  WEB_DOC_BROWSER_IPC,
+  WEB_DOC_IMAGE_IPC,
+  type WebDocBrowserBoundsPayload,
+  type WebDocBrowserCommand,
+  type WebDocBrowserOpenPayload,
+  type WebDocFetchPayloadWithMarkdown,
+  type WebDocImagePayload,
+} from '../../contracts/web-doc'
 import { FILE_DROP_IPC } from '../../contracts/file-drop'
 import { APP_ZOOM_IPC, type AppZoomDirection } from '../../contracts/window-zoom'
 import { applyWindowZoom } from '../window/window-zoom'
@@ -203,6 +211,15 @@ import {
   fetchWebDocImage,
   parseWebDocUrlInput,
 } from '../services/web-doc-service'
+import {
+  clearWebDocBrowserSession,
+  closeWebDocBrowser,
+  extractWebDocBrowserPage,
+  openWebDocBrowser,
+  readWebDocBrowserSnapshot,
+  runWebDocBrowserCommand,
+  setWebDocBrowserBounds,
+} from '../services/web-doc/web-doc-browser-manager'
 import { findHnDiscussion } from '../services/hn-service'
 import { fetchFeed } from '../services/feed-service'
 import {
@@ -1063,6 +1080,48 @@ export function registerIpcHandlers(): void {
     const urlResult = parseWebDocUrlInput(payload?.url, true)
     if (!urlResult.ok) return urlResult
     return discoverWebDocToc({ url: urlResult.value })
+  })
+
+  // --- 在线文档原网页模式（WebContentsView，零 preload 持久化分区） ---
+  const requireWebDocBrowserOwner = (event: Electron.IpcMainInvokeEvent): BrowserWindow | null => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || event.senderFrame !== event.sender.mainFrame) return null
+    return win
+  }
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.open, (event, payload: WebDocBrowserOpenPayload) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口打开原网页视图' })
+    return openWebDocBrowser(win, payload)
+  })
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.setBounds, (event, payload: WebDocBrowserBoundsPayload) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口调整原网页视图布局' })
+    return setWebDocBrowserBounds(win, payload)
+  })
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.command, (event, action: WebDocBrowserCommand) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口控制原网页视图' })
+    return runWebDocBrowserCommand(win, action)
+  })
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.extractPage, (event) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口提取原网页内容' })
+    return extractWebDocBrowserPage(win)
+  })
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.readSnapshot, (event) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口读取原网页快照' })
+    return readWebDocBrowserSnapshot(win)
+  })
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.close, (event) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口关闭原网页视图' })
+    return closeWebDocBrowser(win)
+  })
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.clearSession, (event) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口清除网页登录态' })
+    return clearWebDocBrowserSession()
   })
 
   // --- PDF OCR：缓存、识别、组件下载 ---

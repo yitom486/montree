@@ -57,6 +57,7 @@ export const FEED_SOURCES: FeedSourceDefinition[] = [
       { id: 'ruanyifeng', label: '阮一峰' },
       { id: 'ars', label: 'Ars Technica' },
       { id: 'cloudflare', label: 'Cloudflare' },
+      { id: 'github-engineering', label: 'GitHub 工程' },
     ],
   },
   {
@@ -76,10 +77,12 @@ export const FEED_SOURCES: FeedSourceDefinition[] = [
     description: '模型厂商与研究团队的最新动态',
     channels: [
       { id: 'claude', label: 'Claude' },
+      { id: 'deepseek', label: 'DeepSeek' },
       { id: 'huggingface', label: 'Hugging Face' },
       { id: 'openai', label: 'OpenAI' },
       { id: 'deepmind', label: 'DeepMind' },
       { id: 'google-ai', label: 'Google AI' },
+      { id: 'github-ai', label: 'GitHub AI' },
       { id: 'bair', label: 'BAIR' },
       { id: 'import-ai', label: 'Import AI' },
     ],

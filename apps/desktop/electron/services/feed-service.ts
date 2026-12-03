@@ -24,7 +24,10 @@ const RSS_FEEDS: Record<string, string> = {
   ruanyifeng: 'https://www.ruanyifeng.com/blog/atom.xml',
   ars: 'https://feeds.arstechnica.com/arstechnica/index',
   cloudflare: 'https://blog.cloudflare.com/rss/',
+  'github-engineering': 'https://github.blog/engineering/feed/',
 }
+
+const DEEPSEEK_UPDATES_URL = 'https://api-docs.deepseek.com/zh-cn/updates'
 
 const AI_FEEDS: Record<string, string> = {
   claude: 'https://claude.dev/rss.xml',
@@ -32,6 +35,7 @@ const AI_FEEDS: Record<string, string> = {
   openai: 'https://openai.com/news/rss.xml',
   deepmind: 'https://deepmind.google/blog/rss.xml',
   'google-ai': 'https://blog.google/technology/ai/rss/',
+  'github-ai': 'https://github.blog/ai-and-ml/feed/',
   bair: 'https://bair.berkeley.edu/blog/feed.xml',
   'import-ai': 'https://importai.substack.com/feed',
 }
@@ -444,6 +448,84 @@ async function fetchRssLikePage(
   })
 }
 
+function stripHtmlText(raw: string): string {
+  return raw
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/\u200B/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * 解析 DeepSeek 官方文档更新日志页（Docusaurus 静态 HTML）：
+ * 按 `<h2>时间: YYYY-MM-DD</h2>` 分组，抽取其下每个 `<h3>` 发布条目标题、摘要，
+ * 优先指向独立 `/zh-cn/news/...` 新闻页，否则锚定到更新日志对应小节。
+ */
+export function parseDeepSeekUpdatesHtml(
+  html: string,
+  baseUrl: string,
+  limit: number,
+): FeedItem[] {
+  const start = html.indexOf('theme-doc-markdown')
+  const body = start >= 0 ? html.slice(start) : html
+  const headingRegex = /<h([23])\b([^>]*)>([\s\S]*?)<\/h\1>/gi
+  const matches = [...body.matchAll(headingRegex)]
+  const items: FeedItem[] = []
+  let currentDateSec = Math.floor(Date.now() / 1000)
+
+  for (let i = 0; i < matches.length && items.length < limit; i++) {
+    const match = matches[i]!
+    const level = match[1]
+    const attrs = match[2] ?? ''
+    const title = stripHtmlText(match[3] ?? '')
+    if (!title) continue
+
+    if (level === '2') {
+      const dateMatch = title.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/)
+      if (dateMatch) {
+        const iso = `${dateMatch[1]}-${dateMatch[2]!.padStart(2, '0')}-${dateMatch[3]!.padStart(2, '0')}T00:00:00Z`
+        const parsed = Date.parse(iso)
+        if (Number.isFinite(parsed)) currentDateSec = Math.floor(parsed / 1000)
+      }
+      continue
+    }
+
+    const sectionStart = (match.index ?? 0) + match[0].length
+    const sectionEnd = matches[i + 1]?.index ?? body.length
+    const sectionHtml = body.slice(sectionStart, sectionEnd)
+
+    const idAttr = attrs.match(/\bid="([^"]+)"/i)?.[1]?.trim()
+    const newsHref = sectionHtml.match(/<a[^>]+href="(\/(?:zh-cn\/)?news\/[^"]+)"/i)?.[1]?.trim()
+    const targetUrl = newsHref
+      ? new URL(newsHref, baseUrl).toString()
+      : idAttr
+        ? `${baseUrl.replace(/#.*$/, '')}#${encodeURIComponent(idAttr)}`
+        : baseUrl
+    const firstParagraph = sectionHtml.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1]
+    const snippet = firstParagraph ? stripHtmlText(firstParagraph).slice(0, 220) : null
+
+    items.push({
+      id: `${currentDateSec}:${idAttr || title}`,
+      source: 'ai',
+      title,
+      url: targetUrl,
+      domain: domainOf(targetUrl) ?? 'api-docs.deepseek.com',
+      points: 0,
+      author: 'DeepSeek',
+      createdAt: currentDateSec,
+      comments: 0,
+      discussionUrl: targetUrl,
+      text: snippet,
+    })
+  }
+  return items
+}
+
 async function fetchSourceItems(
   source: FeedSourceId,
   channel: string,
@@ -499,6 +581,15 @@ async function fetchSourceItems(
   }
 
   if (source === 'ai') {
+    if (channel === 'deepseek') {
+      if (page > 0) return ok({ items: [], hasMore: false })
+      const { text, finalUrl } = await fetchFeedText(DEEPSEEK_UPDATES_URL, deps.fetchImpl ?? fetch)
+      return ok({
+        items: parseDeepSeekUpdatesHtml(text, finalUrl || DEEPSEEK_UPDATES_URL, limit),
+        hasMore: false,
+        feedTitle: 'DeepSeek 官方动态',
+      })
+    }
     const feedUrl = AI_FEEDS[channel]
     if (!feedUrl) {
       return err({ code: 'INVALID_ARGUMENT', message: `未知的 AI 资讯源：${channel}` })

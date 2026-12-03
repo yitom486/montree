@@ -18,3 +18,20 @@ export async function captureReaderViewport(target: Pick<WebContents, 'capturePa
   if (data.byteLength > 8 * 1024 * 1024) throw new Error('阅读区截图过大，请缩小窗口后重试')
   return { documentPath: context.documentPath, mimeType: 'image/png', data: data.toString('base64'), ...image.getSize() }
 }
+
+/** 直接截取整块原网页 WebContentsView（Electron 主窗口 capturePage 不包含子 WebContentsView） */
+export async function captureFullWebContentsViewport(
+  target: Pick<WebContents, 'capturePage'>,
+  raw: string,
+): Promise<ReaderViewportImage> {
+  const context = JSON.parse(raw) as ReaderVisualContext
+  if (!context.documentPath) {
+    throw new Error('当前没有可截图的阅读区，请先打开文档')
+  }
+  let image = await target.capturePage()
+  if (image.isEmpty()) throw new Error('原网页视口截图为空，请恢复应用窗口后重试')
+  if (image.getSize().width > 1600) image = image.resize({ width: 1600 })
+  const data = image.toPNG()
+  if (data.byteLength > 8 * 1024 * 1024) throw new Error('原网页视口截图过大，请缩小窗口后重试')
+  return { documentPath: context.documentPath, mimeType: 'image/png', data: data.toString('base64'), ...image.getSize() }
+}

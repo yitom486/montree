@@ -22,6 +22,7 @@ import { ResourceSlotsView } from './library/ResourceSlotsView'
 import { ShelfView } from './library/ShelfView'
 import { extractDomain, getFileExt, getFileName } from './library/format'
 import { runViewTransition } from '@/lib/workspace/view-transition'
+import { registerReaderContent } from '@/lib/agent/context/reader-content-registry'
 
 export interface LibraryWorkspaceMainProps {
   /** 当前工作区根目录（供外部资源槽位下载目标选项使用） */
@@ -86,6 +87,85 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
 
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const scrollKey = `${activeTab}:${shelfFilter}`
+
+  // 书架 / 稍后阅读 / 最近 / 外部资源 接入统一只读 MCP（发现页由 FeedStream 提供更完整的实时条目列表）
+  useEffect(() => {
+    if (activeTab === 'discover') return
+    const query = searchQuery.trim().toLowerCase()
+    const path = `montree://library/${activeTab}`
+    const tabTitle = TABS.find((t) => t.id === activeTab)?.label ?? '阅读馆'
+    const buildText = (): string => {
+      if (activeTab === 'shelf') {
+        const rows = shelfItems.filter((item) => {
+          if (shelfFilter !== 'all' && item.kind !== shelfFilter) return false
+          if (!query) return true
+          return (
+            item.title.toLowerCase().includes(query) ||
+            item.authorOrSource.toLowerCase().includes(query) ||
+            item.target.toLowerCase().includes(query)
+          )
+        })
+        const header = `# 阅读馆 · 书架（共 ${rows.length} 项${query ? `，搜索：${searchQuery.trim()}` : ''}）`
+        if (rows.length === 0) return `${header}\n\n（当前列表为空）`
+        return [
+          header,
+          '',
+          ...rows.map((item, idx) =>
+            `${idx + 1}. ${item.title}\n   类型: ${item.format} | 来源/作者: ${item.authorOrSource}${item.points ? ` | ${item.points} 分` : ''}${item.commentsCount ? ` | ${item.commentsCount} 评论` : ''}\n   地址: ${item.target}${item.commentUrl ? `\n   讨论: ${item.commentUrl}` : ''}`,
+          ),
+        ].join('\n')
+      }
+      if (activeTab === 'later') {
+        const rows = readLaterItems.filter((item) => {
+          if (!query) return true
+          return (
+            item.title.toLowerCase().includes(query) ||
+            item.domain.toLowerCase().includes(query) ||
+            (item.author ?? '').toLowerCase().includes(query)
+          )
+        })
+        const header = `# 阅读馆 · 稍后阅读（共 ${rows.length} 项${query ? `，搜索：${searchQuery.trim()}` : ''}）`
+        if (rows.length === 0) return `${header}\n\n（当前列表为空）`
+        return [
+          header,
+          '',
+          ...rows.map((item, idx) =>
+            `${idx + 1}. ${item.title}\n   来源: ${item.domain}${item.author ? ` | 作者: ${item.author}` : ''}${item.points ? ` | ${item.points} 分` : ''}${item.commentsCount ? ` | ${item.commentsCount} 评论` : ''}\n   原文: ${item.url}${item.commentUrl ? `\n   讨论: ${item.commentUrl}` : ''}`,
+          ),
+        ].join('\n')
+      }
+      if (activeTab === 'recent') {
+        const webRows = recentWebUrls.filter((u) => !query || u.toLowerCase().includes(query))
+        const fileRows = recentFiles.filter((f) => !query || f.toLowerCase().includes(query))
+        const lines: string[] = [`# 阅读馆 · 最近阅读（本地 ${fileRows.length} 项 / 在线 ${webRows.length} 项）`, '']
+        if (webRows.length > 0) {
+          lines.push('## 最近在线文档')
+          webRows.forEach((url, idx) => lines.push(`${idx + 1}. ${url}`))
+          lines.push('')
+        }
+        if (fileRows.length > 0) {
+          lines.push('## 最近本地文档')
+          fileRows.forEach((fp, idx) => lines.push(`${idx + 1}. ${getFileName(fp)} (${fp})`))
+        }
+        return lines.join('\n').trim()
+      }
+      const domText = (scrollContainerRef.current?.innerText ?? '').replace(/\n{3,}/g, '\n\n').trim()
+      return `# 阅读馆 · ${tabTitle}\n\n${domText || '（当前列表为空）'}`
+    }
+
+    return registerReaderContent({
+      filePath: path,
+      getCurrentText: buildText,
+      getViewportText: buildText,
+      getUnits: () => [{ label: `阅读馆 · ${tabTitle}`, level: 1, href: path }],
+      getCurrentUnitIndex: () => 0,
+      iterateUnits: async function* () {
+        yield { label: `阅读馆 · ${tabTitle}`, flatIndex: 0, text: buildText(), href: path }
+      },
+      getUnitByIndex: (flatIndex) =>
+        flatIndex === 0 ? { label: `阅读馆 · ${tabTitle}`, flatIndex: 0, text: buildText(), href: path } : null,
+    })
+  }, [activeTab, readLaterItems, recentFiles, recentWebUrls, searchQuery, shelfFilter, shelfItems])
 
   useEffect(() => {
     const element = scrollContainerRef.current
@@ -309,6 +389,7 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
 
       <div
         ref={scrollContainerRef}
+        data-reader-viewport
         data-vt="library-content"
         onScroll={(event) => saveScrollOffset(scrollKey, event.currentTarget.scrollTop)}
         className="min-h-0 flex-1 overflow-y-auto"

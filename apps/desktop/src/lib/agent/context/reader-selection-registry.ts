@@ -10,6 +10,8 @@ export interface SelectionProvider {
   filePath: string
   /** 读取当前 DOM / 编辑器里的选区纯文本；无选区返回 null */
   getSelectionText: () => string | null
+  /** 跨进程视图（如原网页 WebContentsView）按需异步读取当前选区 */
+  getSelectionTextAsync?: () => Promise<string | null>
   getSelectionTarget?: () => DocumentSelection | null
 }
 

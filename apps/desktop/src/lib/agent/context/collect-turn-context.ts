@@ -5,6 +5,9 @@ import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
 import { useWebDocStore } from '@/stores/web-doc-store'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
+import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
+import { useLibraryStore, type LibraryPrimaryTab } from '@/stores/library-store'
+import { findFeedSource } from '../../../../contracts/feed'
 import type { MontreeActiveDocument, MontreeReadingState } from './turn-context'
 import { getDocumentTools } from './document-tool-registry'
 import { getReaderContentProvider } from './reader-content-registry'
@@ -61,7 +64,26 @@ function activeDocumentDisplayName(path: string, kind: MontreeActiveDocument['ki
   return baseName(path)
 }
 
+const LIBRARY_TAB_LABELS: Record<LibraryPrimaryTab, string> = {
+  discover: '发现',
+  shelf: '书架',
+  later: '稍后阅读',
+  recent: '最近阅读',
+  resources: '外部资源',
+}
+
 export function collectActiveDocument(): MontreeActiveDocument | null {
+  if (useReaderHudUiStore.getState().isLibraryOpen) {
+    const lib = useLibraryStore.getState()
+    const tabLabel = LIBRARY_TAB_LABELS[lib.activeTab] ?? '阅读馆'
+    const sourceSuffix =
+      lib.activeTab === 'discover' ? ` · ${findFeedSource(lib.feedSource).label}` : ''
+    return {
+      path: `montree://library/${lib.activeTab}`,
+      kind: 'web',
+      name: `阅读馆 · ${tabLabel}${sourceSuffix}`,
+    }
+  }
   const rawPath = useActiveDocumentStore.getState().filePath?.trim()
   if (!rawPath) {
     const isWebSurface = useAppSettingsStore.getState().lastActiveSurface === 'web-doc'

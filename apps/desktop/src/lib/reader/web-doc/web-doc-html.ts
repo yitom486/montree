@@ -60,6 +60,11 @@ import {
   extractHackerNewsTitle,
   isHackerNewsItemUrl,
 } from '@/lib/reader/web-doc/hn-discussion'
+import {
+  buildLobstersDiscussion,
+  extractLobstersTitle,
+  isLobstersStoryUrl,
+} from '@/lib/reader/web-doc/lobsters-discussion'
 
 const GENERIC_ARTICLE_SELECTORS = [
   'article.md-content__inner',
@@ -875,10 +880,14 @@ export function pickArticleRoot(
   if (siteId === 'hrtt-news') {
     return pickHrttArticleRoot(doc)
   }
-  // HN 讨论页没有正文图，占位图与缩进层级需要单独重建
+  // HN / Lobsters 讨论页没有正文图，占位图/小头像与缩进层级需要单独重建
   if (isHackerNewsItemUrl(pageUrl)) {
     const hn = buildHackerNewsDiscussion(doc, pageUrl!)
     if (hn) return hn
+  }
+  if (isLobstersStoryUrl(pageUrl)) {
+    const lobsters = buildLobstersDiscussion(doc, pageUrl!)
+    if (lobsters) return lobsters
   }
 
   const selectors = SITE_ARTICLE_SELECTORS[siteId] ?? GENERIC_ARTICLE_SELECTORS
@@ -1096,6 +1105,7 @@ export function extractWebDocArticle(
   const title =
     (siteId === 'people-daily-paper' ? extractPeopleDailyTitle(doc, pageUrl) : null) ??
     (isHackerNewsItemUrl(pageUrl) ? extractHackerNewsTitle(doc) : null) ??
+    (isLobstersStoryUrl(pageUrl) ? extractLobstersTitle(doc) : null) ??
     extractDocumentTitle(doc)
   return {
     title,

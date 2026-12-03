@@ -18,6 +18,22 @@ export interface WebDocPageData {
 
 import { logWebDoc } from '@/lib/reader/web-doc/web-doc-debug'
 
+/** 从已抓取或原网页提取的 HTML 构建阅读器数据（含 MDN 兼容表补全）。 */
+export async function buildWebDocPageDataFromHtml(
+  html: string,
+  pageUrl: string,
+): Promise<WebDocPageData> {
+  const siteId = resolveWebDocSiteId(pageUrl)
+  const content = buildWebDocPageContent(html, pageUrl, siteId)
+  // MDN 兼容性表格由客户端 BCD 数据渲染；补表失败时保留原文占位卡。
+  const bodyHtml = await enrichWebDocCompatTables(content.bodyHtml, pageUrl)
+  const enrichedContent = bodyHtml === content.bodyHtml ? content : { ...content, bodyHtml }
+  return {
+    pageUrl,
+    content: enrichedContent,
+  }
+}
+
 async function fetchWebDocPageData(pageUrl: string): Promise<WebDocPageData> {
   logWebDoc('fetch-start', { pageUrl })
   const result = await webDocApi.fetchPage({ url: pageUrl, preferMarkdown: true })
@@ -28,23 +44,24 @@ async function fetchWebDocPageData(pageUrl: string): Promise<WebDocPageData> {
 
   const siteId = resolveWebDocSiteId(result.value.url)
   const markdown = result.value.markdown?.text.trim() ? result.value.markdown : null
-  const content = markdown
-    ? buildWebDocPageContentFromMarkdown(markdown.text, result.value.url, siteId)
-    : buildWebDocPageContent(result.value.html, result.value.url, siteId)
-  // MDN 兼容性表格由客户端 BCD 数据渲染；补表失败时保留原文占位卡。
-  const bodyHtml = await enrichWebDocCompatTables(content.bodyHtml, result.value.url)
-  const enrichedContent = bodyHtml === content.bodyHtml ? content : { ...content, bodyHtml }
+  const pageData = markdown
+    ? await (async () => {
+        const content = buildWebDocPageContentFromMarkdown(markdown.text, result.value.url, siteId)
+        const bodyHtml = await enrichWebDocCompatTables(content.bodyHtml, result.value.url)
+        return {
+          pageUrl: result.value.url,
+          content: bodyHtml === content.bodyHtml ? content : { ...content, bodyHtml },
+        }
+      })()
+    : await buildWebDocPageDataFromHtml(result.value.html, result.value.url)
   logWebDoc('fetch-done', {
-    pageUrl: result.value.url,
-    siteId: enrichedContent.siteId,
-    title: enrichedContent.title,
-    bodyLen: enrichedContent.bodyHtml.length,
+    pageUrl: pageData.pageUrl,
+    siteId: pageData.content.siteId,
+    title: pageData.content.title,
+    bodyLen: pageData.content.bodyHtml.length,
     source: markdown ? 'markdown' : 'html',
   })
-  return {
-    pageUrl: result.value.url,
-    content: enrichedContent,
-  }
+  return pageData
 }
 
 export function useWebDocPage(pageUrl: string | null | undefined) {

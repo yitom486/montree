@@ -5,7 +5,7 @@ import type { TerminalAPI } from '../contracts/terminal'
 import type { AcpElicitationAPI } from '../contracts/acp-elicitation'
 import type { AcpV1API } from '../contracts/acp'
 import type { TranslationAPI } from '../contracts/translation'
-import type { WebDocImagesAPI } from '../contracts/web-doc'
+import type { WebDocBrowserAPI, WebDocImagesAPI } from '../contracts/web-doc'
 import type { HnAPI } from '../contracts/hn'
 import type { FeedAPI, FeedAuthAPI } from '../contracts/feed'
 import type { AgentInspectionAPI } from '../contracts/agent-inspection'
@@ -39,6 +39,7 @@ declare global {
     montreeAcpV1?: AcpV1API
     montreeTranslation?: TranslationAPI
     montreeWebDocImages?: WebDocImagesAPI
+    montreeWebDocBrowser?: WebDocBrowserAPI
     montreeHn?: HnAPI
     montreeFeed?: FeedAPI
     montreeFeedAuth?: FeedAuthAPI

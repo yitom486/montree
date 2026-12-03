@@ -13,6 +13,7 @@ import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { useAnnotationAgentStore } from '@/stores/annotation-agent-store'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
+import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useWebDocStore } from '@/stores/web-doc-store'
 
 /**
@@ -32,10 +33,12 @@ export function useMontreeSnapshotHost(): void {
     const unsubDoc = useActiveDocumentStore.subscribe(syncDocumentProfile)
     const unsubSurface = useAppSettingsStore.subscribe(syncDocumentProfile)
     const unsubWeb = useWebDocStore.subscribe(syncDocumentProfile)
+    const unsubLibrary = useReaderHudUiStore.subscribe(syncDocumentProfile)
     return () => {
       unsubDoc()
       unsubSurface()
       unsubWeb()
+      unsubLibrary()
     }
   }, [])
 

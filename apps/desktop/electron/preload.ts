@@ -12,7 +12,13 @@ import {
   type AcpSnapshotCancelEvent,
   type AcpV1API,
 } from '../contracts/acp'
-import { WEB_DOC_IMAGE_IPC, type WebDocImagesAPI } from '../contracts/web-doc'
+import {
+  WEB_DOC_BROWSER_IPC,
+  WEB_DOC_IMAGE_IPC,
+  type WebDocBrowserAPI,
+  type WebDocBrowserState,
+  type WebDocImagesAPI,
+} from '../contracts/web-doc'
 import { HN_FIND_DISCUSSION_IPC, type HnAPI } from '../contracts/hn'
 import {
   FEED_AUTH_LOGIN_IPC,
@@ -65,6 +71,22 @@ const webDocImagesAPI: WebDocImagesAPI = {
   fetch: (payload) => ipcRenderer.invoke(WEB_DOC_IMAGE_IPC, payload),
 }
 contextBridge.exposeInMainWorld('montreeWebDocImages', webDocImagesAPI)
+
+const webDocBrowserAPI: WebDocBrowserAPI = {
+  open: (payload) => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.open, payload),
+  setBounds: (payload) => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.setBounds, payload),
+  command: (action) => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.command, action),
+  extractPage: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.extractPage),
+  readSnapshot: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.readSnapshot),
+  close: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.close),
+  clearSession: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.clearSession),
+  onState: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: WebDocBrowserState) => callback(state)
+    ipcRenderer.on(WEB_DOC_BROWSER_IPC.onState, handler)
+    return () => { ipcRenderer.removeListener(WEB_DOC_BROWSER_IPC.onState, handler) }
+  },
+}
+contextBridge.exposeInMainWorld('montreeWebDocBrowser', webDocBrowserAPI)
 
 const hnAPI: HnAPI = {
   findDiscussion: (payload) => ipcRenderer.invoke(HN_FIND_DISCUSSION_IPC, payload),

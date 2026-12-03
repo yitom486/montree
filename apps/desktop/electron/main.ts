@@ -14,6 +14,7 @@ import { workspaceTerminals } from './services/terminal-runtime'
 import { initAppUpdater } from './services/app-updater'
 import { disposeAllAcp } from './services/acp/acp-client'
 import { disposeAllResourceBrowsers } from './services/resource-slots/resource-browser-manager'
+import { disposeAllWebDocBrowsers } from './services/web-doc/web-doc-browser-manager'
 import { configureAcpDiagnostics } from './services/acp/mcp/diagnostics'
 import { closeAllBookDbs } from './services/book-db/open-book-db'
 import { disposeAllWorkspaceWatches } from './services/workspace-watcher'
@@ -124,6 +125,7 @@ app.on('before-quit', () => {
   disposeAllAcp()
   disposeAllTypst()
   disposeAllResourceBrowsers()
+  disposeAllWebDocBrowsers()
 })
 
 app.on('window-all-closed', () => {
@@ -132,6 +134,7 @@ app.on('window-all-closed', () => {
   disposeAllAcp()
   disposeAllTypst()
   disposeAllResourceBrowsers()
+  disposeAllWebDocBrowsers()
   if (process.platform !== 'darwin') {
     app.quit()
   }

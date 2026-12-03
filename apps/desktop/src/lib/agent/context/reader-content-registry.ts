@@ -76,21 +76,22 @@ export interface ReaderContentProvider {
   getUnitByIndex?: (flatIndex: number) => Promise<ReaderUnitText | null> | ReaderUnitText | null
 }
 
-let current: ReaderContentProvider | null = null
+const providers: ReaderContentProvider[] = []
 
 /**
- * 各 Viewer 在 mount 时注册，unmount 时注销。
- * 同一时刻只有一个主区文档，因此只保留最后注册的那个。
+ * 各 Viewer 在 mount 时入栈，unmount 时出栈。
+ * 当阅读馆等覆盖层在隐藏文档之上打开时，栈顶自动切换为前台视图，关闭后无缝恢复底层文档。
  */
 export function registerReaderContent(provider: ReaderContentProvider): () => void {
-  current = provider
+  providers.push(provider)
   return () => {
-    if (current === provider) current = null
+    const index = providers.lastIndexOf(provider)
+    if (index >= 0) providers.splice(index, 1)
   }
 }
 
 export function getReaderContentProvider(): ReaderContentProvider | null {
-  return current
+  return providers.length > 0 ? providers[providers.length - 1]! : null
 }
 
 /** 折叠空白并截断，避免把整本书塞进一次工具返回；支持 offset 续读与智能引导 */
@@ -128,7 +129,7 @@ export async function readCurrentDocumentText(
   expectedFilePath?: string,
   options?: ReaderTextReadOptions,
 ): Promise<string> {
-  const provider = current
+  const provider = getReaderContentProvider()
   if (!provider) {
     throw new Error('当前没有打开的文档，或该格式暂不支持提取正文')
   }
@@ -145,7 +146,7 @@ export async function readViewportText(
   expectedFilePath?: string,
   options?: ReaderTextReadOptions,
 ): Promise<string> {
-  const provider = current
+  const provider = getReaderContentProvider()
   if (!provider) {
     throw new Error('当前没有打开的文档，或该格式暂不支持提取正文')
   }
@@ -165,10 +166,10 @@ async function appendImageReferences(text: string, provider: ReaderContentProvid
   try {
     images = await provider.getImages?.(scope) ?? []
   } catch {
-    if (current !== provider) throw new Error('文档刚刚切换，请重新读取')
+    if (getReaderContentProvider() !== provider) throw new Error('文档刚刚切换，请重新读取')
     return `${text}\n\n[图片信息暂不可用；可用 montree_capture_viewport 查看当前阅读区。]`
   }
-  if (current !== provider) throw new Error('文档刚刚切换，请重新读取')
+  if (getReaderContentProvider() !== provider) throw new Error('文档刚刚切换，请重新读取')
   if (images.length === 0) return text
   const shown = images.slice(0, 8)
   while (shown.length > 1 && JSON.stringify(shown).length > 5500) shown.pop()
