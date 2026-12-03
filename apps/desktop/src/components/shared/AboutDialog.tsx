@@ -104,20 +104,22 @@ export function AboutDialog({
               </div>
             ) : null}
 
-            {/* 状态 2：正在静默安装中 */}
+            {/* 状态 2：正在静默安装 / 提权安装中 */}
             {status.phase === 'installing' ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                  <Loader2 className="size-3.5 animate-spin text-primary" />
-                  正在准备静默安装并启动新版本…
+                  <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+                  <span>{status.message || '正在准备静默安装并启动新版本…'}</span>
                 </div>
                 <Progress
                   value={100}
                   className="h-2 bg-secondary/80"
                   indicatorClassName="bg-primary animate-pulse"
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  安装包正在后台原地就绪，即将自动重启启动，全程无需任何手动操作。
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  {status.message?.includes('密码')
+                    ? '请在系统弹出的管理员密码窗口中完成授权，安装完成后会自动重启。'
+                    : '安装包正在后台原地就绪，即将自动重启启动，全程无需任何手动操作。'}
                 </p>
               </div>
             ) : null}
@@ -207,9 +209,9 @@ export function AboutDialog({
             {/* 状态 7：错误 */}
             {status.phase === 'error' ? (
               <div className="space-y-2">
-                <p className="flex items-center gap-1.5 text-xs text-destructive">
-                  <AlertCircle className="size-3.5 shrink-0" />
-                  {status.message || '检查更新失败'}
+                <p className="flex items-start gap-1.5 text-xs text-destructive break-words select-text leading-relaxed">
+                  <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>{status.message || '检查更新失败'}</span>
                 </p>
                 <Button
                   type="button"

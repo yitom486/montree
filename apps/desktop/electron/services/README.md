@@ -84,8 +84,8 @@
 | 文件 | 功能 |
 |------|------|
 | `app-service.ts` | 应用版本等 |
-| `app-updater.ts` | 应用内更新（electron-updater）；下载状态会区分增量成功与整包回退，Linux 非 AppImage（如 .deb / Snap）不再误报「已是最新版本」 |
-| `app-updater-diagnostics.ts` | 解析 electron-updater 增量/整包日志，并判断 Linux 自动更新是否可用 |
+| `app-updater.ts` | 应用内更新（electron-updater）；下载状态会区分增量成功与整包回退，Linux `.deb` 通过 `systemd-run --user` + `pkexec` 异步提权（绕开 Electron `NoNewPrivs: 1`）并保留取消重装能力，Snap 等不再误报「已是最新版本」 |
+| `app-updater-diagnostics.ts` | 解析 electron-updater 增量/整包日志、Linux 提权命令与 `pkexec` 126/127 中文诊断，并判断 Linux 自动更新是否可用 |
 | `bun-runtime.ts` | Bun 运行时检测与安装 |
 | `app-paths.ts` | 图标等资源路径 |
 | `runtime-state.ts` | 进程内开关（如 verbose 渲染日志） |

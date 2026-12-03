@@ -1,13 +1,22 @@
+import { spawn } from 'node:child_process'
+import { accessSync, constants as fsConstants, existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { BrowserWindow, app } from 'electron'
 import { IPC } from '@yitom/contracts'
 import type { AppUpdateStatus } from '@yitom/contracts'
 import {
+  buildLinuxDebInstallCommand,
+  classifyLinuxDebInstallOutcome,
   createUpdaterLogger,
   describeLinuxAutoUpdateAvailability,
+  formatAppUpdateError,
   formatUpdateDownloadMessage,
   interpretUpdaterLog,
+  normalizeLinuxPackageType,
+  parseLinuxNoNewPrivs,
   reduceDownloadMode,
+  type LinuxPackageType,
   type UpdateDownloadMode,
 } from './app-updater-diagnostics'
 
@@ -19,6 +28,8 @@ let autoUpdater: AutoUpdaterInstance | null = null
 let lastStatus: AppUpdateStatus = { phase: 'idle' }
 let downloadMode: UpdateDownloadMode = 'unknown'
 let downloadModeLoggerAttached = false
+let downloadedFilePath: string | null = null
+let linuxDebInstalling = false
 
 function resetDownloadMode(): void {
   downloadMode = 'unknown'
@@ -44,8 +55,48 @@ function attachDownloadModeLogger(updater: AutoUpdaterInstance): void {
   downloadModeLoggerAttached = true
 }
 
+function readLinuxPackageType(): LinuxPackageType | null {
+  if (process.platform !== 'linux' || process.env.APPIMAGE || process.env.SNAP) return null
+  try {
+    return normalizeLinuxPackageType(readFileSync(join(process.resourcesPath, 'package-type'), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function isLinuxDebInstall(): boolean {
+  return readLinuxPackageType() === 'deb'
+}
+
+function hasLinuxNoNewPrivs(): boolean {
+  if (process.platform !== 'linux') return false
+  try {
+    return parseLinuxNoNewPrivs(readFileSync('/proc/self/status', 'utf8'))
+  } catch {
+    return false
+  }
+}
+
+function findExecutable(name: string, preferredPaths: readonly string[] = []): string | null {
+  const candidates = [
+    ...preferredPaths,
+    ...(process.env.PATH?.split(delimiter) ?? [])
+      .filter((dir) => isAbsolute(dir))
+      .map((dir) => join(dir, name)),
+  ]
+  for (const candidate of candidates) {
+    try {
+      accessSync(candidate, fsConstants.X_OK)
+      return candidate
+    } catch {
+      // ignore missing/non-executable candidate
+    }
+  }
+  return null
+}
+
 function linuxUpdaterUnavailableStatus(): AppUpdateStatus | null {
-  const message = describeLinuxAutoUpdateAvailability()
+  const message = describeLinuxAutoUpdateAvailability(process, readLinuxPackageType())
   if (!message) return null
   return {
     phase: 'not-available',
@@ -180,9 +231,153 @@ export async function downloadAppUpdate(): Promise<AppUpdateStatus> {
   }
 }
 
+function installLinuxDebUpdate(debPath: string, version: string | undefined): void {
+  if (linuxDebInstalling) return
+
+  if (!isAbsolute(debPath) || !debPath.endsWith('.deb') || !existsSync(debPath)) {
+    broadcastStatus({
+      phase: 'error',
+      currentVersion: app.getVersion(),
+      version,
+      message: `未找到已下载的 .deb 安装包：${debPath}`,
+    })
+    return
+  }
+
+  const dpkgPath = findExecutable('dpkg', ['/usr/bin/dpkg', '/bin/dpkg'])
+  if (!dpkgPath) {
+    broadcastStatus({
+      phase: 'error',
+      currentVersion: app.getVersion(),
+      version,
+      message: '系统未找到 dpkg，无法自动安装 .deb 更新',
+    })
+    return
+  }
+
+  const isRoot = process.getuid?.() === 0
+  const pkexecPath = findExecutable('pkexec', ['/usr/bin/pkexec'])
+  if (!isRoot && !pkexecPath) {
+    broadcastStatus({
+      phase: 'error',
+      currentVersion: app.getVersion(),
+      version,
+      message: `未找到系统图形提权工具 pkexec，请在终端手动安装：sudo dpkg -i "${debPath}"（或改用 AppImage）`,
+    })
+    return
+  }
+
+  const hasNoNewPrivs = hasLinuxNoNewPrivs()
+  const hasSystemdRun = Boolean(findExecutable('systemd-run', ['/usr/bin/systemd-run', '/bin/systemd-run']))
+  const cmd = buildLinuxDebInstallCommand({
+    debPath,
+    isRoot,
+    hasNoNewPrivs,
+    hasSystemdRun,
+    dpkgPath,
+    pkexecPath: pkexecPath ?? '/usr/bin/pkexec',
+  })
+
+  linuxDebInstalling = true
+  broadcastStatus({
+    phase: 'installing',
+    currentVersion: app.getVersion(),
+    version,
+    percent: 100,
+    message: cmd.requiresPasswordPrompt
+      ? '正在请求系统管理员授权，请在弹出的系统密码框中输入密码…'
+      : '正在安装 .deb 更新包，即将重启…',
+  })
+
+  let stderr = ''
+  let settled = false
+  const finish = (handler: () => void) => {
+    if (settled) return
+    settled = true
+    linuxDebInstalling = false
+    handler()
+  }
+
+  try {
+    const child = spawn(cmd.command, cmd.args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      stderr = (stderr + chunk.toString()).slice(-4096)
+    })
+
+    child.on('error', (error) => {
+      finish(() => {
+        broadcastStatus({
+          phase: 'error',
+          currentVersion: app.getVersion(),
+          version,
+          message: formatAppUpdateError(error.message, debPath),
+        })
+      })
+    })
+
+    child.on('close', (code) => {
+      finish(() => {
+        const outcome = classifyLinuxDebInstallOutcome(code, stderr, debPath)
+        if (outcome.outcome === 'installed') {
+          broadcastStatus({
+            phase: 'installing',
+            currentVersion: app.getVersion(),
+            version,
+            percent: 100,
+            message: '更新已安装完成，正在重启应用…',
+          })
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+              win.removeAllListeners('close')
+            }
+          }
+          app.relaunch()
+          app.exit(0)
+          return
+        }
+
+        if (outcome.outcome === 'cancelled') {
+          broadcastStatus({
+            phase: 'downloaded',
+            currentVersion: app.getVersion(),
+            version,
+            percent: 100,
+            message: outcome.message,
+          })
+          return
+        }
+
+        broadcastStatus({
+          phase: 'error',
+          currentVersion: app.getVersion(),
+          version,
+          message: outcome.message,
+        })
+      })
+    })
+  } catch (cause) {
+    finish(() => {
+      broadcastStatus({
+        phase: 'error',
+        currentVersion: app.getVersion(),
+        version,
+        message: formatAppUpdateError(cause instanceof Error ? cause.message : String(cause), debPath),
+      })
+    })
+  }
+}
+
 export function installAppUpdate(): void {
   if (!app.isPackaged) return
   if (lastStatus.phase !== 'downloaded') return
+
+  if (isLinuxDebInstall() && downloadedFilePath) {
+    installLinuxDebUpdate(downloadedFilePath, lastStatus.version)
+    return
+  }
 
   const updater = resolveAutoUpdater()
   if (!updater) return
@@ -214,13 +409,15 @@ export function initAppUpdater(): void {
   if (!updater) return
 
   updater.autoDownload = true
-  updater.autoInstallOnAppQuit = true
+  // Linux .deb 由 installLinuxDebUpdate 走 systemd-run --user + pkexec 异步提权，关闭退出时自动执行破坏性的同步 pkexec
+  updater.autoInstallOnAppQuit = !isLinuxDebInstall()
   // 默认即为 false；显式写出，确保 Linux AppImage / Windows / macOS 会先尝试差分。
   updater.disableDifferentialDownload = false
   attachDownloadModeLogger(updater)
 
   updater.on('checking-for-update', () => {
     resetDownloadMode()
+    downloadedFilePath = null
     broadcastStatus({
       phase: 'checking',
       currentVersion: app.getVersion(),
@@ -229,6 +426,7 @@ export function initAppUpdater(): void {
 
   updater.on('update-available', (info) => {
     resetDownloadMode()
+    downloadedFilePath = null
     broadcastStatus({
       phase: 'available',
       currentVersion: app.getVersion(),
@@ -265,6 +463,8 @@ export function initAppUpdater(): void {
   })
 
   updater.on('update-downloaded', (info) => {
+    downloadedFilePath = typeof info.downloadedFile === 'string' && info.downloadedFile ? info.downloadedFile : null
+    const baseMessage = formatUpdateDownloadMessage('downloaded', downloadMode, info.version)
     broadcastStatus({
       phase: 'downloaded',
       currentVersion: app.getVersion(),
@@ -272,7 +472,9 @@ export function initAppUpdater(): void {
       percent: 100,
       transferred: lastStatus.total,
       total: lastStatus.total,
-      message: formatUpdateDownloadMessage('downloaded', downloadMode, info.version),
+      message: isLinuxDebInstall()
+        ? `${baseMessage}（安装时将弹出系统密码框以获取管理员权限）`
+        : baseMessage,
     })
   })
 
@@ -280,7 +482,7 @@ export function initAppUpdater(): void {
     broadcastStatus({
       phase: 'error',
       currentVersion: app.getVersion(),
-      message: error.message || '更新失败',
+      message: formatAppUpdateError(error.message, downloadedFilePath),
     })
   })
 
