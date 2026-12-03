@@ -113,4 +113,37 @@ describe('runtimes/index', () => {
       rmSync(home, { recursive: true, force: true })
     }
   })
+
+  it('原生传输运行时暴露 transport、dialect、quota 与 customProvider 合并能力', async () => {
+    const codexNative = getAcpRuntimeAdapter('codex-native')
+    expect(codexNative.id).toBe('codex-native')
+    expect(typeof codexNative.transport?.connect).toBe('function')
+    expect(typeof codexNative.dialect?.transformPermissionRequest).toBe('function')
+    expect(typeof codexNative.probeQuota).toBe('function')
+    expect(codexNative.tryDirectSessionFirst).toBe(true)
+
+    const dir = mkdtempSync(join(tmpdir(), 'montree-codex-native-registry-'))
+    electron.getPath.mockReturnValue(dir)
+    try {
+      const home = getAcpProviderCodexHome(dir)
+      const saved = await saveAcpProvider({ baseUrl: 'https://example.invalid/v1', model: 'gpt-5.3-codex', apiKey: 'fixture-key', wireApi: 'responses' }, dir)
+      expect(saved.ok).toBe(true)
+      expect(await codexNative.getCustomProvider?.()).toMatchObject({ isCustom: true, customEnv: { CODEX_HOME: home } })
+    } finally {
+      electron.getPath.mockReset()
+      rmSync(dir, { recursive: true, force: true })
+    }
+
+    const claudeNative = getAcpRuntimeAdapter('claude-native')
+    expect(claudeNative.id).toBe('claude-native')
+    expect(typeof claudeNative.transport?.connect).toBe('function')
+    expect(typeof claudeNative.dialect?.transformPermissionRequest).toBe('function')
+    expect(typeof claudeNative.probeQuota).toBe('function')
+    expect(claudeNative.tryDirectSessionFirst).toBe(true)
+
+    const pi = getAcpRuntimeAdapter('pi')
+    expect(pi.id).toBe('pi-native')
+    expect(typeof pi.transport?.connect).toBe('function')
+    expect(typeof pi.dialect?.transformPermissionRequest).toBe('function')
+  })
 })

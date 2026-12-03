@@ -59,7 +59,7 @@ import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { acpApi } from '@/api/acp-api'
 import { queryKeys } from '@/api/query-keys'
-import { DEFAULT_ACP_RUNTIME_ID, isOk } from '@yitom/contracts'
+import { isOk } from '@yitom/contracts'
 import type { AcpConfigOption, AcpProviderStatus, AcpProxySettings } from '@yitom/contracts'
 import {
   ANTIGRAVITY_RUNTIME_ID,
@@ -67,6 +67,7 @@ import {
   findMontreeAcpRuntime as findBuiltinAcpRuntime,
   formatAcpRuntimeTitle,
   formatAcpSupportTierLabel,
+  isCodexRuntimeId,
   mergeAcpRuntimeMetadata,
 } from '@/lib/agent/acp-runtimes'
 
@@ -255,8 +256,8 @@ export const AgentPanel = memo(function AgentPanel({
   const runtimeName =
     findBuiltinAcpRuntime(view.selectedRuntimeId)?.name ?? view.selectedRuntimeId
 
-  /** Codex 专属能力：本机登录提示 / 自定义 API 仅 codex-acp 运行时可用 */
-  const isCodexRuntime = view.selectedRuntimeId === DEFAULT_ACP_RUNTIME_ID
+  /** Codex 专属能力：本机登录提示 / 自定义 API 同时适用于 codex-acp 与 codex-native 运行时 */
+  const isCodexRuntime = isCodexRuntimeId(view.selectedRuntimeId)
 
   useEffect(() => {
     let cancelled = false

@@ -11,6 +11,8 @@ export type MontreeAcpRuntimeView = AcpRuntimeInfo & {
 }
 
 export const ANTIGRAVITY_RUNTIME_ID = 'antigravity-cli'
+export const CODEX_NATIVE_RUNTIME_ID = 'codex-native'
+export const CLAUDE_NATIVE_RUNTIME_ID = 'claude-native'
 
 export const ANTIGRAVITY_RUNTIME_INFO: AcpRuntimeInfo = {
   id: ANTIGRAVITY_RUNTIME_ID,
@@ -22,20 +24,60 @@ export const ANTIGRAVITY_RUNTIME_INFO: AcpRuntimeInfo = {
   requiredEnvKeys: [],
 }
 
+export const CODEX_NATIVE_RUNTIME_INFO: AcpRuntimeInfo = {
+  id: CODEX_NATIVE_RUNTIME_ID,
+  name: 'Codex 原生',
+  description: '直连本机 OpenAI Codex CLI 的原生 codex app-server 协议（零 bunx / 零桥接包）',
+  authHint: '复用本机 ~/.codex 登录（auth.json 或 OPENAI_API_KEY / CODEX_API_KEY）；未登录先跑 codex login',
+  command: 'codex',
+  args: ['app-server'],
+  requiredEnvKeys: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
+}
+
+export const CLAUDE_NATIVE_RUNTIME_INFO: AcpRuntimeInfo = {
+  id: CLAUDE_NATIVE_RUNTIME_ID,
+  name: 'Claude 原生',
+  description: '直连本机 Claude Code CLI 原生 stream-json 双向控制协议（零 bunx / 零桥接包）',
+  authHint: '复用本机 Claude Code 登录（~/.claude.json / ~/.claude/.credentials.json 或 ANTHROPIC_API_KEY）；未登录先跑 claude login',
+  command: 'claude',
+  args: [
+    '--output-format',
+    'stream-json',
+    '--input-format',
+    'stream-json',
+    '--verbose',
+    '--include-partial-messages',
+    '--permission-prompt-tool',
+    'stdio',
+  ],
+  requiredEnvKeys: ['ANTHROPIC_API_KEY'],
+}
+
 /** 将旧版桥接运行时 ID `'agy'` 透明归一化为原生 `'antigravity-cli'`。 */
 export function normalizeAcpRuntimeId(runtimeId: string | null | undefined): string {
   const trimmed = runtimeId?.trim() ?? ''
   return trimmed === 'agy' ? ANTIGRAVITY_RUNTIME_ID : trimmed
 }
 
+/** 判断运行时是否属于 Codex 家族（ACP 桥接或原生 `codex app-server`）。 */
+export function isCodexRuntimeId(runtimeId: string | null | undefined): boolean {
+  const normalized = normalizeAcpRuntimeId(runtimeId)
+  return normalized === 'codex-acp' || normalized === CODEX_NATIVE_RUNTIME_ID
+}
+
 /**
- * Montree 桌面端内置 ACP 运行时清单（8 项）：
- * 使用官方原生 Antigravity（`antigravity-cli` → `agy acp`）替换旧版 `agy` 桥接。
+ * Montree 桌面端内置 ACP 运行时清单（10 项）：
+ * 保留既有默认 `codex-acp`，补入原生传输 `codex-native` / `claude-native`，
+ * 并以官方原生 Antigravity（`antigravity-cli` → `agy acp`）替换旧版 `agy` 桥接。
  */
-export const MONTREE_ACP_RUNTIMES: readonly AcpRuntimeInfo[] = [
-  ...CONTRACT_ACP_RUNTIMES.filter((rt) => rt.id !== 'agy'),
-  ANTIGRAVITY_RUNTIME_INFO,
-]
+export const MONTREE_ACP_RUNTIMES: readonly AcpRuntimeInfo[] = CONTRACT_ACP_RUNTIMES.flatMap(
+  (rt): AcpRuntimeInfo[] => {
+    if (rt.id === 'agy') return [ANTIGRAVITY_RUNTIME_INFO]
+    if (rt.id === 'codex-acp') return [rt, CODEX_NATIVE_RUNTIME_INFO]
+    if (rt.id === 'claude') return [rt, CLAUDE_NATIVE_RUNTIME_INFO]
+    return [rt]
+  },
+)
 
 export function findMontreeAcpRuntime(runtimeId: string): AcpRuntimeInfo | undefined {
   const normalized = normalizeAcpRuntimeId(runtimeId)

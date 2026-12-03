@@ -18,6 +18,7 @@ import {
   MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
   formatAcpRuntimeTitle,
   formatAcpSupportTierLabel,
+  isCodexRuntimeId,
   mergeAcpRuntimeMetadata,
   normalizeAcpRuntimeId,
 } from './acp-runtimes'
@@ -289,10 +290,12 @@ describe('ACP 运行时切换：状态联动语义', () => {
     expect(useAcpUiStore.getState().threads.length).toBe(countAfterFirst)
   })
 
-  it('BUILTIN 运行时模板契约：8 项可 spawn 的 command/args（含 codex 默认与原生 Antigravity）', () => {
+  it('BUILTIN 运行时模板契约：10 项可 spawn 的 command/args（含 codex 默认、原生传输与原生 Antigravity）', () => {
     expect(BUILTIN_ACP_RUNTIMES.map((rt) => rt.id)).toEqual([
       'codex-acp',
+      'codex-native',
       'claude',
+      'claude-native',
       'gemini',
       'copilot',
       'opencode',
@@ -300,6 +303,9 @@ describe('ACP 运行时切换：状态联动语义', () => {
       'deepseek',
       'antigravity-cli',
     ])
+    expect(isCodexRuntimeId('codex-acp')).toBe(true)
+    expect(isCodexRuntimeId('codex-native')).toBe(true)
+    expect(isCodexRuntimeId('claude-native')).toBe(false)
     const agy = BUILTIN_ACP_RUNTIMES.find((rt) => rt.id === 'antigravity-cli')
     expect(agy).toMatchObject({ name: 'Antigravity', command: 'agy', args: ['acp'] })
     expect(normalizeAcpRuntimeId('agy')).toBe('antigravity-cli')
@@ -347,23 +353,28 @@ describe('ACP 运行时切换：状态联动语义', () => {
     ).toBe(true)
   })
 
-  it('合入 live SDK 运行时的 supportTier 与 verifiedVersions，同时保持 8 个策展运行时且不注入历史条目', () => {
+  it('合入 live SDK 运行时的 supportTier 与 verifiedVersions，同时保持 10 个策展运行时且不注入历史条目', () => {
     const live = [
       { id: 'codex-acp', name: 'ChatGPT', description: 'codex', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier1-verified', verifiedVersions: ['2.2.2'] },
+      { id: 'codex-native', name: 'Codex (Native)', description: 'codex native', command: 'codex', args: ['app-server'], requiredEnvKeys: [], supportTier: 'experimental' },
       { id: 'claude', name: 'Claude', description: 'claude', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier2-contract', verifiedVersions: ['0.91.0'] },
-      { id: 'gemini', name: 'Gemini', description: 'gemini', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
+      { id: 'claude-native', name: 'Claude (Native)', description: 'claude native', command: 'claude', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
+      { id: 'gemini', name: 'Gemini', description: 'gemini', command: 'gemini', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
+      { id: 'claude-sdk', name: 'Claude SDK', description: 'sdk', command: 'claude', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
       { id: 'agy', name: 'Legacy', description: 'legacy', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier1-verified', verifiedVersions: ['0.1.26'] },
       { id: 'antigravity-cli', name: 'Antigravity', description: 'native', command: 'agy', args: ['acp'], requiredEnvKeys: [], supportTier: 'tier2-contract' },
       { id: 'opencode-v2', name: 'OpenCode v2', description: 'v2', command: 'opencode', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
     ]
     const merged = mergeAcpRuntimeMetadata(BUILTIN_ACP_RUNTIMES, live as never)
     expect(merged).toHaveLength(BUILTIN_ACP_RUNTIMES.length)
-    expect(merged.some((r) => r.id === 'opencode-v2' || r.id === 'agy')).toBe(false)
+    expect(merged.some((r) => r.id === 'opencode-v2' || r.id === 'agy' || r.id === 'claude-sdk')).toBe(false)
     const codex = merged.find((r) => r.id === 'codex-acp')!
     expect(codex.supportTier).toBe('tier1-verified')
     expect(codex.verifiedVersions).toEqual(['2.2.2'])
     expect(formatAcpSupportTierLabel(codex.supportTier)).toBe('已验证')
     expect(formatAcpRuntimeTitle(codex)).toContain('2.2.2')
+    expect(merged.find((r) => r.id === 'codex-native')?.supportTier).toBe('experimental')
+    expect(merged.find((r) => r.id === 'claude-native')?.supportTier).toBe('experimental')
     const agy = merged.find((r) => r.id === 'antigravity-cli')!
     expect(agy.supportTier).toBe('tier2-contract')
     expect(formatAcpSupportTierLabel(agy.supportTier)).toBeNull()

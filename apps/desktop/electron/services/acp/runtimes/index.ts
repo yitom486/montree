@@ -13,7 +13,7 @@ import {
   type AcpRuntimePlugin,
   type AppResourcePrep,
 } from '@yitom/acp-client'
-import { getRuntimePlugin, type RuntimeDialectCapability } from '@yitom/acp-client/plugin'
+import { getRuntimePlugin, type AgentTransportPort, type RuntimeDialectCapability } from '@yitom/acp-client/plugin'
 import { codexAdapter as localCodexAdapter } from './codex'
 import { resolveAgySpawnCommand } from './agy'
 import { deepseekAdapter as localDeepseekAdapter } from './deepseek'
@@ -42,6 +42,7 @@ export interface GenericRuntimeAdapter {
   canSkipInteractiveAuth?: (methodId: string, force?: boolean) => boolean
   tryDirectSessionFirst?: boolean
   dialect?: RuntimeDialectCapability
+  transport?: AgentTransportPort
 }
 
 export type AcpRuntimeAdapter = GenericRuntimeAdapter & {
@@ -84,18 +85,23 @@ function fromRuntimePlugin(plugin: AcpRuntimePlugin): AcpRuntimeAdapter {
     canSkipInteractiveAuth: plugin.auth?.canSkipInteractiveAuth,
     tryDirectSessionFirst: plugin.auth?.tryDirectSessionFirst,
     dialect: plugin.dialect,
+    transport: plugin.transport,
     getCustomProvider: plugin.getCustomProvider,
   }
 }
 
-const codexPlugin = getRuntimePlugin('codex-acp')
-const codexAdapter: AcpRuntimeAdapter = {
-  ...fromRuntimePlugin(codexPlugin),
-  async getCustomProvider() {
-    const local = await localCodexAdapter.getCustomProvider()
-    return local.provider ? local : await codexPlugin.getCustomProvider?.() ?? local
-  },
+function withCodexCustomProvider(plugin: AcpRuntimePlugin): AcpRuntimeAdapter {
+  return {
+    ...fromRuntimePlugin(plugin),
+    async getCustomProvider() {
+      const local = await localCodexAdapter.getCustomProvider()
+      return local.provider ? local : await plugin.getCustomProvider?.() ?? local
+    },
+  }
 }
+
+const codexAdapter: AcpRuntimeAdapter = withCodexCustomProvider(getRuntimePlugin('codex-acp'))
+const codexNativeAdapter: AcpRuntimeAdapter = withCodexCustomProvider(getRuntimePlugin('codex-native'))
 
 const antigravityCliAdapter: AcpRuntimeAdapter = {
   ...fromRuntimePlugin(getRuntimePlugin('antigravity-cli')),
@@ -114,6 +120,7 @@ const deepseekAdapter: AcpRuntimeAdapter = {
 export function getAcpRuntimeAdapter(runtimeId: string): AcpRuntimeAdapter {
   const normalized = runtimeId?.trim() ?? ''
   if (normalized === 'codex-acp') return codexAdapter
+  if (normalized === 'codex-native') return codexNativeAdapter
   if (normalized === 'deepseek') return deepseekAdapter
   if (normalized === 'antigravity-cli' || normalized === 'agy') return antigravityCliAdapter
   return fromRuntimePlugin(getRuntimePlugin(normalized))

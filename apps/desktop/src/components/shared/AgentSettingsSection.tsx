@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
-import { DEFAULT_ACP_RUNTIME_ID, isOk, type AcpProviderStatus, type AcpProxySettings } from '@yitom/contracts'
+import { isOk, type AcpProviderStatus, type AcpProxySettings } from '@yitom/contracts'
 import type { MontreeMcpCodeMode } from '../../../contracts/acp'
 import { acpApi } from '@/api/acp-api'
 import { queryKeys } from '@/api/query-keys'
@@ -10,6 +10,7 @@ import {
   MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
   formatAcpRuntimeTitle,
   formatAcpSupportTierLabel,
+  isCodexRuntimeId,
   mergeAcpRuntimeMetadata,
 } from '@/lib/agent/acp-runtimes'
 import { AgentProviderDialog } from '@/components/agent/AgentProviderDialog'
@@ -59,7 +60,7 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
   )
   const currentRuntime = runtimeOptions.find((rt) => rt.id === selectedRuntimeId)
   const currentRuntimeTier = formatAcpSupportTierLabel(currentRuntime?.supportTier)
-  const isCodexRuntime = selectedRuntimeId === DEFAULT_ACP_RUNTIME_ID
+  const isCodexRuntime = isCodexRuntimeId(selectedRuntimeId)
 
   useEffect(() => {
     if (!active) return

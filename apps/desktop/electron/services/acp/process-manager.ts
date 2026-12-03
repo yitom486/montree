@@ -87,6 +87,13 @@ export function buildMissingRuntimeCliMessage(
     return '未检测到 WSL 命令（wsl.exe），请确认系统已启用 WSL 后重试。'
   }
   switch (runtime.id) {
+    case 'codex-native':
+      return `未检测到 Codex CLI（未找到命令 ${cmd}）。请先安装 OpenAI Codex CLI（codex）并在终端运行 codex login，或切换为其他已安装的 Agent。`
+    case 'claude-native':
+      return `未检测到 Claude Code CLI（未找到命令 ${cmd}）。请先安装 Claude Code CLI（claude）并在终端运行 claude login，或切换为其他已安装的 Agent。`
+    case 'pi-native':
+    case 'pi':
+      return `未检测到 Pi CLI（未找到命令 ${cmd}）。请先安装 Pi CLI（pi）并配置对应凭证，或切换为其他已安装的 Agent。`
     case 'opencode':
       return `未检测到 OpenCode CLI（未找到命令 ${cmd}）。请先安装 OpenCode 并在终端运行 opencode auth login 完成登录，或切换为其他已安装的 Agent。`
     case 'gemini':

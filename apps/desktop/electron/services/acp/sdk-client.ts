@@ -6,6 +6,7 @@ import type {
   ClientApp,
   ClientContext,
 } from '@agentclientprotocol/sdk'
+import type { AgentRpcEndpoint } from '@yitom/acp-client/plugin'
 import {
   ACP_PROMPT_IDLE_TIMEOUT_MS,
   ACP_PROMPT_MAX_DURATION_MS,
@@ -55,11 +56,23 @@ function logRequestFailed(method: string, error: unknown): void {
   })
 }
 
-export function sdkRequest<Method extends AgentRequestMethod>(agent: ClientContext, method: Method, params: AgentRequestParamsByMethod[Method], timeoutMs?: number): Promise<AgentRequestResponsesByMethod[Method]>
-export function sdkRequest<Response, Params>(agent: ClientContext, method: string, params: Params, timeoutMs?: number): Promise<Response>
+export type AcpAgentHandle = ClientContext | AgentRpcEndpoint
+
+function isAgentRpcEndpoint(agent: AcpAgentHandle): agent is AgentRpcEndpoint {
+  return (
+    typeof (agent as AgentRpcEndpoint)?.requestWithActivity === 'function' &&
+    typeof (agent as AgentRpcEndpoint)?.closeSessions === 'function'
+  )
+}
+
+export function sdkRequest<Method extends AgentRequestMethod>(agent: AcpAgentHandle, method: Method, params: AgentRequestParamsByMethod[Method], timeoutMs?: number): Promise<AgentRequestResponsesByMethod[Method]>
+export function sdkRequest<Response, Params>(agent: AcpAgentHandle, method: string, params: Params, timeoutMs?: number): Promise<Response>
 /** Preserve product diagnostics; request timeout and cancellation are owned by the SDK. */
-export async function sdkRequest<Response, Params>(agent: ClientContext, method: string, params: Params, timeoutMs?: number): Promise<Response> {
+export async function sdkRequest<Response, Params>(agent: AcpAgentHandle, method: string, params: Params, timeoutMs?: number): Promise<Response> {
   try {
+    if (isAgentRpcEndpoint(agent)) {
+      return await agent.request<Response>(method, params, timeoutMs !== undefined ? { timeoutMs } : undefined)
+    }
     return await request<Response, Params>(agent, method, params, timeoutMs)
   } catch (error) {
     logRequestFailed(method, error)
@@ -67,11 +80,14 @@ export async function sdkRequest<Response, Params>(agent: ClientContext, method:
   }
 }
 
-export function sdkRequestWithActivity<Method extends AgentRequestMethod>(agent: ClientContext, method: Method, params: AgentRequestParamsByMethod[Method], options?: SdkRequestActivityOptions): Promise<AgentRequestResponsesByMethod[Method]>
-export function sdkRequestWithActivity<Response, Params>(agent: ClientContext, method: string, params: Params, options?: SdkRequestActivityOptions): Promise<Response>
+export function sdkRequestWithActivity<Method extends AgentRequestMethod>(agent: AcpAgentHandle, method: Method, params: AgentRequestParamsByMethod[Method], options?: SdkRequestActivityOptions): Promise<AgentRequestResponsesByMethod[Method]>
+export function sdkRequestWithActivity<Response, Params>(agent: AcpAgentHandle, method: string, params: Params, options?: SdkRequestActivityOptions): Promise<Response>
 /** Activity-resetting request wrapper for long-running prompt turns with approval pause support. */
-export async function sdkRequestWithActivity<Response, Params>(agent: ClientContext, method: string, params: Params, options?: SdkRequestActivityOptions): Promise<Response> {
+export async function sdkRequestWithActivity<Response, Params>(agent: AcpAgentHandle, method: string, params: Params, options?: SdkRequestActivityOptions): Promise<Response> {
   try {
+    if (isAgentRpcEndpoint(agent)) {
+      return await agent.requestWithActivity<Response>(method, params, options)
+    }
     return await requestWithActivity<Response, Params>(agent, method, params, options)
   } catch (error) {
     logRequestFailed(method, error)

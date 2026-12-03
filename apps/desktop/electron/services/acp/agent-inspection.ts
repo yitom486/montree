@@ -21,11 +21,11 @@ export interface SkillRoot { directory: string; source: string }
 export function skillRoots(runtimeId: string | null, cwd: string | null, home = homedir()): SkillRoot[] {
   const roots: SkillRoot[] = [{ directory: join(montreeAgentResourceDir(home), 'skills'), source: 'Montree 应用技能' }]
   const add = (base: string, folder: string, source: string) => roots.push({ directory: join(base, folder, 'skills'), source })
-  if (runtimeId === 'codex-acp') {
+  if (runtimeId === 'codex-acp' || runtimeId === 'codex-native') {
     roots.push({ directory: join(process.env.CODEX_HOME || join(home, '.codex'), 'skills'), source: 'Codex 用户技能' })
     add(home, '.agents', '用户共享技能')
     if (cwd) { add(cwd, '.agents', '工作区共享技能'); add(cwd, '.codex', 'Codex 工作区技能') }
-  } else if (runtimeId === 'claude') {
+  } else if (runtimeId === 'claude' || runtimeId === 'claude-native') {
     add(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), '.', 'Claude 用户技能')
     if (cwd) add(cwd, '.claude', 'Claude 工作区技能')
   } else if (runtimeId?.startsWith('opencode')) {

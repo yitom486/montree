@@ -1,0 +1,559 @@
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AcpSessionUpdateEvent } from '@yitom/contracts'
+import { getAcpContext, forgetAcpContext, runInAcpContext } from './acp-context'
+import { getAcpState } from './acp-state'
+import { McpConnectionHealth } from './mcp/connection-health'
+import type { SpawnedAcpProcess } from './process-manager'
+
+type FakeChild = EventEmitter & {
+  stdin: PassThrough
+  stdout: PassThrough
+  stderr: PassThrough
+  pid: number
+  killed: boolean
+  exitCode: number | null
+  signalCode: NodeJS.Signals | null
+  kill: () => boolean
+}
+
+const mocks = vi.hoisted(() => ({
+  userDataDir: '',
+  currentChild: null as FakeChild | null,
+  currentHandle: null as SpawnedAcpProcess | null,
+  killSpy: vi.fn(),
+  onOutgoingLine: null as null | ((line: Record<string, unknown>, child: FakeChild) => void),
+}))
+
+vi.mock('electron', async () => {
+  const { tmpdir: osTmpdir } = await import('node:os')
+  const { join: joinPath } = await import('node:path')
+  mocks.userDataDir ||= joinPath(osTmpdir(), `montree-native-transport-${process.pid}`)
+  return {
+    app: {
+      getVersion: () => '0.4.12',
+      getAppPath: () => process.cwd(),
+      getPath: () => mocks.userDataDir,
+    },
+  }
+})
+
+vi.mock('./agent-resources', () => ({
+  initializeAgentResources: async () => join(process.cwd(), 'apps/desktop/resources/agent'),
+  montreeAgentResourceDir: () => join(process.cwd(), 'apps/desktop/resources/agent'),
+}))
+vi.mock('./agent-sandbox-cwd', () => ({
+  resolveAgentCwd: (cwd?: string) => ({ cwd: cwd || process.cwd(), source: 'workspace' }),
+}))
+vi.mock('../bun-runtime', async (original) => ({
+  ...(await original<typeof import('../bun-runtime')>()),
+  ensureBunForCommand: async () => ({ ok: true }),
+}))
+vi.mock('./acp-proxy-service', () => ({
+  readAcpProxySettings: async () => ({ enabled: false }),
+  buildAcpProxySpawnEnv: () => ({ env: {}, envRemove: [] }),
+}))
+vi.mock('./mcp/stdio-server', () => ({
+  startWindowMcpServer: async () => ({
+    url: 'native-test-pipe',
+    authToken: 'native-test-token',
+    health: new McpConnectionHealth(),
+    close: async () => {},
+  }),
+  stopWindowMcpServers: async () => {},
+}))
+
+vi.mock('./runtimes', async (original) => {
+  const actual = await original<typeof import('./runtimes')>()
+  return {
+    ...actual,
+    getAcpRuntimeAdapter: (runtimeId: string) => {
+      const adapter = actual.getAcpRuntimeAdapter(runtimeId)
+      if (runtimeId === 'codex-native' || runtimeId === 'claude-native') {
+        return {
+          ...adapter,
+          resolveSpawnCommand: () => ({
+            command: runtimeId === 'codex-native' ? 'codex' : 'claude',
+            args: [],
+          }),
+        }
+      }
+      return adapter
+    },
+  }
+})
+
+vi.mock('./process-manager', async (original) => {
+  const actual = await original<typeof import('./process-manager')>()
+  return {
+    ...actual,
+    getLiveAcpProcess: () => undefined,
+    spawnAcpProcess: (options: { runtime: { id: string }; onExit?: (code: number | null, signal: NodeJS.Signals | null) => void }) => {
+      const stdin = new PassThrough()
+      const stdout = new PassThrough()
+      const stderr = new PassThrough()
+      const emitter = new EventEmitter()
+      const child = Object.assign(emitter, {
+        stdin,
+        stdout,
+        stderr,
+        pid: 4242,
+        killed: false,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        kill: () => {
+          if (child.exitCode === null) {
+            child.killed = true
+            child.exitCode = 0
+            stdin.end()
+            stdout.end()
+            stderr.end()
+            emitter.emit('exit', 0, null)
+            options.onExit?.(0, null)
+          }
+          return true
+        },
+      }) as FakeChild
+
+      let buf = ''
+      stdin.setEncoding('utf8')
+      stdin.on('data', (chunk: string) => {
+        buf += chunk
+        while (true) {
+          const nl = buf.indexOf('\n')
+          if (nl === -1) break
+          const raw = buf.slice(0, nl).trim()
+          buf = buf.slice(nl + 1)
+          if (!raw) continue
+          const parsed = JSON.parse(raw) as Record<string, unknown>
+          mocks.onOutgoingLine?.(parsed, child)
+        }
+      })
+
+      const handle: SpawnedAcpProcess = {
+        runtimeId: options.runtime.id,
+        child: child as unknown as SpawnedAcpProcess['child'],
+        spawnedAt: Date.now(),
+        stderrTail: [],
+        kill: () => {
+          mocks.killSpy(options.runtime.id)
+          child.kill()
+        },
+      }
+      mocks.currentChild = child
+      mocks.currentHandle = handle
+      return handle
+    },
+  }
+})
+
+import { connectAcp, disconnectAcp } from './acp-connection'
+import { setAcpPermissionBridge } from './acp-bridges'
+import { cancelAcp, promptAcp, setAcpConfigOption } from './acp-session-ops'
+import { onAcpSessionUpdate } from './acp-state'
+import { buildMissingRuntimeCliMessage } from './process-manager'
+
+function sendLine(child: FakeChild, frame: Record<string, unknown>): void {
+  child.stdout.write(`${JSON.stringify(frame)}\n`)
+}
+
+let tempHome = ''
+let scope: ReturnType<typeof getAcpContext>
+let otherScope: ReturnType<typeof getAcpContext>
+
+beforeEach(() => {
+  tempHome = mkdtempSync(join(tmpdir(), 'montree-native-transport-'))
+  mocks.userDataDir = tempHome
+  mocks.currentChild = null
+  mocks.currentHandle = null
+  mocks.onOutgoingLine = null
+  mocks.killSpy.mockClear()
+  scope = getAcpContext(`native-win-${Math.random()}`)
+  otherScope = getAcpContext(`native-other-${Math.random()}`)
+})
+
+afterEach(async () => {
+  await runInAcpContext(scope, () => disconnectAcp('test-cleanup', { killProcess: true }))
+  forgetAcpContext(scope)
+  forgetAcpContext(otherScope)
+  rmSync(tempHome, { recursive: true, force: true })
+})
+
+describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () => {
+  it('codex-native 完整生命周期：握手/建会话/MCP 注入/模型与思考配置/审批/流式回复与缓存用量/断连回收', async () => {
+    const receivedMethods: string[] = []
+    let capturedMcpServers: Record<string, unknown> | undefined
+    let approvalDecision: unknown
+    let unsubscribedThread: string | undefined
+
+    mocks.onOutgoingLine = (msg, child) => {
+      if (typeof msg.method === 'string') {
+        receivedMethods.push(msg.method)
+        const id = msg.id
+        const params = (msg.params ?? {}) as Record<string, unknown>
+
+        if (msg.method === 'initialize') {
+          sendLine(child, {
+            id,
+            result: { serverInfo: { name: 'codex-app-server', version: '0.118.0' } },
+          })
+          return
+        }
+        if (msg.method === 'model/list') {
+          sendLine(child, {
+            id,
+            result: {
+              data: [
+                {
+                  model: 'gpt-5.3-codex',
+                  displayName: 'GPT-5.3 Codex',
+                  supportedReasoningEfforts: ['low', 'medium', 'high'],
+                  isDefault: true,
+                },
+              ],
+            },
+          })
+          return
+        }
+        if (msg.method === 'account/read') {
+          sendLine(child, {
+            id,
+            result: { account: { email: 'user@example.com' }, requiresOpenaiAuth: true },
+          })
+          return
+        }
+        if (msg.method === 'thread/start') {
+          const config = params.config as Record<string, unknown> | undefined
+          capturedMcpServers = config?.mcp_servers as Record<string, unknown> | undefined
+          sendLine(child, {
+            id,
+            result: {
+              thread: { id: 'thr-1' },
+              model: 'gpt-5.3-codex',
+              effort: 'medium',
+            },
+          })
+          return
+        }
+        if (msg.method === 'turn/start') {
+          sendLine(child, { id, result: { turn: { id: 'turn-1' } } })
+          sendLine(child, { method: 'turn/started', params: { threadId: 'thr-1', turn: { id: 'turn-1' } } })
+          sendLine(child, {
+            method: 'item/agentMessage/delta',
+            params: { threadId: 'thr-1', delta: 'Codex 原生流式输出 ' },
+          })
+          sendLine(child, {
+            id: 'srv-approval-1',
+            method: 'item/commandExecution/requestApproval',
+            params: {
+              threadId: 'thr-1',
+              itemId: 'cmd-1',
+              command: 'ls -la',
+              availableDecisions: ['accept', 'decline'],
+            },
+          })
+          return
+        }
+        if (msg.method === 'thread/unsubscribe') {
+          unsubscribedThread = String(params.threadId ?? '')
+          sendLine(child, { id, result: {} })
+          return
+        }
+        if (id !== undefined) {
+          sendLine(child, { id, result: {} })
+        }
+      } else if (msg.id === 'srv-approval-1' && child) {
+        approvalDecision = msg.result
+        sendLine(child, {
+          method: 'thread/tokenUsage/updated',
+          params: {
+            threadId: 'thr-1',
+            tokenUsage: {
+              modelContextWindow: 200_000,
+              last: {
+                inputTokens: 1200,
+                outputTokens: 300,
+                cachedInputTokens: 900,
+                totalTokens: 1500,
+              },
+            },
+          },
+        })
+        sendLine(child, {
+          method: 'turn/completed',
+          params: { threadId: 'thr-1', turn: { id: 'turn-1', status: 'completed' } },
+        })
+      }
+    }
+
+    const permissionRequests: Array<Record<string, unknown>> = []
+    const updates: AcpSessionUpdateEvent[] = []
+    const otherUpdates: AcpSessionUpdateEvent[] = []
+
+    const unsubMain = runInAcpContext(scope, () => {
+      setAcpPermissionBridge(async ({ params }) => {
+        permissionRequests.push(params)
+        return { outcome: 'selected', optionId: 'accept' }
+      })
+      return onAcpSessionUpdate((ev) => updates.push(ev))
+    })
+    const unsubOther = runInAcpContext(otherScope, () =>
+      onAcpSessionUpdate((ev) => otherUpdates.push(ev)),
+    )
+
+    try {
+      const connected = await runInAcpContext(scope, () =>
+        connectAcp({ runtimeId: 'codex-native', cwd: tempHome }),
+      )
+      expect(connected.ok).toBe(true)
+      if (!connected.ok || connected.value.phase !== 'ready') {
+        throw new Error('codex-native failed to become ready')
+      }
+      expect(connected.value.sessionId).toBe('thr-1')
+      expect(connected.value.configOptions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ configId: 'model', currentValue: 'gpt-5.3-codex' }),
+          expect.objectContaining({ configId: 'effort', currentValue: 'medium' }),
+        ]),
+      )
+      expect(receivedMethods).toContain('initialized')
+      expect(capturedMcpServers).toHaveProperty('montree')
+      expect(runInAcpContext(scope, () => getAcpState().transportConn)).not.toBeNull()
+      expect(runInAcpContext(scope, () => getAcpState().sdkConn)).toBeNull()
+
+      const updatedOpt = await runInAcpContext(scope, () =>
+        setAcpConfigOption({ sessionId: 'thr-1', configId: 'effort', value: 'high' }),
+      )
+      expect(updatedOpt.ok).toBe(true)
+      if (updatedOpt.ok) {
+        expect(updatedOpt.value.configOptions.find((o) => o.configId === 'effort')?.currentValue).toBe('high')
+      }
+
+      const prompted = await runInAcpContext(scope, () =>
+        promptAcp({
+          sessionId: 'thr-1',
+          prompt: [{ type: 'text', text: '测试原生 Codex' }],
+        }),
+      )
+      expect(prompted).toEqual({ ok: true, value: { stopReason: 'end_turn' } })
+      expect(permissionRequests).toHaveLength(1)
+      expect(approvalDecision).toEqual({ decision: 'accept' })
+      expect(otherUpdates).toHaveLength(0)
+
+      expect(updates).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            sessionId: 'thr-1',
+            update: expect.objectContaining({
+              sessionUpdate: 'agent_message_chunk',
+              content: { type: 'text', text: 'Codex 原生流式输出 ' },
+            }),
+          }),
+          expect.objectContaining({
+            sessionId: 'thr-1',
+            update: expect.objectContaining({
+              sessionUpdate: 'usage_update',
+              used: 1500,
+              size: 200_000,
+              _meta: expect.objectContaining({
+                inputTokens: 1200,
+                outputTokens: 300,
+                cachedReadTokens: 900,
+              }),
+            }),
+          }),
+        ]),
+      )
+
+      const disconnected = await runInAcpContext(scope, () => disconnectAcp('done'))
+      expect(disconnected).toEqual({ ok: true, value: undefined })
+      expect(unsubscribedThread).toBe('thr-1')
+      expect(mocks.killSpy).toHaveBeenCalledWith('codex-native')
+      expect(runInAcpContext(scope, () => getAcpState().transportConn)).toBeNull()
+    } finally {
+      unsubMain()
+      unsubOther()
+    }
+  })
+
+  it('claude-native 完整生命周期：control_request 握手/MCP 注入/模型切换/权限回调/stream-json 与缓存用量/取消中断', async () => {
+    let capturedMcpServers: Record<string, unknown> | undefined
+    let setModelTo: string | undefined
+    let interrupted = false
+    let canUseToolResponse: Record<string, unknown> | undefined
+
+    mocks.onOutgoingLine = (msg, child) => {
+      if (msg.type === 'control_request') {
+        const requestId = String(msg.request_id)
+        const req = (msg.request ?? {}) as Record<string, unknown>
+        const subtype = String(req.subtype)
+
+        if (subtype === 'initialize') {
+          sendLine(child, {
+            type: 'control_response',
+            response: {
+              subtype: 'success',
+              request_id: requestId,
+              response: {
+                models: [{ value: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' }],
+                model: 'claude-sonnet-4-6',
+                version: '2.1.0',
+              },
+            },
+          })
+          return
+        }
+        if (subtype === 'mcp_set_servers') {
+          capturedMcpServers = req.servers as Record<string, unknown> | undefined
+          sendLine(child, {
+            type: 'control_response',
+            response: { subtype: 'success', request_id: requestId, response: {} },
+          })
+          return
+        }
+        if (subtype === 'set_model') {
+          setModelTo = String(req.model ?? '')
+          sendLine(child, {
+            type: 'control_response',
+            response: { subtype: 'success', request_id: requestId, response: {} },
+          })
+          return
+        }
+        if (subtype === 'interrupt') {
+          interrupted = true
+          sendLine(child, {
+            type: 'control_response',
+            response: { subtype: 'success', request_id: requestId, response: {} },
+          })
+          return
+        }
+        sendLine(child, {
+          type: 'control_response',
+          response: { subtype: 'success', request_id: requestId, response: {} },
+        })
+        return
+      }
+
+      if (msg.type === 'user') {
+        const sid = String(msg.session_id ?? 'claude-session-1')
+        sendLine(child, {
+          type: 'stream_event',
+          session_id: sid,
+          event: {
+            type: 'content_block_delta',
+            delta: { type: 'text_delta', text: 'Claude 原生直连答复' },
+          },
+        })
+        sendLine(child, {
+          type: 'control_request',
+          request_id: 'claude-perm-1',
+          request: {
+            subtype: 'can_use_tool',
+            tool_name: 'Bash',
+            tool_use_id: 'tu-1',
+            input: { command: 'pwd' },
+          },
+        })
+        return
+      }
+
+      if (msg.type === 'control_response') {
+        const resp = (msg.response ?? {}) as Record<string, unknown>
+        if (resp.request_id === 'claude-perm-1') {
+          canUseToolResponse = resp.response as Record<string, unknown> | undefined
+          sendLine(child, {
+            type: 'result',
+            subtype: 'success',
+            session_id: runInAcpContext(scope, () => getAcpState().sessionId) ?? 'claude-session',
+            total_cost_usd: 0.012,
+            usage: {
+              input_tokens: 400,
+              output_tokens: 150,
+              cache_read_input_tokens: 300,
+              cache_creation_input_tokens: 50,
+            },
+            modelUsage: {
+              'claude-sonnet-4-6': { contextWindow: 200_000 },
+            },
+          })
+        }
+      }
+    }
+
+    const updates: AcpSessionUpdateEvent[] = []
+    const unsub = runInAcpContext(scope, () => {
+      setAcpPermissionBridge(async () => ({ outcome: 'selected', optionId: 'allow' }))
+      return onAcpSessionUpdate((ev) => updates.push(ev))
+    })
+
+    try {
+      const connected = await runInAcpContext(scope, () =>
+        connectAcp({ runtimeId: 'claude-native', cwd: tempHome }),
+      )
+      expect(connected.ok).toBe(true)
+      if (!connected.ok || connected.value.phase !== 'ready') {
+        throw new Error('claude-native failed to become ready')
+      }
+      const sid = connected.value.sessionId
+      expect(capturedMcpServers?.montree).toMatchObject({ type: 'stdio' })
+
+      const optRes = await runInAcpContext(scope, () =>
+        setAcpConfigOption({ sessionId: sid, configId: 'model', value: 'claude-opus-4-6' }),
+      )
+      expect(optRes.ok).toBe(true)
+      expect(setModelTo).toBe('claude-opus-4-6')
+
+      const promptRes = await runInAcpContext(scope, () =>
+        promptAcp({ sessionId: sid, prompt: [{ type: 'text', text: 'hello' }] }),
+      )
+      expect(promptRes).toEqual({ ok: true, value: { stopReason: 'end_turn' } })
+      expect(canUseToolResponse).toMatchObject({ behavior: 'allow', toolUseID: 'tu-1' })
+
+      expect(updates).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            update: expect.objectContaining({
+              sessionUpdate: 'agent_message_chunk',
+              content: { type: 'text', text: 'Claude 原生直连答复' },
+            }),
+          }),
+          expect.objectContaining({
+            update: expect.objectContaining({
+              sessionUpdate: 'usage_update',
+              used: 900,
+              size: 200_000,
+              cost: { amount: 0.012, currency: 'USD' },
+              _meta: expect.objectContaining({
+                inputTokens: 400,
+                outputTokens: 150,
+                cachedReadTokens: 300,
+                cachedWriteTokens: 50,
+              }),
+            }),
+          }),
+        ]),
+      )
+
+      const cancelled = runInAcpContext(scope, () => cancelAcp({ sessionId: sid }))
+      expect(cancelled).toEqual({ ok: true, value: undefined })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(interrupted).toBe(true)
+
+      await runInAcpContext(scope, () => disconnectAcp('done'))
+      expect(mocks.killSpy).toHaveBeenCalledWith('claude-native')
+      expect(runInAcpContext(scope, () => getAcpState().transportConn)).toBeNull()
+    } finally {
+      unsub()
+    }
+  })
+
+  it('缺少原生 CLI 时返回明确的中文安装引导文案', () => {
+    expect(buildMissingRuntimeCliMessage({ id: 'codex-native', name: 'Codex 原生', command: 'codex' })).toContain('codex login')
+    expect(buildMissingRuntimeCliMessage({ id: 'claude-native', name: 'Claude 原生', command: 'claude' })).toContain('claude login')
+    expect(buildMissingRuntimeCliMessage({ id: 'pi-native', name: 'Pi 原生', command: 'pi' })).toContain('Pi CLI')
+  })
+})

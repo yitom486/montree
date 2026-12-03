@@ -13,11 +13,14 @@ import type { AppError } from '@yitom/contracts'
 import { err, ok, type Result } from '@yitom/contracts'
 import type {
   AcpConnectResult,
+  AcpPermissionOutcome,
   AcpPromptCapabilities,
   AcpRuntimeInfo,
 } from '@yitom/contracts'
 import {
   methods,
+  type ClientContext,
+  type CreateElicitationRequest,
   type InitializeResponse,
 } from '@agentclientprotocol/sdk'
 import {
@@ -30,7 +33,13 @@ import {
   supportsCodeMode,
   type AcpSessionModes,
 } from '@yitom/acp-client'
-import { runConnectAuthGate, safeClassifyRuntimeError } from '@yitom/acp-client/plugin'
+import {
+  runConnectAuthGate,
+  safeClassifyRuntimeError,
+  type AgentRpcEndpoint,
+  type AgentTransportHandlers,
+  type ManagedAgentProcess,
+} from '@yitom/acp-client/plugin'
 import {
   buildCursorMissingCliMessage,
   closeAcpSessions,
@@ -51,7 +60,7 @@ import {
   type MontreeMcpDocumentProfile,
 } from '../../../contracts/acp'
 import { bindSessionMcp, cancelMcpRecovery, getSessionMcpBinding, McpRecoveryCancelledError, type McpProcessRestartInput } from './mcp-session-recovery'
-import { connectSdkClient, sdkRequest } from './sdk-client'
+import { connectSdkClient, sdkRequest, type AcpAgentHandle } from './sdk-client'
 import {
   buildMissingRuntimeCliMessage,
   getLiveAcpProcess,
@@ -78,7 +87,7 @@ import {
   pauseAcpSessionActivity, PROTOCOL_VERSION, releaseAcpSessionTerminals, releaseAllAcpTerminals,
   setActiveAcpSession, setStatus, touchAcpSessionActivity,
 } from './acp-state'
-import { cancelElicitations } from './elicitation'
+import { cancelElicitations, completeElicitation, requestElicitation } from './elicitation'
 import {
   emitSessionUpdate,
   handlePermissionRequest,
@@ -221,6 +230,79 @@ function formatAcpConnectFailure(
   }
 }
 
+function getActiveAgentHandle(): AcpAgentHandle | null {
+  return acpState.transportConn?.endpoint ?? acpState.sdkConn?.agent ?? null
+}
+
+function closeActiveConnectionNow(): void {
+  try {
+    acpState.transportConn?.close()
+  } catch {
+    // 忽略竞态关闭
+  }
+  try {
+    acpState.sdkConn?.close()
+  } catch {
+    // 忽略竞态关闭
+  }
+}
+
+function buildPermissionHandler(antigravity: boolean, gen: number) {
+  return async (payload: {
+    sessionId?: string
+    params: Record<string, unknown>
+    signal?: AbortSignal
+    normalized?: { nonAutoApprovable?: boolean; securityWarning?: { title?: string; message?: string } }
+  }): Promise<AcpPermissionOutcome> => {
+    if (payload.signal?.aborted) return { outcome: 'cancelled' }
+    let effectiveNormalized = payload.normalized
+    if (!effectiveNormalized && acpState.dialect?.transformPermissionRequest) {
+      try {
+        const transformed = acpState.dialect.transformPermissionRequest({
+          method: 'session/request_permission',
+          sessionId: payload.sessionId,
+          params: payload.params,
+        })
+        if (transformed && typeof transformed === 'object') {
+          effectiveNormalized = transformed
+        }
+      } catch (error) {
+        console.warn('[acp] dialect transformPermissionRequest 异常', error)
+      }
+    }
+    const permSessionId = payload.sessionId
+    if (
+      antigravity &&
+      effectiveNormalized?.nonAutoApprovable !== true &&
+      !effectiveNormalized?.securityWarning &&
+      acpState.connectGeneration === gen &&
+      permSessionId &&
+      permSessionId === acpState.sessionId
+    ) {
+      const binding = getSessionMcpBinding(permSessionId)
+      const health = binding?.name === 'montree' ? binding.handle.health : undefined
+      const allowWrites = acpState.antigravityTrustMontreeWrites
+      const approval = binding && health?.hasDiscoveredClient
+        ? antigravityMontreeMcpApproval(
+          payload.params,
+          name => allowWrites ? health.hasListedTool(name) : health.hasListedReadOnlyTool(name),
+          new Set([binding.name]),
+        )
+        : null
+      if (approval) {
+        logAcpDiagnostic('acp.permission.montree-approved', {
+          sessionId: permSessionId,
+          tool: approval.tool,
+          scope: allowWrites ? 'all' : 'read-only',
+        })
+        return { outcome: 'selected', optionId: approval.optionId }
+      }
+    }
+    const outcome = await handlePermissionRequest(permSessionId, payload.params)
+    return payload.signal?.aborted ? { outcome: 'cancelled' } : outcome
+  }
+}
+
 /**
  * 给温进程绑定单次退出监听。每次复用都刷新闭包里的代际，
  * 旧监听先摘掉，保证同时只有一个有效监听。
@@ -235,11 +317,7 @@ function watchProcessExit(handle: SpawnedAcpProcess, gen: number): void {
     // 连接握手期间不触发 disconnectAcp，避免递增 connectGeneration 掩盖真实启动失败原因；
     // 仅提前关闭 SDK 连接，使 initialize 立即失败并进入 connectAcpAttempt 的 catch。
     if (acpState.status === 'connecting') {
-      try {
-        acpState.sdkConn?.close()
-      } catch {
-        // 忽略竞态关闭
-      }
+      closeActiveConnectionNow()
       return
     }
     if (acpState.status === 'connected' || acpState.status === 'awaiting_auth') {
@@ -594,11 +672,12 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     cwd: payload.cwd,
     executionVerified: !(payload.cwd && isWslPath(payload.cwd)) && Object.keys(customProviderEnv).length === 0,
   })
-  let warmHandle = allowWarm
+  const canReuseWarm = allowWarm && !adapter.transport
+  let warmHandle = canReuseWarm
     ? getLiveAcpProcess(runtime.id, payload.cwd, nativeBinding.profileTag)
     : undefined
   const bindingDeferredBusy = false
-  if (!warmHandle && allowWarm) {
+  if (!warmHandle && canReuseWarm) {
     // 标签原因 miss 才可能命中：无标签复查确认旧进程存活且执行上下文一致
     const stale = getLiveAcpProcess(runtime.id, payload.cwd)
     if (stale && acpState.processHandle === stale && acpState.activePromptSessionId !== null) {
@@ -665,7 +744,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
           ? buildCursorMissingCliMessage()
           : runtime.id === 'antigravity-cli' || runtime.id === 'agy'
             ? buildAgyMissingCliMessage()
-            : `Agent CLI 未安装（${runtime.id}）：请先安装对应 CLI 后重试`
+            : buildMissingRuntimeCliMessage(runtime)
       setStatus('error', message)
       return err({ code: 'ACP_SPAWN_ERROR', message })
     }
@@ -756,11 +835,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
         // connecting 阶段若直接调 disconnectAcp，会递增 connectGeneration，导致 catch
         // 误判为“连接已被更新的请求取代”，吞掉 ENOENT / 早退诊断；只关闭 SDK 让握手立刻失败。
         if (acpState.status === 'connecting') {
-          try {
-            acpState.sdkConn?.close()
-          } catch {
-            // 忽略竞态关闭
-          }
+          closeActiveConnectionNow()
           return
         }
         if (acpState.status === 'connected' || acpState.status === 'awaiting_auth') {
@@ -779,68 +854,101 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
       return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
     }
 
-    const child = acpState.processHandle.child
+    const processHandle = acpState.processHandle
+    const child = processHandle.child
     if (!child.stdout || !child.stdin) {
-      acpState.processHandle.kill()
+      processHandle.kill()
       acpState.processHandle = null
       setStatus('error', '子进程 stdio 不可用')
       return err({ code: 'ACP_SPAWN_ERROR', message: '子进程 stdio 不可用' })
     }
 
-    // SDK 长驻连接：client({ name: 'montree' }).connect()，持有 ClientConnection。
-    // 回调经 onRequest/onNotification 注册；stdio 经 toWeb→ndJsonStream 桥接。
-    // SDK 调用沿用直迁形态，仅增参 runtimeId 供日志/隔离（sdk-client 签名向后兼容）。
-    const created = connectSdkClient(
-      child,
-      (sdk) => {
-        registerAcpClientHandlers(sdk, {
-          getWorkspaceRoot: () => acpState.workspaceRoot,
-          terminals: acpState.terminalManager,
-          getTerminalSessionSignal,
-          terminalApproval: getTerminalApprovalPolicy((permSessionId, params) => handlePermissionRequest(permSessionId, params)),
-          readSnapshot: handleSnapshotRequest,
-          dialect: acpState.dialect,
-          getActiveSessionId: () => acpState.sessionId,
-          onPermission: async ({ sessionId: permSessionId, params, normalized }) => {
-            if (
-              antigravity &&
-              normalized?.nonAutoApprovable !== true &&
-              !normalized?.securityWarning &&
-              acpState.connectGeneration === gen &&
-              permSessionId &&
-              permSessionId === acpState.sessionId
-            ) {
-              const binding = getSessionMcpBinding(permSessionId)
-              const health = binding?.name === 'montree' ? binding.handle.health : undefined
-              const allowWrites = acpState.antigravityTrustMontreeWrites
-              const approval = binding && health?.hasDiscoveredClient
-                ? antigravityMontreeMcpApproval(
-                  params,
-                  name => allowWrites ? health.hasListedTool(name) : health.hasListedReadOnlyTool(name),
-                  new Set([binding.name]),
-                )
-                : null
-              if (approval) {
-                logAcpDiagnostic('acp.permission.montree-approved', {
-                  sessionId: permSessionId,
-                  tool: approval.tool,
-                  scope: allowWrites ? 'all' : 'read-only',
-                })
-                return { outcome: 'selected', optionId: approval.optionId }
-              }
-            }
-            return handlePermissionRequest(permSessionId, params)
-          },
-          onSessionUpdate: (params) => emitSessionUpdate(params),
-          onActivity: touchAcpSessionActivity,
-          onPauseActivity: pauseAcpSessionActivity,
-        })
-      },
-      runtime.id,
-    )
-    acpState.sdkApp = created.app
-    acpState.sdkConn = created.connection
-    acpState.sdkStream = created.streamHandle
+    const permissionHandler = buildPermissionHandler(antigravity, gen)
+    const terminalApproval = getTerminalApprovalPolicy((permSessionId, params) => handlePermissionRequest(permSessionId, params))
+
+    if (adapter.transport) {
+      const managedProcess: ManagedAgentProcess = {
+        id: `${currentAcpContext().id}:${runtime.id}:${processHandle.spawnedAt}`,
+        runtimeId: runtime.id,
+        pid: child.pid,
+        executionContext: processHandle.executionContext,
+        profileTag: processHandle.profileTag,
+        bridgeVersion: processHandle.bridgeVersion,
+        isAlive: () => isSpawnedAcpProcessAlive(processHandle),
+        kill: () => processHandle.kill(),
+        rawHandle: child,
+      }
+      const handlers: AgentTransportHandlers = {
+        dialect: acpState.dialect ?? undefined,
+        getActiveSessionId: bindAcpContext(() => acpState.sessionId ?? undefined),
+        getWorkspaceRoot: bindAcpContext(() => acpState.workspaceRoot),
+        onPermission: bindAcpContext(permissionHandler),
+        onBeforeTerminalCreate: bindAcpContext(async (req) => {
+          const decision = await terminalApproval.authorize({
+            sessionId: req.sessionId,
+            command: req.command,
+            args: req.args,
+            cwd: req.cwd,
+            workspaceRoot: req.workspaceRoot,
+          })
+          return {
+            allowed: decision.allowed,
+            ...(decision.allowed ? {} : { reason: '用户拒绝运行终端命令' }),
+          }
+        }),
+        onElicitation: bindAcpContext(async ({ params, signal }) =>
+          requestElicitation(params as unknown as CreateElicitationRequest, signal),
+        ),
+        onElicitationComplete: bindAcpContext((params) => {
+          completeElicitation(params.elicitationId)
+        }),
+        onSessionUpdate: bindAcpContext((params) => emitSessionUpdate(params)),
+        onActivity: bindAcpContext((sessionId) => touchAcpSessionActivity(sessionId)),
+        onPauseActivity: bindAcpContext((sessionId) => pauseAcpSessionActivity(sessionId)),
+        hostCapabilities: {
+          readTextFile: true,
+          writeTextFile: true,
+          terminal: true,
+          elicitation: { form: true, url: true },
+        },
+      }
+      acpState.transportConn = adapter.transport.connect({
+        process: managedProcess,
+        handlers,
+        runtimeId: runtime.id,
+        clientInfo: { name: 'montree', version: app.getVersion() },
+      })
+      acpState.sdkApp = null
+      acpState.sdkConn = null
+      acpState.sdkStream = null
+    } else {
+      // SDK 长驻连接：client({ name: 'montree' }).connect()，持有 ClientConnection。
+      // 回调经 onRequest/onNotification 注册；stdio 经 toWeb→ndJsonStream 桥接。
+      // SDK 调用沿用直迁形态，仅增参 runtimeId 供日志/隔离（sdk-client 签名向后兼容）。
+      const created = connectSdkClient(
+        child,
+        (sdk) => {
+          registerAcpClientHandlers(sdk, {
+            getWorkspaceRoot: () => acpState.workspaceRoot,
+            terminals: acpState.terminalManager,
+            getTerminalSessionSignal,
+            terminalApproval,
+            readSnapshot: handleSnapshotRequest,
+            dialect: acpState.dialect,
+            getActiveSessionId: () => acpState.sessionId,
+            onPermission: permissionHandler,
+            onSessionUpdate: (params) => emitSessionUpdate(params),
+            onActivity: touchAcpSessionActivity,
+            onPauseActivity: pauseAcpSessionActivity,
+          })
+        },
+        runtime.id,
+      )
+      acpState.transportConn = null
+      acpState.sdkApp = created.app
+      acpState.sdkConn = created.connection
+      acpState.sdkStream = created.streamHandle
+    }
 
     // _meta.parameterizedModelPicker=true（对齐 Zed 1.8.2-pre，根因见 zed-industries/zed#57571）：
     // cursor-agent 依此标记决定模型下发形状——声明后返回朴素模型值 + 独立 fast/thinking 配置项；
@@ -848,8 +956,9 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     // session.configOptions.boolean 解锁按 boolean 门控下发选项的 Agent
     // （对齐参考实现；未知字段按标准应被其余 Agent 忽略）。
     // _meta 是 ACP 标准扩展点，未知字段应被其余 Agent 忽略（codex 等仅多收一个字段）。
+    const activeAgent = getActiveAgentHandle()!
     const initResult = await sdkRequest(
-      acpState.sdkConn.agent,
+      activeAgent,
       methods.agent.initialize,
       {
         protocolVersion: PROTOCOL_VERSION,
@@ -989,7 +1098,8 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
       preferDirectSession: true,
       tryDirectSessionFirst,
       authenticate: async (methodId) => {
-        await sdkRequest(acpState.sdkConn!.agent, methods.agent.authenticate, {
+        const authAgent = getActiveAgentHandle()!
+        await sdkRequest(authAgent, methods.agent.authenticate, {
           methodId,
         })
       },
@@ -1114,6 +1224,12 @@ export async function logoutAcp(): Promise<Result<void, AppError>> {
  */
 export function detachSdkStreamNow(): void {
   try {
+    acpState.transportConn?.close()
+  } catch {
+    // 退出/竞态路径：忽略一切
+  }
+  acpState.transportConn = null
+  try {
     acpState.sdkStream?.dispose()
   } catch {
     // 退出/竞态路径：忽略一切
@@ -1131,7 +1247,7 @@ export function disconnectAcp(
   cancelMcpRecovery()
   pendingConnections.delete(currentAcpContext())
   if (!acpState.closeSessionSupported || acpState.status === 'connecting') {
-    try { acpState.sdkConn?.close() } catch { /* 取消握手；已连接且支持 close 时交给队列先清理会话 */ }
+    closeActiveConnectionNow()
   }
   return enqueueConnection(() => disconnectAcpNow(reason, opts))
 }
@@ -1141,19 +1257,22 @@ async function disconnectAcpNow(
   opts?: { killProcess?: boolean; preserveStatus?: boolean },
 ): Promise<Result<void, AppError>> {
   cancelElicitations()
-  if (acpState.closeSessionSupported && acpState.sdkConn?.agent) {
+  const activeAgent = getActiveAgentHandle()
+  const hadCustomTransport = Boolean(acpState.transportConn)
+  if (acpState.closeSessionSupported && activeAgent) {
     const ids = acpState.ownedSessionIds.get(acpState.runtimeId ?? '') ?? new Set<string>()
     for (const id of ids) releaseAcpSessionTerminals(id)
-    await closeAcpSessions(acpState.sdkConn.agent, ids)
+    if (typeof (activeAgent as AgentRpcEndpoint).closeSessions === 'function') {
+      await (activeAgent as AgentRpcEndpoint).closeSessions(ids)
+    } else {
+      await closeAcpSessions(activeAgent as ClientContext, ids)
+    }
   }
   releaseAllAcpTerminals()
 
-  // SDK 长驻连接关闭：在途请求一并取消（无待决 Map，直返 bridge 结果）
-  try {
-    acpState.sdkConn?.close()
-  } catch {
-    // 忽略竞态关闭
-  }
+  // SDK / 原生传输长驻连接关闭：在途请求一并取消（无待决 Map，直返 bridge 结果）
+  closeActiveConnectionNow()
+  acpState.transportConn = null
   acpState.sdkConn = null
   acpState.sdkApp = null
 
@@ -1161,9 +1280,9 @@ async function disconnectAcpNow(
   detachSdkStreamNow()
 
   if (acpState.processHandle) {
-    // 已死句柄一律回收；存活进程默认保温（killProcess=false），下次同 runtime
+    // 已死句柄与自定义原生传输一律回收；存活温进程默认保温（killProcess=false），下次同 runtime
     // 连接直接复用，省掉冷启动。只有明确可疑或 App 退出时才整树杀掉。
-    if (opts?.killProcess || !isSpawnedAcpProcessAlive(acpState.processHandle)) {
+    if (opts?.killProcess || hadCustomTransport || !isSpawnedAcpProcessAlive(acpState.processHandle)) {
       if (acpState.exitWatch?.handle === acpState.processHandle) {
         acpState.processHandle.child.off('exit', acpState.exitWatch.listener)
         acpState.exitWatch = null

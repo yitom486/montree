@@ -18,7 +18,11 @@ import type { MontreeMcpServerHandle } from './mcp/montree-mcp-server'
 import type { MontreeSnapshotProgress } from './mcp/snapshot-call-context'
 import type { AcpModelChoice } from '@yitom/acp-client'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
-import type { RuntimeDialectCapability, SdkRequestActivityController } from '@yitom/acp-client/plugin'
+import type {
+  AgentTransportConnection,
+  RuntimeDialectCapability,
+  SdkRequestActivityController,
+} from '@yitom/acp-client/plugin'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
 import {
   DEFAULT_MONTREE_MCP_CODE_MODE,
@@ -60,6 +64,8 @@ export interface AcpState {
   sdkApp: ClientApp | null
   sdkConn: ClientConnection | null
   sdkStream: SdkStreamHandle | null
+  /** 自定义原生传输连接（如 codex-native / claude-native / pi-native），经 endpoint 对齐 ACP RPC 门面。 */
+  transportConn: AgentTransportConnection | null
   terminalManager: AcpTerminalManager
   terminalSessionControllers: Map<string, AbortController>
   processHandle: SpawnedAcpProcess | null
@@ -164,6 +170,7 @@ function createAcpState(context: AcpContext): AcpState {
     sdkApp: null,
     sdkConn: null,
     sdkStream: null,
+    transportConn: null,
     terminalManager: new AcpTerminalManager({
       env: {
         policy: 'minimal',
@@ -286,6 +293,7 @@ export function releaseAcpSession(sessionId: string, runtimeId = acpState.runtim
   acpState.ownedSessionIds.get(runtimeId?.trim() ?? '')?.delete(cleanId)
   acpState.rawModelVariantsBySession.delete(cleanId)
   acpState.lastContextWindowSizeBySession.delete(cleanId)
+  acpState.transportConn?.releaseSession?.(cleanId)
 }
 
 export function touchAcpSessionActivity(sessionId?: string, context = currentAcpContext()): void {

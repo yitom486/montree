@@ -10,7 +10,7 @@ import type {
   MontreeSnapshotArgs,
   MontreeSnapshotResource,
 } from '@yitom/contracts'
-import type { ClientContext } from '@agentclientprotocol/sdk'
+import type { AcpAgentHandle } from './sdk-client'
 import { normalizePromptResponseUsage, type AcpSessionEvent } from '@yitom/acp-client'
 import { getAcpRuntimeAdapter } from './runtimes'
 import { currentAcpContext } from './acp-context'
@@ -41,13 +41,15 @@ export function toProtocolError(error: unknown, fallback: string): AppError {
   return mapSpawnErrorToAppError(error, fallback)
 }
 
-export function requireAgent(allowAuthPhase = false): Result<ClientContext, AppError> {
-  if (currentAcpContext().closed || !acpState.sdkConn) {
+export function requireAgent(allowAuthPhase = false): Result<AcpAgentHandle, AppError> {
+  const activeAgent: AcpAgentHandle | null =
+    acpState.transportConn?.endpoint ?? acpState.sdkConn?.agent ?? null
+  if (currentAcpContext().closed || !activeAgent) {
     return err({ code: 'ACP_NOT_CONNECTED', message: 'ACP Agent 未连接' })
   }
-  if (acpState.status === 'connected') return ok(acpState.sdkConn.agent)
+  if (acpState.status === 'connected') return ok(activeAgent)
   if (allowAuthPhase && (acpState.status === 'connecting' || acpState.status === 'awaiting_auth')) {
-    return ok(acpState.sdkConn.agent)
+    return ok(activeAgent)
   }
   return err({ code: 'ACP_NOT_CONNECTED', message: 'ACP Agent 未连接' })
 }
@@ -315,6 +317,29 @@ function forwardSessionUpdate(params: Record<string, unknown>, isReplay: boolean
     } catch (error) {
       console.warn('[acp] dialect normalizeToolCallUpdate failed', error)
     }
+  }
+
+  if (update.sessionUpdate === 'context_usage') {
+    const maxTokens =
+      typeof update.maxTokens === 'number' && Number.isFinite(update.maxTokens) && update.maxTokens > 0
+        ? update.maxTokens
+        : undefined
+    if (maxTokens !== undefined && sid) {
+      acpState.lastContextWindowSizeBySession.set(sid, maxTokens)
+    }
+    const converted = contextUsageEventToUpdate(sid, {
+      type: 'context_usage',
+      sessionId: sid,
+      raw: update,
+      ...(typeof update.usedTokens === 'number' && Number.isFinite(update.usedTokens) ? { usedTokens: update.usedTokens } : {}),
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(typeof update.inputTokens === 'number' && Number.isFinite(update.inputTokens) ? { inputTokens: update.inputTokens } : {}),
+      ...(typeof update.outputTokens === 'number' && Number.isFinite(update.outputTokens) ? { outputTokens: update.outputTokens } : {}),
+      ...(typeof update.cachedReadTokens === 'number' && Number.isFinite(update.cachedReadTokens) ? { cachedReadTokens: update.cachedReadTokens } : {}),
+      ...(typeof update.cachedWriteTokens === 'number' && Number.isFinite(update.cachedWriteTokens) ? { cachedWriteTokens: update.cachedWriteTokens } : {}),
+      ...(typeof update.costUsd === 'number' && Number.isFinite(update.costUsd) ? { costUsd: update.costUsd } : {}),
+    })
+    if (converted) update = converted
   }
 
   if (update.sessionUpdate === 'usage_update') {

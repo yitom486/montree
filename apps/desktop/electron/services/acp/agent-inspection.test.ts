@@ -48,9 +48,15 @@ describe('local skill inspection', () => {
 
   it('uses runtime-specific home and workspace roots, including a custom CODEX_HOME', () => {
     vi.stubEnv('CODEX_HOME', join(directory, 'custom-codex'))
-    const paths = skillRoots('codex-acp', join(directory, 'workspace'), directory).map((root) => root.directory)
-    expect(paths).toEqual([join(directory, '.montree', 'skills'), join(directory, 'custom-codex', 'skills'), join(directory, '.agents', 'skills'), join(directory, 'workspace', '.agents', 'skills'), join(directory, 'workspace', '.codex', 'skills')])
+    const expectedCodex = [join(directory, '.montree', 'skills'), join(directory, 'custom-codex', 'skills'), join(directory, '.agents', 'skills'), join(directory, 'workspace', '.agents', 'skills'), join(directory, 'workspace', '.codex', 'skills')]
+    expect(skillRoots('codex-acp', join(directory, 'workspace'), directory).map((root) => root.directory)).toEqual(expectedCodex)
+    expect(skillRoots('codex-native', join(directory, 'workspace'), directory).map((root) => root.directory)).toEqual(expectedCodex)
     expect(skillRoots('claude', null, directory).some((root) => root.source === 'Codex 用户技能')).toBe(false)
+    expect(skillRoots('claude-native', join(directory, 'workspace'), directory).map((root) => root.source)).toEqual([
+      'Montree 应用技能',
+      'Claude 用户技能',
+      'Claude 工作区技能',
+    ])
   })
 })
 
