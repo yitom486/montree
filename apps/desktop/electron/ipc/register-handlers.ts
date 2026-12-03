@@ -48,6 +48,8 @@ import type {
 import type { WebDocDiscoverTocPayload } from '@yitom/contracts'
 import { WEB_DOC_IMAGE_IPC, type WebDocImagePayload, type WebDocFetchPayloadWithMarkdown } from '../../contracts/web-doc'
 import { FILE_DROP_IPC } from '../../contracts/file-drop'
+import { BINARY_DOCUMENT_OPEN_IPC } from '../../contracts/binary-document-open'
+import { statBinaryFileByPath } from '../services/binary-document-open'
 import { classifyDroppedPath } from '../services/file-service'
 import { saveBinaryDocument } from '../services/binary-document-service'
 import type { SaveBinaryDocumentPayload } from '@yitom/contracts'
@@ -736,8 +738,20 @@ export function registerIpcHandlers(): void {
     if (!result.ok) return result
     return ok({ filePath: result.value.filePath, content: result.value.content })
   })
+  ipcMain.handle(BINARY_DOCUMENT_OPEN_IPC.stat, (event, filePath: string) => {
+    const host = getWorkspaceHostForWindow(event.sender.id)
+    // 远端大文件通道尚未落地，体积提示由本机打开路径承担；远端仍走 readBinary 的既有上限。
+    if (host.kind !== 'local') {
+      return ok({ filePath, size: 0, verdict: 'ok' as const })
+    }
+    return statBinaryFileByPath(filePath)
+  })
   ipcMain.handle(IPC.FILE_READ_BINARY, (event, filePath: string) =>
-    getWorkspaceHostForWindow(event.sender.id).readBinary(filePath),
+    getWorkspaceHostForWindow(event.sender.id).readBinary(filePath, {
+      onProgress: (progress) => {
+        if (!event.sender.isDestroyed()) event.sender.send(BINARY_DOCUMENT_OPEN_IPC.progress, progress)
+      },
+    }),
   )
   ipcMain.handle(IPC.FILE_READ_IMAGE, (event, filePath: string) =>
     getWorkspaceHostForWindow(event.sender.id).readImage(filePath),

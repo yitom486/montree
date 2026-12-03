@@ -24,6 +24,7 @@ async function fixture() {
   const dialog = page.getByRole('dialog', { name: '快速打开文件' })
   await dialog.getByPlaceholder('搜索工作区文件或电子书...').fill('show.pptx')
   await dialog.getByRole('button', { name: 'show.pptx', exact: true }).click()
+  await page.getByRole('button', { name: '切换到基础预览', exact: true }).click()
   await expect(page.locator('[data-slide="1"] [data-slide-canvas]')).toBeVisible()
   return { app, page, documentPath, original }
 }

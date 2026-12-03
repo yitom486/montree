@@ -1,0 +1,26 @@
+/* 覆盖 docx-preview inWrapper 注入的灰底井与 0 0 10px 黑阴影。
+   库样式：
+   .docx-document-wrapper-wrapper { background: gray; padding: 30px; padding-bottom: 0; }
+   .docx-document-wrapper-wrapper>section.docx-document-wrapper { box-shadow: 0 0 10px rgba(0,0,0,0.5); }
+   滚动区已有 bg-muted/20 与内边距，作为浅色桌面；这里只保留页间距与居中。 */
+
+.docx-preview-container .docx-document-wrapper-wrapper {
+  background: transparent;
+  padding: 0;
+}
+
+.docx-preview-container .docx-document-wrapper-wrapper > section.docx-document-wrapper,
+.docx-preview-container .docx-document-wrapper-wrapper > article.docx-document-wrapper {
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.06),
+    0 10px 24px rgb(15 23 42 / 0.08);
+}
+
+/* 纸张主题滤镜挂在 .docx-preview-container 上。invert 会把深色阴影变成亮边，
+   暗色模式改用浅色阴影，经反相后仍是柔和的纸边，而不是白光晕。 */
+.docx-preview-container[data-paper-theme='dark'] .docx-document-wrapper-wrapper > section.docx-document-wrapper,
+.docx-preview-container[data-paper-theme='dark'] .docx-document-wrapper-wrapper > article.docx-document-wrapper {
+  box-shadow:
+    0 1px 2px rgb(255 255 255 / 0.2),
+    0 10px 24px rgb(255 255 255 / 0.14);
+}

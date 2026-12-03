@@ -95,6 +95,10 @@ export default defineConfig({
         ...workspaceAlias,
       ],
     },
+    optimizeDeps: {
+      // Vite 8 可零配置处理该包的 WASM；显式排除以免 dev 预打包改写 import.meta.url
+      exclude: ['@silurus/ooxml'],
+    },
     plugins: [
       react(),
       tailwindcss(),

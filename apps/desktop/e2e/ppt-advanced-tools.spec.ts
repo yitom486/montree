@@ -14,7 +14,9 @@ async function fixture() {
   await writeFile(documentPath, fixture.original)
   const app = await launchBuiltApp({ E2E_AUTO_OPEN_PATH: workspace, E2E_DOCUMENT_TOOLS: '1' }); const page = await app.firstWindow()
   await page.getByRole('button', { name: '更多操作', exact: true }).click(); await page.getByRole('menuitem', { name: /打开文件夹/ }).click()
-  await open(page, 'advanced.pptx'); await expect(page.locator('[data-slide="1"] [data-ppt-chart]')).toBeVisible()
+  await open(page, 'advanced.pptx')
+  await page.getByRole('button', { name: '切换到基础预览', exact: true }).click()
+  await expect(page.locator('[data-slide="1"] [data-ppt-chart]')).toBeVisible()
   return { app, page, documentPath, ...fixture }
 }
 async function open(page: Page, file: string) {

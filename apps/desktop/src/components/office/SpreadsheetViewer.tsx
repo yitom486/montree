@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useRef, useState, Suspense, lazy } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense, lazy } from 'react'
 import * as XLSX from 'xlsx'
 import { isOk, type CellInput } from '@yitom/contracts'
 import { fileApi } from '@/api/file-api'
+import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'
+import { BinaryDocumentOpenStatus } from '@/components/shared/BinaryDocumentOpenStatus'
 import { SpreadsheetDocument, tableRange } from '@/lib/data/spreadsheet-document'
+import {
+  GRID_COL_WIDTH,
+  GRID_FALLBACK_VIEWPORT,
+  GRID_ROW_HEIGHT,
+  GRID_ROW_LABEL_WIDTH,
+  computeGridWindow,
+  scrollToCell,
+  searchSheetCells,
+  shouldDefaultToCanvas,
+} from '@/lib/data/spreadsheet-grid-window'
 import { commitDocumentSelection, clearReaderSelection } from '@/lib/agent/context/reader-selection-registry'
 import { registerDocumentTools, notifyDocumentTools } from '@/lib/agent/context/document-tool-registry'
 import { useDocumentReader } from '@/hooks/agent/useDocumentReader'
@@ -21,10 +33,13 @@ interface SpreadsheetViewerProps { filePath?: string; content?: string; onChange
 export function SpreadsheetViewer({ filePath = '', content = '', onChange, readOnly = false, className }: SpreadsheetViewerProps) {
   const model = useRef<SpreadsheetDocument | null>(null)
   const root = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const hash = useRef('')
   const emitted = useRef(content)
   const callbacks = useRef({ onChange, readOnly })
   callbacks.current = { onChange, readOnly }
+  const userMode = useRef(false)
+  const pendingScroll = useRef<{ top: number; left: number } | null>(null)
   const [, refresh] = useState(0)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -32,9 +47,11 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
   const [activeAddress, setActiveAddress] = useState('A1')
   const [mode, setMode] = useState<'grid' | 'univer'>('grid')
   const [jump, setJump] = useState('A1')
-  const [origin, setOrigin] = useState({ r: 0, c: 0 })
+  const [extent, setExtent] = useState({ r: 0, c: 0 })
+  const [viewport, setViewport] = useState({ top: 0, left: 0, width: GRID_FALLBACK_VIEWPORT.width, height: GRID_FALLBACK_VIEWPORT.height })
   const anchor = useRef<{ r: number; c: number } | null>(null)
   const binary = /\.xlsx$/i.test(filePath)
+  const binaryOpen = useBinaryDocumentOpen(filePath, binary)
   const update = useCallback(() => {
     if (!model.current) return
     if (!binary) { emitted.current = model.current.serializeText(); callbacks.current.onChange?.(emitted.current) }
@@ -65,25 +82,27 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
     let cancelled = false
     let dispose: (() => void) | undefined
     emitted.current = content
-    model.current = null; setError(''); setOrigin({ r: 0, c: 0 }); anchor.current = null
+    model.current = null; setError(''); setExtent({ r: 0, c: 0 }); setSearch(''); setViewport({ top: 0, left: 0, width: GRID_FALLBACK_VIEWPORT.width, height: GRID_FALLBACK_VIEWPORT.height }); anchor.current = null
+    userMode.current = false
+    setMode('grid')
     async function load() {
       try {
         let data: string | Uint8Array = emitted.current
         if (binary) {
-          const result = await fileApi.readBinaryFile(filePath)
-          if (!isOk(result)) throw new Error(result.error.message)
-          data = result.value.data; hash.current = result.value.hash ?? ''
+          if (binaryOpen.status !== 'ready' || !binaryOpen.data) return
+          data = binaryOpen.data.data; hash.current = binaryOpen.data.hash ?? ''
         }
         if (cancelled) return
         model.current = new SpreadsheetDocument(filePath, data)
         dispose = registerDocumentTools({ filePath, kind: 'table', isDirty: () => Boolean(model.current?.dirty), save,
           undo: () => { model.current!.undo(); update() }, read: (args) => model.current!.read(args), edit })
+        if (!userMode.current && shouldDefaultToCanvas(model.current.bounds())) setMode('univer')
         refresh((n) => n + 1)
       } catch (reason) { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)) }
     }
     void load()
     return () => { cancelled = true; dispose?.(); clearReaderSelection() }
-  }, [filePath, binary, edit, save, update])
+  }, [filePath, binary, binaryOpen.status, binaryOpen.data, edit, save, update])
   useEffect(() => {
     if (binary) return
     if (content !== emitted.current) {
@@ -143,9 +162,23 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
     setJump(addr)
     select(additive && doc?.selection ? [...doc.selection.ranges, range] : [range])
   }
-  const rows = bounds ? Array.from({ length: Math.min(500, Math.max(bounds.e.r + 1, origin.r + 30) - origin.r) }, (_, i) => origin.r + i)
-    .filter((r) => !search || Array.from({ length: Math.min(bounds.e.c + 1, 100) }, (_, c) => doc!.cell(sheet, r, c).display).some((value) => value.toLowerCase().includes(search.toLowerCase()))) : []
-  const columns = bounds ? Array.from({ length: Math.min(100, Math.max(bounds.e.c + 1, origin.c + 10) - origin.c) }, (_, i) => origin.c + i) : []
+  const rowCount = bounds ? Math.max(bounds.e.r + 1, extent.r) : 0
+  const colCount = bounds ? Math.max(bounds.e.c + 1, extent.c) : 0
+  const searchHits = useMemo(() => {
+    if (!doc || !search.trim()) return null
+    return searchSheetCells(doc.workbook, sheet, search)
+  }, [doc, doc?.revision, sheet, search])
+  const rowIndices = searchHits ? searchHits.rowIndices : Array.from({ length: rowCount }, (_, i) => i)
+  const window = computeGridWindow({
+    scrollTop: viewport.top,
+    scrollLeft: viewport.left,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
+    rowCount: rowIndices.length,
+    colCount,
+  })
+  const rows = rowIndices.slice(window.rowStart, window.rowEnd)
+  const columns = Array.from({ length: Math.max(0, window.colEnd - window.colStart) }, (_, i) => window.colStart + i)
   const selected = doc?.selection?.ranges.map(tableRange) ?? []
   const commitCell = (address: string, raw: string): void => {
     if (!doc) return
@@ -155,6 +188,61 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
     const value: CellInput = binary && raw.startsWith('=') ? { formula: raw.slice(1) } : raw
     run(() => { edit({ revision: doc.revision, sheet, target: { range: address }, operation: 'set', values: [[value]], expectedCount: 1 }) })
   }
+  const queueScroll = (top: number, left: number): void => {
+    pendingScroll.current = { top, left }
+    setViewport((current) => ({ ...current, top, left }))
+  }
+  const goToAddress = (address: string, clearSearch = false): void => {
+    const range = tableRange(address)
+    if (clearSearch) setSearch('')
+    setExtent((current) => ({ r: Math.max(current.r, range.e.r + 1), c: Math.max(current.c, range.e.c + 1) }))
+    setActiveAddress(address)
+    setJump(address)
+    const target = scrollToCell(range.s.r, range.s.c)
+    queueScroll(target.scrollTop, target.scrollLeft)
+    select([address])
+  }
+
+  useEffect(() => {
+    const next = pendingScroll.current
+    const el = scrollRef.current
+    if (!next || !el) return
+    pendingScroll.current = null
+    el.scrollTop = next.top
+    el.scrollLeft = next.left
+  })
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || mode !== 'grid') return
+    const apply = (): void => {
+      const pending = pendingScroll.current
+      if (pending) {
+        el.scrollTop = pending.top
+        el.scrollLeft = pending.left
+        pendingScroll.current = null
+      }
+      setViewport((current) => {
+        const next = {
+          top: el.scrollTop,
+          left: el.scrollLeft,
+          width: el.clientWidth || GRID_FALLBACK_VIEWPORT.width,
+          height: el.clientHeight || GRID_FALLBACK_VIEWPORT.height,
+        }
+        return current.top === next.top && current.left === next.left && current.width === next.width && current.height === next.height ? current : next
+      })
+    }
+    apply()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(apply)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [mode, doc, sheet, rowIndices.length, colCount])
+  useEffect(() => {
+    if (!searchHits?.rowIndices.length) return
+    const visualRow = searchHits.rowIndices.indexOf(searchHits.first.r)
+    const target = scrollToCell(Math.max(0, visualRow), searchHits.first.c)
+    queueScroll(target.scrollTop, target.scrollLeft)
+  }, [searchHits?.first.r, searchHits?.first.c, searchHits?.rowIndices.length])
 
   const activePos = XLSX.utils.decode_cell(activeAddress)
   const activeCell = doc?.cell(sheet, activePos.r, activePos.c)
@@ -165,14 +253,18 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
   return <div ref={root} className={cn('flex h-full min-h-0 min-w-0 flex-col overflow-hidden', className)}>
     <div className="flex flex-wrap items-center gap-2 border-b p-2 text-xs">
       <span className="font-medium">{filePath.split(/[/\\]/).pop()}{doc?.dirty ? ' · 未保存' : ''}</span>
-      <Button size="xs" onClick={() => setMode(mode === 'grid' ? 'univer' : 'grid')}>{mode === 'grid' ? '画布预览' : '数据网格'}</Button>
-      <Input aria-label="搜索表格" placeholder="搜索行…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-7 w-32" />
-      <Input aria-label="单元格地址" value={jump} onChange={(e) => setJump(e.target.value)} className="h-7 w-24" onKeyDown={(e) => { if (e.key === 'Enter') run(() => { const range = tableRange(jump.toUpperCase()); setOrigin(range.s); setActiveAddress(jump.toUpperCase()); select([jump.toUpperCase()]) }) }} />
+      <Button size="xs" onClick={() => { userMode.current = true; setMode(mode === 'grid' ? 'univer' : 'grid') }}>{mode === 'grid' ? '画布预览' : '数据网格'}</Button>
+      <Input aria-label="搜索表格" placeholder="搜索整表…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-7 w-32" />
+      <Input aria-label="单元格地址" value={jump} onChange={(e) => setJump(e.target.value)} className="h-7 w-24" onKeyDown={(e) => { if (e.key === 'Enter') run(() => goToAddress(jump.toUpperCase(), true)) }} />
       <Button size="xs" disabled={!doc || readOnly} onClick={() => run(() => { doc!.undo(); update() })}>撤销</Button>
       <Button size="xs" disabled={!doc || !doc.dirty || saving || readOnly} onClick={() => void save().then(() => toast.success('表格已保存')).catch((reason: Error) => toast.error(reason.message))}>{saving ? '保存中…' : '保存'}</Button>
       <Button size="xs" disabled={!doc || readOnly} onClick={() => run(() => { const range = `${XLSX.utils.encode_col(bounds!.e.c + 1)}1`; edit({ revision: doc!.revision, sheet, target: { range }, operation: 'fill', value: '', expectedCount: 1 }) })}>加一列</Button>
       <Button size="xs" disabled={!doc || readOnly} onClick={() => run(() => { edit({ revision: doc!.revision, sheet, target: { row: bounds!.e.r + 2, start: 1, count: bounds!.e.c + 1 }, operation: 'fill', value: '', expectedCount: bounds!.e.c + 1 }) })}>加一行</Button>
-      <span className="text-muted-foreground">Shift 扩展选区，Ctrl 添加选区；点击单元格或公式栏即可编辑公式。</span>
+      {mode === 'univer' ? (
+        <span className="text-muted-foreground">画布为只读预览，编辑请切回数据网格。</span>
+      ) : (
+        <span className="text-muted-foreground">Shift 扩展选区，Ctrl 添加选区；点击单元格或公式栏即可编辑公式。</span>
+      )}
     </div>
 
     {/* 公式栏（Formula Bar） */}
@@ -207,7 +299,9 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
       </div>
     )}
 
-    {error ? (
+    {binary && binaryOpen.status !== 'ready' && binaryOpen.status !== 'idle' ? (
+      <BinaryDocumentOpenStatus label=" 表格" open={binaryOpen} />
+    ) : error ? (
       <p className="p-4 text-destructive">{error}</p>
     ) : !doc ? (
       <p className="p-4">正在读取表格…</p>
@@ -233,9 +327,44 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
         />
       </Suspense>
     ) : (
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-      <table className="border-collapse text-xs"><thead><tr><th className="sticky top-0 bg-muted p-2">#</th>{columns.map((c) => <th key={c} className="sticky top-0 min-w-32 border bg-muted p-2" onClick={() => select([`${XLSX.utils.encode_col(c)}1:${XLSX.utils.encode_col(c)}${bounds!.e.r + 1}`])}>{XLSX.utils.encode_col(c)}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={r}><th className="border bg-muted p-2" onClick={() => select([`A${r + 1}:${XLSX.utils.encode_col(bounds!.e.c)}${r + 1}`])}>{r + 1}</th>{columns.map((c) => {
+      <div
+        ref={scrollRef}
+        data-spreadsheet-grid="windowed"
+        data-row-start={window.rowStart}
+        data-row-end={window.rowEnd}
+        data-col-start={window.colStart}
+        data-col-end={window.colEnd}
+        className="min-h-0 min-w-0 flex-1 overflow-auto"
+        onScroll={(event) => {
+          const el = event.currentTarget
+          setViewport({
+            top: el.scrollTop,
+            left: el.scrollLeft,
+            width: el.clientWidth || GRID_FALLBACK_VIEWPORT.width,
+            height: el.clientHeight || GRID_FALLBACK_VIEWPORT.height,
+          })
+        }}
+      >
+      <table className="border-collapse text-xs" style={{ tableLayout: 'fixed', width: GRID_ROW_LABEL_WIDTH + colCount * GRID_COL_WIDTH }}>
+        <colgroup>
+          <col style={{ width: GRID_ROW_LABEL_WIDTH }} />
+          {window.padLeft > 0 ? <col style={{ width: window.padLeft }} /> : null}
+          {columns.map((c) => <col key={c} style={{ width: GRID_COL_WIDTH }} />)}
+          {window.padRight > 0 ? <col style={{ width: window.padRight }} /> : null}
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="sticky top-0 left-0 z-20 bg-muted p-2">#</th>
+            {window.padLeft > 0 ? <th aria-hidden className="sticky top-0 bg-muted p-0" /> : null}
+            {columns.map((c) => <th key={c} className="sticky top-0 min-w-32 border bg-muted p-2" onClick={() => select([`${XLSX.utils.encode_col(c)}1:${XLSX.utils.encode_col(c)}${Math.max(bounds!.e.r + 1, rowCount)}`])}>{XLSX.utils.encode_col(c)}</th>)}
+            {window.padRight > 0 ? <th aria-hidden className="sticky top-0 bg-muted p-0" /> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {window.padTop > 0 ? <tr aria-hidden style={{ height: window.padTop }}><td colSpan={columns.length + 1 + (window.padLeft > 0 ? 1 : 0) + (window.padRight > 0 ? 1 : 0)} className="p-0" /></tr> : null}
+          {rows.map((r) => <tr key={r} style={{ height: GRID_ROW_HEIGHT }}><th className="sticky left-0 z-10 border bg-muted p-2" onClick={() => select([`A${r + 1}:${XLSX.utils.encode_col(Math.max(bounds!.e.c, colCount - 1))}${r + 1}`])}>{r + 1}</th>
+          {window.padLeft > 0 ? <td aria-hidden className="p-0" /> : null}
+          {columns.map((c) => {
           const cell = doc.cell(sheet, r, c)
           const active = selected.some((range) => r >= range.s.r && r <= range.e.r && c >= range.s.c && c <= range.e.c)
           const hasFormula = Boolean(cell.formula)
@@ -287,10 +416,18 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
               }}
             />
           </td>
-        })}</tr>)}</tbody></table>
-      <p className="p-2 text-xs text-muted-foreground">网格一次展示最多500行100列；单元格默认显示公式计算结果，点击或在公式栏可编辑原始公式。</p>
+        })}
+          {window.padRight > 0 ? <td aria-hidden className="p-0" /> : null}
+          </tr>)}
+          {window.padBottom > 0 ? <tr aria-hidden style={{ height: window.padBottom }}><td colSpan={columns.length + 1 + (window.padLeft > 0 ? 1 : 0) + (window.padRight > 0 ? 1 : 0)} className="p-0" /></tr> : null}
+        </tbody>
+      </table>
+      <p className="p-2 text-xs text-muted-foreground">
+        网格按可视区域窗口化渲染，搜索会扫描整张工作表（不限当前窗口）。单元格默认显示公式计算结果，点击或在公式栏可编辑原始公式。
+        {searchHits ? ` 已匹配 ${searchHits.rowIndices.length} 行。` : ''}
+      </p>
     </div>
     )}
-    <div className="flex shrink-0 gap-2 border-t p-2">{doc?.workbook.SheetNames.map((name) => <Button key={name} size="xs" variant={sheet === name ? 'secondary' : 'ghost'} onClick={() => { doc.activeSheet = name; doc.selection = null; clearReaderSelection(); setOrigin({ r: 0, c: 0 }); setActiveAddress('A1'); refresh((n) => n + 1) }}>{name}</Button>)}</div>
+    <div className="flex shrink-0 gap-2 border-t p-2">{doc?.workbook.SheetNames.map((name) => <Button key={name} size="xs" variant={sheet === name ? 'secondary' : 'ghost'} onClick={() => { doc.activeSheet = name; doc.selection = null; clearReaderSelection(); setExtent({ r: 0, c: 0 }); setSearch(''); setActiveAddress('A1'); setViewport((current) => ({ ...current, top: 0, left: 0 })); setJump('A1'); refresh((n) => n + 1) }}>{name}</Button>)}</div>
   </div>
 }

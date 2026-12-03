@@ -100,6 +100,29 @@ describe('Word 正文局部文字编辑', () => {
     expect(paragraphs(new WordDocument('/a.docx', doc.serialize()))).toEqual(paragraphs(doc))
   })
 
+  it('拒绝会丢失同一个 run 中其他文本节点的局部替换', () => {
+    const files = unzipSync(fixture())
+    files['word/document.xml'] = strToU8(strFromU8(files['word/document.xml']).replace(
+      '<w:t>Title</w:t>', '<w:t>Title</w:t><w:t> second node</w:t>',
+    ))
+    const doc = new WordDocument('/a.docx', zipSync(files))
+    expect(paragraphs(doc)[0].text).toBe('Title second node')
+    const before = doc.serialize()
+    expect(() => apply(doc, [{ paragraphId: 'p1', start: 0, end: 5, expectedText: 'Title', text: 'New' }])).toThrow('多个节点')
+    expect(doc.serialize()).toEqual(before)
+  })
+
+  it('整段替换也不得删除有修订痕迹的文字', () => {
+    const files = unzipSync(fixture())
+    files['word/document.xml'] = strToU8(strFromU8(files['word/document.xml']).replace(
+      '<w:r><w:rPr><w:b/></w:rPr><w:t>Title</w:t></w:r>',
+      '<w:ins w:id="1"><w:r><w:t>Title</w:t></w:r></w:ins>',
+    ))
+    const doc = new WordDocument('/a.docx', zipSync(files))
+    expect(() => apply(doc, [{ paragraphId: 'p1', expectedText: 'Title', text: 'New' }])).toThrow('修订痕迹')
+    expect(doc.revision).toBe(0)
+  })
+
   it('版本过期或 expectedText 不匹配时整批拒绝且不改动包', () => {
     const doc = new WordDocument('/a.docx', fixture())
     const before = doc.serialize()
@@ -127,6 +150,18 @@ describe('Word 正文局部文字编辑', () => {
     expect(strFromU8(unzipSync(edited)['word/document.xml'])).not.toContain('Plain end')
     doc.markSaved(edited)
     expect(doc.dirty).toBe(false)
+  })
+
+  it('同段重叠不会被夹在排序中间的另一段编辑掩盖', () => {
+    const doc = new WordDocument('/a.docx', fixture())
+    const before = doc.serialize()
+    expect(() => apply(doc, [
+      { paragraphId: 'p4', start: 0, end: 4, expectedText: 'Plai', text: 'ABCD' },
+      { paragraphId: 'p1', start: 1, end: 2, expectedText: 'i', text: 'I' },
+      { paragraphId: 'p4', start: 2, end: 5, expectedText: 'ain', text: 'DEF' },
+    ])).toThrow('重叠')
+    expect(doc.revision).toBe(0)
+    expect(doc.serialize()).toEqual(before)
   })
 
   it('同批互不重叠替换按原坐标生效，数量或重叠则整批拒绝', () => {

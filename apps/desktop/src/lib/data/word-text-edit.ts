@@ -83,7 +83,12 @@ interface Piece {
 function runPieces(run: Element): Piece[] {
   const forbidden = Array.from(run.children).find((item) => item.namespaceURI === W && FORBIDDEN_RUN_CHILDREN.has(item.localName))
   const revision = ancestorName(run, FORBIDDEN_ANCESTORS)
-  const blocked = forbidden ? `含 ${forbidden.localName} 的内容暂不支持编辑` : revision ? '含修订痕迹的段落暂不支持编辑' : undefined
+  const textNodes = wChildren(run, 't').length
+  const blocked = forbidden ? `含 ${forbidden.localName} 的内容暂不支持编辑`
+    : revision ? '含修订痕迹的段落暂不支持编辑'
+    : !contentOnly(run) ? '文字片段含有不支持的结构'
+    : textNodes > 1 || (textNodes === 1 && Array.from(run.children).some((child) => !['rPr', 't'].includes(child.localName)))
+      ? '含多个节点的文字片段暂不支持局部编辑' : undefined
   const pieces: Piece[] = []
   for (const child of Array.from(run.children)) {
     if (child.namespaceURI !== W) continue
@@ -252,6 +257,10 @@ export function planWordTextEdits(paragraphs: Element[], edits: WordTextEdit[]):
     const absoluteStart = origin + start
     const absoluteEnd = origin + end
     const full = !edit.runId && absoluteStart === 0 && absoluteEnd === model.text.length
+    if (full && (ancestorName(paragraph, FORBIDDEN_ANCESTORS) || collectRuns(paragraph).some((run) =>
+      !contentOnly(run) || ancestorName(run, FORBIDDEN_ANCESTORS)))) {
+      throw new Error('段落含修订痕迹或不可安全编辑的结构')
+    }
     if (!full) {
       let offset = 0
       for (const piece of model.pieces) {
@@ -265,11 +274,19 @@ export function planWordTextEdits(paragraphs: Element[], edits: WordTextEdit[]):
     }
     return { paragraph, start: absoluteStart, end: absoluteEnd, text: edit.text, model, full }
   })
-  const ordered = [...plans].sort((a, b) => a.start - b.start || a.end - b.end)
-  for (let i = 1; i < ordered.length; i++) {
-    const prev = ordered[i - 1], next = ordered[i]
-    if (prev.paragraph === next.paragraph && (next.start < prev.end || (next.start === prev.end && (prev.start === prev.end || next.start === next.end)))) {
-      throw new Error('同批编辑范围重叠或插入位置重复')
+  const byParagraph = new Map<Element, PlannedEdit[]>()
+  for (const plan of plans) {
+    const group = byParagraph.get(plan.paragraph)
+    if (group) group.push(plan)
+    else byParagraph.set(plan.paragraph, [plan])
+  }
+  for (const group of byParagraph.values()) {
+    group.sort((a, b) => a.start - b.start || a.end - b.end)
+    for (let i = 1; i < group.length; i++) {
+      const prev = group[i - 1], next = group[i]
+      if (next.start < prev.end || (next.start === prev.end && (prev.start === prev.end || next.start === next.end))) {
+        throw new Error('同批编辑范围重叠或插入位置重复')
+      }
     }
   }
   return plans

@@ -79,7 +79,7 @@
 | 子目录 | 管什么 |
 |--------|--------|
 | `adapter/` | 统一阅读后端契约与 foliate 实现（EPUB/MOBI/AZW3）、阅读文件内容指纹 |
-| `pdf/` | PDF 打开/渲染/文字层、WASM 结构化解析（inspector/structure）、扫描探测、导入模式、Agent 搜索闸门与手动全书搜索 |
+| `pdf/` | PDF 打开/渲染/文字层、WASM 结构化解析（inspector/structure）、扫描探测、导入模式、Agent 搜索闸门与手动全书搜索、加载失败分类与加密密码判定（`pdf-load-error`） |
 | `pdf-ocr/` | PDF OCR：页缓存 hydrate/预取/文字层挂载、目录缓存/门控/租约锁、自动页 OCR、探测反馈、`pdf-ocr-selection` 原选区文字恢复（含回归）；跨格式坏字检测见 `reader/text-quality` |
 | `rosetta/` | 罗盘：目录归一/签名状态、块转 Agent 文本、只读取卫、目录 AI 整理（`toc-ai`） |
 | `marks/` | 阅读标记渲染/命中（PDF/MOBI/Web）、划词匹配、Anki 与读书笔记导出 |
@@ -187,6 +187,8 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | `presentation-advanced.test` | 真实嵌套组合/图表/内嵌工作簿/母版/动画的保存重开、保留部件及原子拒绝回归 |
 | `presentation-test-fixture` | 仅供测试的真实 PPTX 图表/内嵌工作簿/母版/嵌套组合生成器，模型与 E2E 共用 |
 | `presentation-text-edit` / `.test.ts` | PPT 段落/片段/UTF-16 范围原子编辑，原文/数量/重叠/字段校验，保留范围外样式 |
+| `office-preview` / `.test.ts` | Word/PPT 预览缩放与 HTML 查找、silurus `cjkFallback: 'sc'` 与 shapeId 到文档模型的映射 |
+| `fixtures/office-preview/` | 中文页眉表格 Word 与表格/图表/形状 PPT 对照夹具 |
 | `xml-test-dom` | Office 单元测试的标准 XML DOM 适配（只被测试引用） |
 
 ---

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist'
 import { openPdfDocument } from '@/lib/reader/pdf/pdf-document'
+import { classifyPdfOpenError, classifyPdfReadError, type PdfLoadError } from '@/lib/reader/pdf/pdf-load-error'
 import { loadPdfOutlineInfo, formatPdfOutlineNotice, type PdfOutlineSource } from '@yitom/reader-core'
 import { detectPdfDocumentProfile } from '@/lib/reader/pdf/pdf-scan-detector'
 import { canUseOcrToc } from '@/lib/reader/pdf-ocr/pdf-ocr-toc-gate'
@@ -25,7 +26,7 @@ import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
 import { pdfStructureClient } from '@/lib/reader/pdf/pdf-structure-client'
 import { pdfInspectorClient } from '@/lib/reader/pdf/pdf-inspector-client'
-import { reportAppError } from '@/lib/workspace/report-error'
+import { reportRuntimeError } from '@/lib/workspace/error-reporter'
 import { isLiveLoadSession, TocDocLifecycle } from '@/lib/reader/pdf-ocr/ocr-toc-op'
 import type { OcrTocEntry } from '@yitom/contracts'
 import type { usePdfPageOcr } from '@/hooks/reader/usePdfPageOcr'
@@ -34,6 +35,8 @@ export interface UsePdfDocumentSessionOptions {
   filePath: string
   fileFingerprint: string
   data: { data: Uint8Array } | null | undefined
+  readError?: unknown
+  isBinaryLoading?: boolean
   containerRef: React.RefObject<HTMLDivElement | null>
   pageAnchorRefs: React.RefObject<Map<number, HTMLDivElement>>
   tocLifecycleRef: React.RefObject<TocDocLifecycle | null>
@@ -47,6 +50,8 @@ export function usePdfDocumentSession({
   filePath,
   fileFingerprint,
   data,
+  readError,
+  isBinaryLoading = false,
   containerRef,
   pageAnchorRefs,
   tocLifecycleRef,
@@ -94,6 +99,9 @@ export function usePdfDocumentSession({
   const [scale, setScale] = useState(1.2)
   const [pageCssSize, setPageCssSize] = useState<PdfPageCssSize>({ width: 612, height: 792 })
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null)
+  const [loadError, setLoadError] = useState<PdfLoadError | null>(null)
+  const [password, setPassword] = useState('')
+  const [reloadToken, setReloadToken] = useState(0)
 
   const [outlineUnits, setOutlineUnits] = useState<ReaderUnit[]>([])
   const [outlineSource, setOutlineSource] = useState<PdfOutlineSource | 'ocr'>('page-fallback')
@@ -106,6 +114,18 @@ export function usePdfDocumentSession({
     () => Array.from({ length: numPages }, (_, index) => index + 1),
     [numPages],
   )
+
+  const retryLoad = useCallback(() => {
+    setPassword('')
+    setLoadError(null)
+    setReloadToken((token) => token + 1)
+  }, [])
+
+  const submitPassword = useCallback((value: string) => {
+    setPassword(value)
+    setLoadError(null)
+    setReloadToken((token) => token + 1)
+  }, [])
 
   const hasChapterToc = outlineSource === 'embedded' || outlineSource === 'ocr'
   const pdfOcrBackgroundPrefetch = useAppSettingsStore((state) => state.pdfOcrBackgroundPrefetch)
@@ -148,6 +168,8 @@ export function usePdfDocumentSession({
     setOutlineNotice(undefined)
     setIsScannedPdf(false)
     setIsMixedPdf(false)
+    setLoadError(null)
+    setPassword('')
   }, [filePath, fileFingerprint, tocLifecycleRef])
 
   // Missing word layer tracking
@@ -307,6 +329,18 @@ export function usePdfDocumentSession({
     tryAutoOcrMissingPage()
   }, [pageNum, isScannedPdf, isMixedPdf, tryAutoOcrMissingPage])
 
+  useEffect(() => {
+    if (isBinaryLoading) {
+      setLoadError(null)
+      return
+    }
+    if (readError) {
+      setLoadError(classifyPdfReadError(readError))
+      setPdfDoc(null)
+      setNumPages(0)
+    }
+  }, [isBinaryLoading, readError])
+
   // PDF Document Loading & Hydration
   useEffect(() => {
     pdfStructureClient.dispose()
@@ -329,7 +363,8 @@ export function usePdfDocumentSession({
 
     void (async () => {
       try {
-        const loadingTask = openPdfDocument({ data: data.data.slice() })
+        setLoadError(null)
+        const loadingTask = openPdfDocument({ data: data.data.slice(), password })
         loadingTaskRef.current = loadingTask
         const pdf = await loadingTask.promise
         if (!isLiveLoad()) {
@@ -421,9 +456,16 @@ export function usePdfDocumentSession({
         }
       } catch (cause) {
         if (!isLiveLoad()) return
-        reportAppError({
-          code: 'FILE_READ_ERROR',
-          message: cause instanceof Error ? cause.message : 'PDF 加载失败',
+        const classified = classifyPdfOpenError(cause, { hadPassword: Boolean(password) })
+        setLoadError(classified)
+        setPdfDoc(null)
+        setNumPages(0)
+        reportRuntimeError(cause, {
+          source: 'pdf-viewer',
+          filePath,
+          op: 'open',
+          silentToast: true,
+          data: { kind: classified.kind },
         })
       }
     })()
@@ -441,7 +483,7 @@ export function usePdfDocumentSession({
       loadingTaskRef.current = null
       setPdfDoc(null)
     }
-  }, [data, fileFingerprint, filePath])
+  }, [data, fileFingerprint, filePath, password, reloadToken])
 
   // Progress save debounce
   useEffect(() => {
@@ -594,6 +636,9 @@ export function usePdfDocumentSession({
   }, [fileFingerprint, hasChapterToc, hasPendingPageOcr, isImportRunningRef, isScannedPdf, numPages, ocrPageCachesRef, ocrPageRecognizing, outlineUnits, pageNum, pdfOcrBackgroundPrefetch, ready, runPageOcr])
   return {
     pdfDoc,
+    loadError,
+    retryLoad,
+    submitPassword,
     pdfDocRef,
     pageNum,
     setPageNum,

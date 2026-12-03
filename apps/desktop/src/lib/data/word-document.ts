@@ -28,6 +28,8 @@ export class WordDocument {
   private files: WordFiles
   private history: WordFiles[] = []
   private savedBytes: Uint8Array
+  private serialized: { files: WordFiles; bytes: Uint8Array }
+  private readonly original: { files: WordFiles; bytes: Uint8Array }
   revision = 0
   readonly documentPart: string
   constructor(readonly filePath: string, bytes: Uint8Array) {
@@ -35,14 +37,21 @@ export class WordDocument {
     this.files = Object.fromEntries(Object.entries(unpacked).map(([path, data]) => [normalizePartPath(path), data]))
     this.documentPart = findOfficeDocumentPath(this.files)
     if (!this.files[this.documentPart]) throw new Error('Word 正文部件不存在')
-    this.savedBytes = this.serialize()
+    this.serialized = this.original = { files: this.files, bytes }
+    this.savedBytes = bytes
   }
   get dirty(): boolean {
     const current = this.serialize()
-    return current.length !== this.savedBytes.length || current.some((value, i) => value !== this.savedBytes[i])
+    return current !== this.savedBytes && (current.length !== this.savedBytes.length || current.some((value, i) => value !== this.savedBytes[i]))
   }
-  markSaved(bytes: Uint8Array): void { this.savedBytes = bytes.slice() }
-  serialize(): Uint8Array { return zipSync(this.files, { level: 0, mtime: new Date('2000-01-01T00:00:00Z') }) }
+  markSaved(bytes: Uint8Array): void { this.savedBytes = bytes }
+  serialize(): Uint8Array {
+    if (this.files === this.original.files) return this.original.bytes
+    if (this.files === this.serialized.files) return this.serialized.bytes
+    const bytes = zipSync(this.files, { level: 3, mtime: new Date('2000-01-01T00:00:00Z') })
+    this.serialized = { files: this.files, bytes }
+    return bytes
+  }
   private documentXml(): Document { return parseXml(this.files[this.documentPart], 'Word 正文') }
   private snapshot() {
     const paragraphs = readWordParagraphs(this.documentXml())
@@ -83,7 +92,7 @@ export class WordDocument {
     const xml = this.documentXml()
     const edits = parseWordTextEdits(args, listBodyParagraphs(xml))
     const changedCount = applyWordTextEdits(xml, edits)
-    this.history.push({ ...this.files })
+    this.history.push(this.files)
     if (this.history.length > 30) this.history.shift()
     this.files = { ...this.files, [this.documentPart]: encodeXml(xml) }
     this.revision++
