@@ -7,6 +7,7 @@
 | 文件 | 功能 |
 |------|------|
 | `acp-elicitation-api.ts` | 标准 ACP 表单提问事件和回答 IPC；独立 preload 桥接，缺失或发送失败返回 Result 错误 |
+| `binary-document-api.ts` | 二进制文档打开前的文件大小检查与读取进度订阅 |
 | `file-api.ts` | 打开/保存/读写文件、工作区、导出、粘贴图等 |
 | `file-drop-api.ts` | 外部拖入文件/文件夹路径解析（`webUtils.getPathForFile`）与主进程路径类型判定 |
 | `app-api.ts` | 应用级：窗口/标题/关闭确认、更新、外部文件与链接、日志、E2E 门控、工作区监听等 |
