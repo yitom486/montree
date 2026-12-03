@@ -5,7 +5,7 @@
     "": {
       "name": "start",
       "dependencies": {
-        "@agentclientprotocol/sdk": "^1.9.0",
+        "@agentclientprotocol/sdk": "^2.9.1",
         "@ai-sdk/openai-compatible": "^3.0.75",
         "@assistant-ui/react": "^0.15.27",
         "@codemirror/autocomplete": "^6.20.3",
@@ -41,7 +41,7 @@
         "@vscode/markdown-it-katex": "^1.1.2",
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
-        "@yitom/acp-client": "0.3.3",
+        "@yitom/acp-client": "0.4.1",
         "@yitom/chat": "0.1.26",
         "ai": "^7.0.137",
         "codemirror": "^6.0.2",
@@ -161,12 +161,12 @@
     "react-dom@19.2.8": "patches/react-dom@19.2.8.patch",
   },
   "overrides": {
-    "@agentclientprotocol/sdk": "1.9.0",
+    "@agentclientprotocol/sdk": "2.9.1",
     "@firecrawl/pdf-inspector": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-1.18.0.tgz",
     "@firecrawl/pdf-inspector-darwin-arm64": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-darwin-arm64-1.18.0.tgz",
     "@firecrawl/pdf-inspector-linux-x64-gnu": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-linux-x64-gnu-1.18.0.tgz",
     "@firecrawl/pdf-inspector-win32-x64-msvc": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-win32-x64-msvc-1.18.0.tgz",
-    "@yitom/acp-client": "0.3.3",
+    "@yitom/acp-client": "0.4.1",
     "@yitom/annotations": "0.1.26",
     "@yitom/chat": "0.1.26",
     "@yitom/chat-core": "0.1.26",
@@ -176,7 +176,7 @@
     "@yitom/reader-core": "0.1.26",
   },
   "packages": {
-    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@1.9.0", "", { "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-saCOTPYBK1iqWqJFAYHXbg3+zCoFXyZZFoqQAwdTWkbrZZPpAETr80QOnYr2l+dzPwL0jpNhn3eDY8MoEIDbUA=="],
+    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.9.1", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-8iJdxGa3SunLfzqLLb3RfQFmr4hnmWeAyeAK6MbkJiXJbrRlMRgKsVnDl/7Hu48yu/30gAlytNDzh5W77rv5SA=="],
 
     "@ai-sdk/gateway": ["@ai-sdk/gateway@4.0.110", "", { "dependencies": { "@ai-sdk/provider": "4.0.26", "@ai-sdk/provider-utils": "5.0.58", "@vercel/oidc": "3.2.0" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-5IwnOR6v7KC+D9eddUqsCobXl/FbLUVb2LaQc/uyuQdpP3/n9s0YLc9zl4/W3IS/R2pjHrqUfCzEAeOu7bFLoQ=="],
 
@@ -1038,7 +1038,7 @@
 
     "@xterm/xterm": ["@xterm/xterm@6.0.0", "", {}, "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="],
 
-    "@yitom/acp-client": ["@yitom/acp-client@0.3.3", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.9.1" }, "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-KSuIVm0+tSICMwujxq4GmFn6/XwFvSjcpl8c9jXS5enngJj7IIMxLnid/LT/zhBtm9+13pwGAAbQcrEHQU3/9g=="],
+    "@yitom/acp-client": ["@yitom/acp-client@0.4.1", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.9.1" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "^0.3.330" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk"], "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-d23JaoItZWIUGHMI3cKEvdsEC9H+fL0mSMoIQDrj/Nap4bi/bhbMcCPFhDqfg67NIx/thoMsWnaTOSkCgF8LxA=="],
 
     "@yitom/annotations": ["@yitom/annotations@0.1.26", "", { "dependencies": { "@yitom/contracts": "^0.1.0", "@yitom/reader-core": "^0.1.0" } }, "sha512-0MHHrcrhZ8N0MOlbHDoeZlJWpYS/1eP6KuPdj9yVjdJl1m5rzP8cnf3xmTgyVmAdHAlEMw/9qtQMNXYFd0uBkQ=="],
 

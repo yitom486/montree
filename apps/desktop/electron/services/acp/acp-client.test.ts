@@ -504,6 +504,10 @@ describe('SDK disconnect 代际（close 取消在途，新连接不受影响）'
     const appClient = client({ name: 'montree-test' })
     const clientConn = appClient.connect(appAgent)
     liveConnections.push(clientConn)
+    await clientConn.agent.request(methods.agent.initialize, {
+      protocolVersion: 1,
+      clientCapabilities: {},
+    })
 
     const pending = clientConn.agent.request(methods.agent.session.prompt, {
       sessionId: 's1',

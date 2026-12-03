@@ -22,11 +22,11 @@
     "@yitom/chat-core": "0.1.26",
     "@yitom/chat-ui": "0.1.26",
     "@yitom/chat-session": "0.1.26",
-    "@agentclientprotocol/sdk": "1.9.0",
+    "@agentclientprotocol/sdk": "2.9.1",
     "@firecrawl/pdf-inspector-win32-x64-msvc": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-win32-x64-msvc-1.18.0.tgz",
     "@firecrawl/pdf-inspector-darwin-arm64": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-darwin-arm64-1.18.0.tgz",
     "@firecrawl/pdf-inspector-linux-x64-gnu": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-linux-x64-gnu-1.18.0.tgz",
-    "@yitom/acp-client": "0.3.3"
+    "@yitom/acp-client": "0.4.1"
   },
   "scripts": {
     "dev": "electron-vite dev --config apps/desktop/electron.vite.config.ts",
@@ -53,7 +53,7 @@
     "postinstall": "bun node_modules/electron/install.js"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^1.9.0",
+    "@agentclientprotocol/sdk": "^2.9.1",
     "@ai-sdk/openai-compatible": "^3.0.75",
     "@assistant-ui/react": "^0.15.27",
     "@codemirror/autocomplete": "^6.20.3",
@@ -89,7 +89,7 @@
     "@vscode/markdown-it-katex": "^1.1.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
-    "@yitom/acp-client": "0.3.3",
+    "@yitom/acp-client": "0.4.1",
     "@yitom/chat": "0.1.26",
     "ai": "^7.0.137",
     "codemirror": "^6.0.2",
