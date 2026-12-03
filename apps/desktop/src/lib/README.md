@@ -138,6 +138,7 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | `acp-model-thinking` | 模型值尾缀思考档提取与只读徽标条件 |
 | `acp-session-restore` / `acp-thread-prune` / `acp-prune-agent-replies` | 会话恢复与线程修剪 |
 | `acp-dev-log` / `acp-layout-probe` | 开发日志与布局探测 |
+| `agent-quota-format` / `.test.ts` | 跨运行时配额徽章纯逻辑：按最早到期/最紧迫优先选择顶栏窗口，并格式化 5h/周短标签、重置倒计时与账户余额 |
 | `agent-markdown` | Agent 气泡 Markdown（与预览同源解析；流式尾部轻渲染跳过未闭合围栏高亮） |
 | `format-local-file-links` / `.test.ts` | 聊天展示层本地 `file://` 引用转行内代码（保留行号范围，避免 Streamdown `rehype-harden` 拼出 `[blocked]`；不改写 store 原文） |
 | `stream-coalescer` | 流式正文 chunk 缓冲合并（32ms 一刷，非文本事件立即冲刷） |

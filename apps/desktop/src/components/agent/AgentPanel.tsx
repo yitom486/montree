@@ -1,7 +1,6 @@
 import { useRenderProbe } from '@/lib/perf/render-probe'
 import { subscribeAgentPrompts } from '@/lib/agent/agent-prompt-bus'
 import {
-  AlertTriangle,
   ChevronDown,
   Globe,
   Loader2,
@@ -22,6 +21,7 @@ import { AgentAgyInstallBanner } from '@/components/agent/AgentAgyInstallBanner'
 import { AgentHistoryMenu } from '@/components/agent/AgentHistoryMenu'
 import { AgentHeaderOverflowMenu } from '@/components/agent/AgentHeaderOverflowMenu'
 import { AgentResourcesDialog } from '@/components/agent/AgentResourcesDialog'
+import { AgentQuotaBadge } from '@/components/agent/AgentQuotaBadge'
 import { AgentRuntimeStatusBar } from '@/components/agent/AgentRuntimeStatusBar'
 import { CompactConfigMenu } from '@/components/agent/CompactConfigMenu'
 import { AgentMessageList } from '@/components/agent/chat/AgentMessageList'
@@ -299,15 +299,6 @@ export const AgentPanel = memo(function AgentPanel({
       setQuotaRefreshing(false)
     }
   }, [inspectionSessionId, queryClient, quotaQueryKey, view.selectedRuntimeId, view.status])
-  const quotaAlert =
-    quotaData &&
-    (quotaData.status === 'warning' ||
-      quotaData.status === 'exhausted' ||
-      quotaData.status === 'banned' ||
-      (quotaData.primaryWindow != null && quotaData.primaryWindow.percentLeft <= 10) ||
-      (quotaData.secondaryWindow != null && quotaData.secondaryWindow.percentLeft <= 10))
-      ? quotaData
-      : null
 
   // 思考档与 fast 切换只发 listed id：无目标即不发起
   const runtimeName =
@@ -629,20 +620,11 @@ export const AgentPanel = memo(function AgentPanel({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {quotaAlert ? (
-              <span
-                title={
-                  quotaAlert.message ||
-                  (quotaAlert.primaryWindow
-                    ? `${quotaAlert.primaryWindow.label} 剩余 ${Math.round(quotaAlert.primaryWindow.percentLeft)}%`
-                    : '配额告警')
-                }
-                aria-label="配额告警"
-                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"
-              >
-                <AlertTriangle className="size-3" />
-              </span>
-            ) : null}
+            <AgentQuotaBadge
+              quota={quotaData}
+              refreshing={quotaRefreshing}
+              onRefresh={() => void refreshQuota()}
+            />
 
             {view.status === 'connected' ? (
               <button

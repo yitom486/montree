@@ -6,6 +6,9 @@
 
 ## [未发布]
 
+- **Agent 顶栏统一额度胶囊与原生运行时控制面补齐（`@yitom/acp-client@0.4.2`）**：
+  - 在右侧 Agent 顶栏新增通用配额胶囊（`AgentQuotaBadge`），正常状态优先展示最早重置的额度窗口（如 `5h 82%` / `周 38%`），任一窗口剩 `≤15%` 时自动切换告警高亮；Hover 弹出全部窗口（5 小时、周额度、附加额度）进度条、可读重置倒计时与具体重置时刻，支持点击刷新；
+  - 升级 `@yitom/acp-client` 至 `0.4.2`：补齐 **Codex 原生** 的权限/沙盒模式（`Read Only` / `Auto` / `Full Access`）、`Fast` / Service Tier 开关、Plan 协作模式与切模型自动对账，修复 Codex 配额 `resetsAt` 截断日期导致周倒计时不准的问题；同步补齐 **Claude 原生 / SDK** 的权限与 Plan 模式切换（`set_permission_mode`）、握手即下发斜杠命令及 `rate_limit_event` 限流提示。
 - **在线文档「原网页模式」双模态与一键提取回流**：在线阅读器顶栏新增紧凑 `阅读 | 原网页` 切换（403 / 人机验证 / 加载失败页可直接一键切入），底层使用按窗口隔离、零 `preload` 的持久化 `WebContentsView` 分区（`persist:web-doc-browser`，支持通过 Cloudflare 人机验证、登录站点会话复用、弹窗/菜单自动避让与受保护图片会话重试），并支持一键 **「提取到阅读器」** 回流精读，以及原网页模式下的只读 MCP（`montree_read`、`montree_get_selection`、`montree_list_images`、`montree_capture_viewport`）伴读桥接。
 - **阅读馆全页面接入 AI 直读与视口截图**：升级文档内容注册为栈式管理并感知阅读馆前台状态，阅读馆 5 个页签（发现、书架、稍后阅读、最近、外部资源）均直接支持现有顶层 `montree_read`（结构化列表直读）与 `montree_capture_viewport`（左侧阅读馆区域截图），无需新增工具即可让 AI 筛选推荐值得阅读的文章，返回文档后自动无损恢复底层上下文。
 - **Lobsters 嵌套讨论树与全局小头像防护**：新增 `lobste.rs` 讨论页专用抽取（重建嵌套回复树、剔除头像小方块与 `caches`/表单噪声、顶层评论进目录大纲），并在通用阅读器中跳过 `≤48×48px` 及 `avatar`/`emoji`/`icon` 小图，避免论坛头像被误放大为居中独立插图。

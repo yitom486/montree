@@ -41,7 +41,7 @@
         "@vscode/markdown-it-katex": "^1.1.2",
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
-        "@yitom/acp-client": "0.4.1",
+        "@yitom/acp-client": "0.4.2",
         "@yitom/chat": "0.1.26",
         "ai": "^7.0.137",
         "codemirror": "^6.0.2",
@@ -166,7 +166,7 @@
     "@firecrawl/pdf-inspector-darwin-arm64": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-darwin-arm64-1.18.0.tgz",
     "@firecrawl/pdf-inspector-linux-x64-gnu": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-linux-x64-gnu-1.18.0.tgz",
     "@firecrawl/pdf-inspector-win32-x64-msvc": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-win32-x64-msvc-1.18.0.tgz",
-    "@yitom/acp-client": "0.4.1",
+    "@yitom/acp-client": "0.4.2",
     "@yitom/annotations": "0.1.26",
     "@yitom/chat": "0.1.26",
     "@yitom/chat-core": "0.1.26",
@@ -1038,7 +1038,7 @@
 
     "@xterm/xterm": ["@xterm/xterm@6.0.0", "", {}, "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="],
 
-    "@yitom/acp-client": ["@yitom/acp-client@0.4.1", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.9.1" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "^0.3.330" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk"], "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-d23JaoItZWIUGHMI3cKEvdsEC9H+fL0mSMoIQDrj/Nap4bi/bhbMcCPFhDqfg67NIx/thoMsWnaTOSkCgF8LxA=="],
+    "@yitom/acp-client": ["@yitom/acp-client@0.4.2", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.9.1" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "^0.3.330" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk"], "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-kvz3bC0fILSc0YFbFdMHh2Lcpm38crX6vuWfziZ8+lO2k6lwc6l+eZi6mfEXAmF1V4nL8U3twsO3CHHHf+vwTA=="],
 
     "@yitom/annotations": ["@yitom/annotations@0.1.26", "", { "dependencies": { "@yitom/contracts": "^0.1.0", "@yitom/reader-core": "^0.1.0" } }, "sha512-0MHHrcrhZ8N0MOlbHDoeZlJWpYS/1eP6KuPdj9yVjdJl1m5rzP8cnf3xmTgyVmAdHAlEMw/9qtQMNXYFd0uBkQ=="],
 
