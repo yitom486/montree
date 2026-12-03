@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
-  # Release 工作流复用本文件：发版前必须先跑完整 CI（含 E2E），红了就不打包不发布
+  # Release 工作流复用本文件：发版前必须先跑完整 CI（含全部分片 E2E 与打包冒烟），红了就不打包不发布
   workflow_call:
     inputs:
       ref:
@@ -12,6 +12,10 @@ on:
         required: false
         type: string
         default: ''
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -24,18 +28,8 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           submodules: recursive
 
-      - name: 安装 Node（版本见 .node-version）
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-
-      - name: 安装 Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: 安装依赖
-        run: bun install --frozen-lockfile
+      - name: 初始化环境与依赖
+        uses: ./.github/actions/setup-montree
 
       - name: 类型检查
         run: bun run typecheck
@@ -49,10 +43,9 @@ jobs:
       - name: 单元与集成测试
         run: bun run test
 
-  e2e:
-    name: Electron E2E
+  linux-verify:
+    name: Linux 产物、MCP 与 Typst 验证
     runs-on: ubuntu-latest
-    needs: quality
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -60,32 +53,19 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           submodules: recursive
 
-      - name: 安装 Node（版本见 .node-version）
-        uses: actions/setup-node@v7
+      - name: 初始化环境、Typst 与构建产物
+        uses: ./.github/actions/setup-montree
         with:
-          node-version-file: .node-version
-
-      - name: 安装 Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: 安装依赖
-        run: bun install --frozen-lockfile
-
-      - name: 构建应用
-        run: bun run build:remote-server && bun run build
+          prepare-typst: 'true'
+          build: 'true'
 
       - name: 验证构建产物的 MCP 新旧协议
         run: bun run test apps/desktop/electron/services/acp/mcp/stdio-server.test.ts
         env:
           MONTREE_TEST_BUILT_MCP: '1'
 
-      - name: 准备 Typst 运行时
-        run: bun run prepare:typst
-
       - name: 安装 Typst 中文验证字体
-        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
       - name: Typst 真实编译集成测试
         run: bunx vitest run apps/desktop/electron/services/typst/typst-live.test.ts
@@ -95,21 +75,48 @@ jobs:
         env:
           MONTREE_REQUIRE_TYPST: '1'
 
-      - name: 安装 Playwright 系统依赖
-        run: bunx playwright install-deps
+  e2e-linux:
+    name: Linux E2E (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          submodules: recursive
 
-      - name: 安装虚拟显示（Electron 在 Linux CI 需要 X11）
-        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: 初始化环境、Typst 与构建产物
+        uses: ./.github/actions/setup-montree
+        with:
+          prepare-typst: 'true'
+          build: 'true'
 
-      - name: E2E 测试
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" bun run test:e2e
+      - name: 安装 Chromium 与 Xvfb 系统依赖
+        run: |
+          bunx playwright install-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb
+
+      - name: E2E 均衡分片测试
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" bun run scripts/e2e-shard.ts --shard "${{ matrix.shard }}/6" --run
         env:
           CI: true
+
+      - name: 上传失败产物
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-e2e-shard-${{ matrix.shard }}
+          path: test-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   e2e-windows:
     name: Windows E2E (${{ matrix.scale }}x)
     runs-on: windows-latest
-    needs: quality
     strategy:
       fail-fast: false
       matrix:
@@ -122,29 +129,18 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           submodules: recursive
 
-      - name: 安装 Node（版本见 .node-version）
-        uses: actions/setup-node@v7
+      - name: 初始化环境、Typst 与构建产物
+        uses: ./.github/actions/setup-montree
         with:
-          node-version-file: .node-version
-
-      - name: 安装 Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: 安装依赖
-        run: bun install --frozen-lockfile
-
-      - name: 构建应用
-        run: bun run build:remote-server && bun run build
+          prepare-typst: 'true'
+          build: 'true'
 
       - name: 验证构建产物的 MCP 新旧协议
+        if: matrix.scale == '1'
+        shell: bash
         run: bun run test apps/desktop/electron/services/acp/mcp/stdio-server.test.ts
         env:
           MONTREE_TEST_BUILT_MCP: '1'
-
-      - name: 准备 Typst 运行时
-        run: bun run prepare:typst
 
       - name: E2E 测试（Windows 关键路径）
         shell: bash
@@ -165,17 +161,55 @@ jobs:
           E2E_DEVICE_SCALE_FACTOR: ${{ matrix.scale }}
           ROUND4_SCREENSHOT_DIR: ${{ github.workspace }}/e2e-shots
 
-      - name: 打包 NSIS 安装包并报告体积（1x）
-        if: matrix.scale == '1'
+      - name: 上传失败产物
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-e2e-${{ matrix.scale }}x
+          path: |
+            test-results
+            e2e-shots
+          retention-days: 7
+          if-no-files-found: ignore
+
+  windows-package-smoke:
+    name: Windows 打包与安装版冒烟
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          submodules: recursive
+
+      - name: 初始化环境、Typst 与构建产物
+        uses: ./.github/actions/setup-montree
+        with:
+          prepare-typst: 'true'
+          build: 'true'
+
+      - name: 缓存 electron-builder 工具链
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/electron-builder-cache
+          key: electron-builder-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/desktop/electron-builder.yml') }}
+          restore-keys: |
+            electron-builder-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: 打包 NSIS 安装包并报告体积
         shell: bash
         run: |
           bunx electron-builder --config apps/desktop/electron-builder.yml --win --publish never
           ls -l release/*.exe
           echo "### Windows 安装包体积" >> "$GITHUB_STEP_SUMMARY"
           for f in release/*.exe; do echo "- $(basename "$f"): $(( $(stat -c%s "$f") / 1048576 )) MiB" >> "$GITHUB_STEP_SUMMARY"; done
+        env:
+          ELECTRON_CACHE: ${{ runner.temp }}/electron-cache
+          ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/electron-builder-cache
+          CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: 打包版冒烟（安装目录产物，1x）
-        if: matrix.scale == '1'
+      - name: 打包版冒烟（安装目录产物）
         shell: bash
         run: >-
           bun run test:e2e
@@ -188,11 +222,10 @@ jobs:
           E2E_PACKAGED_EXE: release/win-unpacked/Montree.exe
 
       - name: 上传失败产物
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-e2e-${{ matrix.scale }}x
-          path: |
-            test-results
-            e2e-shots
+          name: windows-packaged-smoke
+          path: test-results
+          retention-days: 7
           if-no-files-found: ignore

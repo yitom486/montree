@@ -1,0 +1,61 @@
+name: Setup Montree
+description: 安装 Node/Bun、恢复 Bun/Electron/Typst 缓存、安装依赖并按需构建应用
+
+inputs:
+  prepare-typst:
+    description: 是否准备并缓存 Tinymist 运行时资源
+    required: false
+    default: 'false'
+  build:
+    description: 是否构建 remote-server 与桌面端产物
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: 安装 Node（版本见 .node-version）
+      uses: actions/setup-node@v7
+      with:
+        node-version-file: .node-version
+
+    - name: 安装 Bun
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: latest
+
+    - name: 缓存 Bun 与 Electron 下载
+      uses: actions/cache@v6
+      with:
+        path: |
+          ${{ runner.temp }}/bun-cache
+          ${{ runner.temp }}/electron-cache
+        key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          deps-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: 安装依赖
+      shell: bash
+      run: bun install --frozen-lockfile --cache-dir "$BUN_CACHE_DIR"
+      env:
+        BUN_CACHE_DIR: ${{ runner.temp }}/bun-cache
+        # node_modules/electron/install.js 读取小写 electron_config_cache
+        electron_config_cache: ${{ runner.temp }}/electron-cache
+        ELECTRON_CACHE: ${{ runner.temp }}/electron-cache
+
+    - name: 缓存 Typst 运行时
+      if: inputs.prepare-typst == 'true'
+      uses: actions/cache@v6
+      with:
+        path: apps/desktop/resources/typst
+        key: typst-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/electron/services/typst/tinymist-assets.ts', 'LICENSES/Tinymist.txt') }}
+
+    - name: 准备 Typst 运行时
+      if: inputs.prepare-typst == 'true'
+      shell: bash
+      run: bun run prepare:typst
+
+    - name: 构建应用
+      if: inputs.build == 'true'
+      shell: bash
+      run: bun run build:remote-server && bun run build
