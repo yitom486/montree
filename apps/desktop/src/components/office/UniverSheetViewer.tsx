@@ -39,6 +39,7 @@ export function UniverSheetViewer({
   const theme = useEditorUiStore((state) => state.theme)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [retryNonce, setRetryNonce] = useState(0)
 
   const isBinaryExcel = filePath?.endsWith('.xlsx') || filePath?.endsWith('.xls')
   const fileName = filePath?.split(/[/\\]/).pop() ?? '电子表格'
@@ -190,7 +191,7 @@ export function UniverSheetViewer({
         univerInstanceRef.current = null
       }
     }
-  }, [filePath, content, isBinaryExcel, theme, fileName, workbook, readOnly, revision])
+  }, [filePath, content, isBinaryExcel, theme, fileName, workbook, readOnly, revision, retryNonce])
 
   return (
     <div className={cn('relative flex h-full w-full flex-col bg-background text-foreground', className)}>
@@ -204,13 +205,22 @@ export function UniverSheetViewer({
           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary tracking-wide">
             UNIVER EXCEL 画布
           </span>
+          {readOnly && (
+            <span
+              className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tracking-wide"
+              title="画布仅供预览，修改不会保存；请切回数据网格编辑。"
+            >
+              只读预览
+            </span>
+          )}
         </div>
 
         {error && (
           <Button
             variant="ghost"
             size="xs"
-            onClick={() => window.location.reload()}
+            aria-label="重新初始化 Univer 画布"
+            onClick={() => setRetryNonce((n) => n + 1)}
             className="h-6 gap-1 text-[11px] text-destructive hover:bg-destructive/10"
           >
             <RefreshCw className="size-3" />
@@ -233,8 +243,18 @@ export function UniverSheetViewer({
             <AlertCircle className="size-8 text-destructive" />
             <div className="text-sm font-medium text-destructive">{error}</div>
             <div className="text-xs text-muted-foreground max-w-md">
-              未能启动 Univer 渲染器。您可以在上级切换到数据网格视图。
+              未能启动 Univer 渲染器。可重试初始化画布，或在上级切换到数据网格视图。
             </div>
+            <Button
+              variant="outline"
+              size="xs"
+              aria-label="重新初始化 Univer 画布"
+              onClick={() => setRetryNonce((n) => n + 1)}
+              className="gap-1"
+            >
+              <RefreshCw className="size-3" />
+              重试
+            </Button>
           </div>
         )}
 
