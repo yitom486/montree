@@ -58,6 +58,7 @@ export function StatusBar({
   return (
     <>
       <footer
+        data-vt="ws-statusbar"
         className="flex h-6 shrink-0 items-center justify-between border-t border-border/60 bg-background/90 px-3 text-[11px] text-muted-foreground select-none backdrop-blur-sm z-10"
         aria-label="状态栏"
       >

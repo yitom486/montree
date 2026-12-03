@@ -91,6 +91,7 @@ export function AppTitleBar({
 
   return (
     <header
+      data-vt="ws-titlebar"
       className="flex h-9 w-full shrink-0 items-center justify-between border-b border-border/50 bg-background/95 px-2 text-foreground select-none backdrop-blur-md transition-colors"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       onDoubleClick={handleDoubleClick}

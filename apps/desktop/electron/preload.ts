@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { FILE_DROP_IPC, type FileDropAPI } from '../contracts/file-drop'
+import { APP_ZOOM_IPC, type WindowZoomAPI } from '../contracts/window-zoom'
 import {
   BINARY_DOCUMENT_OPEN_IPC,
   type BinaryDocumentOpenAPI,
@@ -24,6 +25,13 @@ import {
 import { TRANSLATION_IPC, type TranslationAPI } from '../contracts/translation'
 import { AGENT_INSPECTION_IPC, type AgentInspectionAPI } from '../contracts/agent-inspection'
 import { HTML_PREVIEW_IPC, type HtmlPreviewAPI } from '../contracts/html-preview'
+import {
+  RESOURCE_SLOTS_IPC,
+  type ResourceBrowserState,
+  type ResourceDownloadItem,
+  type ResourceOpenFileRequest,
+  type ResourceSlotsAPI,
+} from '../contracts/resource-slots'
 import { TERMINAL_IPC, type TerminalAPI, type TerminalEvent } from '../contracts/terminal'
 import { INLINE_COMPLETION_IPC, type InlineCompletionAPI } from '../contracts/inline-completion'
 import {
@@ -588,3 +596,41 @@ const binaryDocumentOpenAPI: BinaryDocumentOpenAPI = {
   },
 }
 contextBridge.exposeInMainWorld('montreeBinaryDocumentOpen', binaryDocumentOpenAPI)
+
+const resourceSlotsAPI: ResourceSlotsAPI = {
+  list: () => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.list),
+  create: (payload) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.create, payload),
+  update: (payload) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.update, payload),
+  remove: (slotId) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.remove, slotId),
+  open: (payload) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.open, payload),
+  close: (slotId) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.close, slotId),
+  clearSession: (slotId) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.clearSession, slotId),
+  resetSlot: (slotId) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.resetSlot, slotId),
+  listDownloads: () => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.listDownloads),
+  openDownloadedFile: (payload) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.openDownloadedFile, payload),
+  revealDownloadedFile: (filePath) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.revealDownloadedFile, filePath),
+  pickDownloadDir: () => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.pickDownloadDir),
+  browserGetState: (slotId) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.browserGetState, slotId),
+  browserCommand: (slotId, command) => ipcRenderer.invoke(RESOURCE_SLOTS_IPC.browserCommand, slotId, command),
+  onBrowserState: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: ResourceBrowserState) => callback(state)
+    ipcRenderer.on(RESOURCE_SLOTS_IPC.onBrowserState, handler)
+    return () => { ipcRenderer.removeListener(RESOURCE_SLOTS_IPC.onBrowserState, handler) }
+  },
+  onDownloadEvent: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, item: ResourceDownloadItem) => callback(item)
+    ipcRenderer.on(RESOURCE_SLOTS_IPC.onDownloadEvent, handler)
+    return () => { ipcRenderer.removeListener(RESOURCE_SLOTS_IPC.onDownloadEvent, handler) }
+  },
+  onOpenFileRequest: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: ResourceOpenFileRequest) => callback(request)
+    ipcRenderer.on(RESOURCE_SLOTS_IPC.onOpenFileRequest, handler)
+    return () => { ipcRenderer.removeListener(RESOURCE_SLOTS_IPC.onOpenFileRequest, handler) }
+  },
+}
+contextBridge.exposeInMainWorld('montreeResourceSlots', resourceSlotsAPI)
+
+const windowZoomAPI: WindowZoomAPI = {
+  adjust: (direction) => ipcRenderer.invoke(APP_ZOOM_IPC.adjust, direction),
+}
+contextBridge.exposeInMainWorld('montreeWindowZoom', windowZoomAPI)

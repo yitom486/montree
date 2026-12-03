@@ -13,6 +13,7 @@ import { registerHtmlPreviewScheme } from './ipc/html-preview-handlers'
 import { workspaceTerminals } from './services/terminal-runtime'
 import { initAppUpdater } from './services/app-updater'
 import { disposeAllAcp } from './services/acp/acp-client'
+import { disposeAllResourceBrowsers } from './services/resource-slots/resource-browser-manager'
 import { configureAcpDiagnostics } from './services/acp/mcp/diagnostics'
 import { closeAllBookDbs } from './services/book-db/open-book-db'
 import { disposeAllWorkspaceWatches } from './services/workspace-watcher'
@@ -122,6 +123,7 @@ app.on('before-quit', () => {
   closeAllBookDbs()
   disposeAllAcp()
   disposeAllTypst()
+  disposeAllResourceBrowsers()
 })
 
 app.on('window-all-closed', () => {
@@ -129,6 +131,7 @@ app.on('window-all-closed', () => {
   disposeAllWorkspaceWatches()
   disposeAllAcp()
   disposeAllTypst()
+  disposeAllResourceBrowsers()
   if (process.platform !== 'darwin') {
     app.quit()
   }

@@ -26,6 +26,7 @@ export function ActivityBar({
 }: ActivityBarProps) {
   return (
     <aside
+      data-vt="ws-activity-bar"
       className="flex h-full w-12 shrink-0 flex-col items-center border-r border-border/60 bg-sidebar pt-1 pb-2"
       aria-label="活动栏"
     >

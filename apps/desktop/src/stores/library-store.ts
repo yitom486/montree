@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import type { FeedSourceId } from '../../contracts/feed'
 import { DEFAULT_FEED_SOURCE, findFeedSource } from '../../contracts/feed'
 
-export type LibraryPrimaryTab = 'discover' | 'shelf' | 'later' | 'recent'
+export type LibraryPrimaryTab = 'discover' | 'shelf' | 'later' | 'recent' | 'resources'
 export type ShelfFilter = 'all' | 'book' | 'doc' | 'article'
 
 /** 资讯条目的跨来源唯一键：`hacker-news:420101` / `lobsters:abc` */

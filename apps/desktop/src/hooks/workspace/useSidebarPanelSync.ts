@@ -1,11 +1,11 @@
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 import { usePanelRef } from 'react-resizable-panels'
 
 /** 将布尔可见性与 react-resizable-panels 折叠状态同步（文件侧栏 / Agent 侧栏） */
 export function useCollapsiblePanelSync(visible: boolean) {
   const panelRef = usePanelRef()
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current
     if (!panel) return
 

@@ -2,6 +2,7 @@ import type { RendererErrorPayload } from '@yitom/contracts'
 import type { AppUpdateStatus, WorkspaceChangedEvent } from '@yitom/contracts'
 import { ok, err, isOk, type Result } from '@yitom/contracts'
 import type { AppError } from '@yitom/contracts'
+import type { AppZoomDirection, AppZoomResult } from '../../contracts/window-zoom'
 
 function getElectronAPI() {
   return typeof window !== 'undefined' ? window.electronAPI : undefined
@@ -184,5 +185,14 @@ export const appApi = {
   /** 监听窗口最大化状态变更；返回取消订阅 */
   onWindowMaximizeChanged(callback: (isMaximized: boolean) => void): (() => void) | undefined {
     return getElectronAPI()?.onWindowMaximizeChanged?.(callback)
+  },
+
+  /** 受控调整主窗口界面缩放（[0.8, 1.5]） */
+  async adjustZoom(direction: AppZoomDirection): Promise<Result<AppZoomResult, AppError>> {
+    const bridge = typeof window !== 'undefined' ? window.montreeWindowZoom : undefined
+    if (!bridge) {
+      return err({ code: 'API_UNAVAILABLE', message: '窗口缩放 API 不可用' })
+    }
+    return bridge.adjust(direction)
   },
 }

@@ -1,4 +1,11 @@
-import { Menu } from 'electron'
+import { BrowserWindow, Menu, type BaseWindow } from 'electron'
+import { applyWindowZoom, type AppZoomDirection } from './window-zoom'
+
+function handleMenuZoom(win: BaseWindow | undefined, direction: AppZoomDirection): void {
+  if (win instanceof BrowserWindow && !win.isDestroyed()) {
+    applyWindowZoom(win.webContents, direction)
+  }
+}
 
 /**
  * 隐藏菜单栏时仍需 Edit 角色加速键；`Menu.setApplicationMenu(null)` /
@@ -23,9 +30,18 @@ export function installAppMenu(): void {
         { role: 'forceReload' },
         { role: 'toggleDevTools' },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        {
+          label: '重置缩放',
+          click: (_item, win) => handleMenuZoom(win, 'reset'),
+        },
+        {
+          label: '放大',
+          click: (_item, win) => handleMenuZoom(win, 'in'),
+        },
+        {
+          label: '缩小',
+          click: (_item, win) => handleMenuZoom(win, 'out'),
+        },
         { type: 'separator' },
         { role: 'togglefullscreen' },
       ],

@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { preserveScrollAnchor } from '@/lib/reader/scroll-anchor'
+import { runViewTransition } from '@/lib/workspace/view-transition'
 
 interface WorkspaceCompanionPanelProps {
   workspaceRoot?: string
@@ -19,14 +20,17 @@ export function WorkspaceCompanionPanel({
   showCards,
   onCardsHost,
 }: WorkspaceCompanionPanelProps) {
-  const selectTab = (value: string) => preserveScrollAnchor(() => {
-    if (value === 'cards') {
-      useReaderHudUiStore.getState().setIsCardRailOpen(true)
-    } else {
-      useAcpUiStore.getState().setHudDisplayMode('docked')
-      useAcpUiStore.getState().openPanelAndFocusComposer()
-    }
-  })
+  const selectTab = (value: string) =>
+    runViewTransition('companion-tab', () =>
+      preserveScrollAnchor(() => {
+        if (value === 'cards') {
+          useReaderHudUiStore.getState().setIsCardRailOpen(true)
+        } else {
+          useAcpUiStore.getState().setHudDisplayMode('docked')
+          useAcpUiStore.getState().openPanelAndFocusComposer()
+        }
+      }),
+    )
 
   return (
     <Tabs
@@ -54,23 +58,29 @@ export function WorkspaceCompanionPanel({
           className="size-7 shrink-0"
           aria-label="收起辅助面板"
           title="收起辅助面板"
-          onClick={() => preserveScrollAnchor(() => {
-            useReaderHudUiStore.getState().setIsCardRailOpen(false)
-            useAcpUiStore.getState().setPanelOpen(false)
-          })}
+          onClick={() =>
+            runViewTransition('workspace-layout', () =>
+              preserveScrollAnchor(() => {
+                useReaderHudUiStore.getState().setIsCardRailOpen(false)
+                useAcpUiStore.getState().setPanelOpen(false)
+              }),
+            )
+          }
         >
           <X className="size-3.5" />
         </Button>
       </div>
       {/* forceMount 保留聊天输入、会话与卡片筛选，隐藏页退出键盘焦点顺序。 */}
-      <TabsContent value="chat" forceMount className="m-0 min-h-0 flex-1 data-[state=inactive]:hidden">
-        <div className="h-full w-full" style={{ contain: 'strict' }} data-testid="workspace-agent-frame">
-          <AgentPanel workspaceRoot={workspaceRoot} embedded />
-        </div>
-      </TabsContent>
-      <TabsContent value="cards" forceMount className="m-0 min-h-0 flex-1 data-[state=inactive]:hidden">
-        <div ref={onCardsHost} className="h-full min-w-0" data-testid="workspace-cards-host" />
-      </TabsContent>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-vt="companion-body">
+        <TabsContent value="chat" forceMount className="m-0 min-h-0 flex-1 data-[state=inactive]:hidden">
+          <div className="h-full w-full" style={{ contain: 'strict' }} data-testid="workspace-agent-frame">
+            <AgentPanel workspaceRoot={workspaceRoot} embedded />
+          </div>
+        </TabsContent>
+        <TabsContent value="cards" forceMount className="m-0 min-h-0 flex-1 data-[state=inactive]:hidden">
+          <div ref={onCardsHost} className="h-full min-w-0" data-testid="workspace-cards-host" />
+        </TabsContent>
+      </div>
     </Tabs>
   )
 }

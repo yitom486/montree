@@ -183,6 +183,7 @@ function heightKey(block: PreviewBlock): string { return `${block.kind}\u0000${b
 class PreviewBlockWidget extends WidgetType {
   private root?: Root
   private observer?: ResizeObserver
+  private measureFrameId: number | null = null
   private alive = true
 
   constructor(readonly block: PreviewBlock, readonly filePath: string | undefined) { super() }
@@ -233,15 +234,24 @@ class PreviewBlockWidget extends WidgetType {
     }))
     const key = heightKey(this.block)
     this.observer = new ResizeObserver(() => {
-      if (!this.alive) return
-      const height = dom.getBoundingClientRect().height
-      // 内容出图后释放预留，记录真实高度供下次重建
-      if (height > 0 && dom.firstElementChild && !dom.querySelector('.animate-spin')) {
-        dom.style.minHeight = ''
-        blockHeights.delete(key); blockHeights.set(key, dom.getBoundingClientRect().height)
-        while (blockHeights.size > HEIGHT_CACHE_LIMIT) blockHeights.delete(blockHeights.keys().next().value as string)
+      if (!this.alive || this.measureFrameId !== null) return
+      const flushMeasure = () => {
+        this.measureFrameId = null
+        if (!this.alive) return
+        const height = dom.getBoundingClientRect().height
+        // 内容出图后释放预留，记录真实高度供下次重建
+        if (height > 0 && dom.firstElementChild && !dom.querySelector('.animate-spin')) {
+          dom.style.minHeight = ''
+          blockHeights.delete(key); blockHeights.set(key, dom.getBoundingClientRect().height)
+          while (blockHeights.size > HEIGHT_CACHE_LIMIT) blockHeights.delete(blockHeights.keys().next().value as string)
+        }
+        view.requestMeasure()
       }
-      view.requestMeasure()
+      if (typeof requestAnimationFrame === 'function') {
+        this.measureFrameId = requestAnimationFrame(flushMeasure)
+      } else {
+        flushMeasure()
+      }
     })
     this.observer.observe(dom)
     return dom
@@ -249,6 +259,10 @@ class PreviewBlockWidget extends WidgetType {
   ignoreEvent(): boolean { return true }
   destroy(): void {
     this.alive = false
+    if (this.measureFrameId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.measureFrameId)
+      this.measureFrameId = null
+    }
     this.observer?.disconnect()
     const root = this.root
     this.root = undefined

@@ -141,7 +141,7 @@ export function PdfZoomControls({
       </DropdownMenu>
 
       {/* 放大按钮 */}
-      <ZoomTip label="放大 (Ctrl + +)">
+      <ZoomTip label="放大 (Ctrl + =)">
         <Button
           variant="ghost"
           size="icon"

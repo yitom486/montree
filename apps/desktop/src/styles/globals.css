@@ -656,6 +656,8 @@ html[data-file-dragging='true'] iframe {
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-slide-in,
   .animate-result-card-in,
+  .panel-slide-from-left,
+  .panel-slide-from-right,
   .bui-anim,
   .bui-anim * {
     animation: none !important;
@@ -665,8 +667,9 @@ html[data-file-dragging='true'] iframe {
   .agent-beam-ring::after {
     display: none !important;
   }
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation-duration: 0.01ms !important;
   }
 }
@@ -701,6 +704,413 @@ html[data-file-dragging='true'] iframe {
 @keyframes surface-in {
   from { opacity: 0; scale: 0.96; }
   to { opacity: 1; scale: 1; }
+}
+
+@keyframes panel-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes panel-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.panel-slide-from-left {
+  animation: panel-slide-in-left 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.panel-slide-from-right {
+  animation: panel-slide-in-right 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+/* 侧栏拖拽期间临时关闭毛玻璃重绘与面板动画，防止 iframe 抢指针 */
+html[data-panel-resizing="true"] {
+  cursor: col-resize !important;
+}
+
+html[data-panel-resizing="true"] .backdrop-blur-xs,
+html[data-panel-resizing="true"] .backdrop-blur-sm,
+html[data-panel-resizing="true"] .backdrop-blur-md,
+html[data-panel-resizing="true"] .backdrop-blur-lg,
+html[data-panel-resizing="true"] .backdrop-blur-xl {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-panel-resizing="true"] .panel-slide-from-left,
+html[data-panel-resizing="true"] .panel-slide-from-right {
+  animation: none !important;
+}
+
+html[data-panel-resizing="true"] iframe,
+html[data-panel-resizing="true"] webview {
+  pointer-events: none !important;
+}
+
+/* ==========================================================================
+   工作区结构与标签页 View Transitions（GPU 合成器快照过渡，稳态零开销）
+   ========================================================================== */
+
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none;
+}
+
+/* 正在由 View Transitions 接管过渡时关闭局部 CSS 关键帧，防止叠加动画 */
+html[data-vt-kind] .panel-slide-from-left,
+html[data-vt-kind] .panel-slide-from-right {
+  animation: none !important;
+}
+
+/* 仅在激活对应 data-vt-kind 时分配 view-transition-name，避免影响主题切换 root 快照 */
+html[data-vt-kind="workspace-layout"] [data-vt="ws-titlebar"],
+html[data-vt-kind="library-switch"] [data-vt="ws-titlebar"],
+html[data-vt-kind="terminal-toggle"] [data-vt="ws-titlebar"],
+html[data-vt-kind="zen-switch"] [data-vt="ws-titlebar"] {
+  view-transition-name: ws-titlebar;
+}
+
+html[data-vt-kind="workspace-layout"] [data-vt="ws-activity-bar"],
+html[data-vt-kind="library-switch"] [data-vt="ws-activity-bar"],
+html[data-vt-kind="terminal-toggle"] [data-vt="ws-activity-bar"],
+html[data-vt-kind="zen-switch"] [data-vt="ws-activity-bar"] {
+  view-transition-name: ws-activity-bar;
+}
+
+html[data-vt-kind="workspace-layout"] [data-vt="ws-statusbar"],
+html[data-vt-kind="library-switch"] [data-vt="ws-statusbar"],
+html[data-vt-kind="terminal-toggle"] [data-vt="ws-statusbar"],
+html[data-vt-kind="zen-switch"] [data-vt="ws-statusbar"] {
+  view-transition-name: ws-statusbar;
+}
+
+html[data-vt-kind="workspace-layout"] [data-vt="ws-document"],
+html[data-vt-kind="library-switch"] [data-vt="ws-document"],
+html[data-vt-kind="terminal-toggle"] [data-vt="ws-document"],
+html[data-vt-kind="zen-switch"] [data-vt="ws-document"] {
+  view-transition-name: ws-document;
+}
+
+html[data-vt-kind="workspace-layout"] [data-vt="ws-sidebar"][data-panel-visible="true"],
+html[data-vt-kind="library-switch"] [data-vt="ws-sidebar"][data-panel-visible="true"],
+html[data-vt-kind="terminal-toggle"] [data-vt="ws-sidebar"][data-panel-visible="true"],
+html[data-vt-kind="zen-switch"] [data-vt="ws-sidebar"][data-panel-visible="true"] {
+  view-transition-name: ws-sidebar;
+}
+
+html[data-vt-kind="workspace-layout"] [data-vt="ws-agent"][data-panel-visible="true"],
+html[data-vt-kind="library-switch"] [data-vt="ws-agent"][data-panel-visible="true"],
+html[data-vt-kind="terminal-toggle"] [data-vt="ws-agent"][data-panel-visible="true"],
+html[data-vt-kind="zen-switch"] [data-vt="ws-agent"][data-panel-visible="true"] {
+  view-transition-name: ws-agent;
+}
+
+html[data-vt-kind="workspace-layout"] [data-vt="ws-terminal"][data-panel-visible="true"],
+html[data-vt-kind="library-switch"] [data-vt="ws-terminal"][data-panel-visible="true"],
+html[data-vt-kind="terminal-toggle"] [data-vt="ws-terminal"][data-panel-visible="true"],
+html[data-vt-kind="zen-switch"] [data-vt="ws-terminal"][data-panel-visible="true"] {
+  view-transition-name: ws-terminal;
+}
+
+html[data-vt-kind="library-tab-forward"] [data-vt="library-content"],
+html[data-vt-kind="library-tab-backward"] [data-vt="library-content"] {
+  view-transition-name: library-content;
+}
+
+html[data-vt-kind="companion-tab"] [data-vt="companion-body"] {
+  view-transition-name: companion-body;
+}
+
+:root[data-vt-kind]::view-transition-old(root),
+:root[data-vt-kind]::view-transition-new(root) {
+  animation: none;
+}
+
+@keyframes vt-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-22px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vt-slide-out-left {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-22px, 0, 0);
+  }
+}
+
+@keyframes vt-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translate3d(22px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vt-slide-out-right {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(22px, 0, 0);
+  }
+}
+
+@keyframes vt-slide-in-bottom {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vt-slide-out-bottom {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+}
+
+@keyframes vt-tab-in-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vt-tab-out-forward {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+}
+
+@keyframes vt-tab-in-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vt-tab-out-backward {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+}
+
+@keyframes vt-surface-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes vt-surface-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes vt-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes vt-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* 顶部栏、活动栏、状态栏保持锐利不模糊 */
+:root[data-vt-kind]::view-transition-group(ws-titlebar),
+:root[data-vt-kind]::view-transition-group(ws-activity-bar),
+:root[data-vt-kind]::view-transition-group(ws-statusbar) {
+  z-index: 20;
+}
+
+:root[data-vt-kind]::view-transition-old(ws-titlebar),
+:root[data-vt-kind]::view-transition-new(ws-titlebar),
+:root[data-vt-kind]::view-transition-old(ws-activity-bar),
+:root[data-vt-kind]::view-transition-new(ws-activity-bar),
+:root[data-vt-kind]::view-transition-old(ws-statusbar),
+:root[data-vt-kind]::view-transition-new(ws-statusbar) {
+  animation: none;
+}
+
+/* 左侧栏进出场 */
+:root[data-vt-kind]::view-transition-group(ws-sidebar),
+:root[data-vt-kind]::view-transition-image-pair(ws-sidebar) {
+  overflow: clip;
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-vt-kind]::view-transition-new(ws-sidebar):only-child {
+  animation: vt-slide-in-left 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind]::view-transition-old(ws-sidebar):only-child {
+  animation: vt-slide-out-left 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 右侧 AI/卡片辅助面板进出场 */
+:root[data-vt-kind]::view-transition-group(ws-agent),
+:root[data-vt-kind]::view-transition-image-pair(ws-agent) {
+  overflow: clip;
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-vt-kind]::view-transition-new(ws-agent):only-child {
+  animation: vt-slide-in-right 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind]::view-transition-old(ws-agent):only-child {
+  animation: vt-slide-out-right 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 底部终端进出场 */
+:root[data-vt-kind]::view-transition-group(ws-terminal),
+:root[data-vt-kind]::view-transition-image-pair(ws-terminal) {
+  overflow: clip;
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-vt-kind]::view-transition-new(ws-terminal):only-child {
+  animation: vt-slide-in-bottom 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind]::view-transition-old(ws-terminal):only-child {
+  animation: vt-slide-out-bottom 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 主工作区平滑几何过渡，禁用内容横向拉伸 */
+:root[data-vt-kind]::view-transition-group(ws-document) {
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-vt-kind]::view-transition-image-pair(ws-document) {
+  overflow: clip;
+}
+
+:root[data-vt-kind="workspace-layout"]::view-transition-old(ws-document),
+:root[data-vt-kind="workspace-layout"]::view-transition-new(ws-document),
+:root[data-vt-kind="terminal-toggle"]::view-transition-old(ws-document),
+:root[data-vt-kind="terminal-toggle"]::view-transition-new(ws-document),
+:root[data-vt-kind="zen-switch"]::view-transition-old(ws-document),
+:root[data-vt-kind="zen-switch"]::view-transition-new(ws-document) {
+  height: 100%;
+  width: auto;
+  max-width: none;
+  object-fit: none;
+  object-position: left top;
+  animation-duration: 180ms;
+}
+
+/* 阅读馆与文档视图切换微缩放淡入淡出 */
+:root[data-vt-kind="library-switch"]::view-transition-old(ws-document) {
+  animation: vt-surface-out 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind="library-switch"]::view-transition-new(ws-document) {
+  animation: vt-surface-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 阅读馆一级标签页方向性滑移 */
+:root[data-vt-kind]::view-transition-image-pair(library-content) {
+  overflow: clip;
+}
+
+:root[data-vt-kind="library-tab-forward"]::view-transition-old(library-content) {
+  animation: vt-tab-out-forward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind="library-tab-forward"]::view-transition-new(library-content) {
+  animation: vt-tab-in-forward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind="library-tab-backward"]::view-transition-old(library-content) {
+  animation: vt-tab-out-backward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind="library-tab-backward"]::view-transition-new(library-content) {
+  animation: vt-tab-in-backward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 辅助面板 Tab 内容切换 */
+:root[data-vt-kind="companion-tab"]::view-transition-old(companion-body) {
+  animation: vt-fade-out 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-vt-kind="companion-tab"]::view-transition-new(companion-body) {
+  animation: vt-fade-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .outline-scroll::-webkit-scrollbar {

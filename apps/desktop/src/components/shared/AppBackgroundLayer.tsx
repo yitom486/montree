@@ -62,6 +62,7 @@ export function AppBackgroundLayer() {
       aria-hidden="true"
       data-slot="app-background-layer"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      style={{ contain: 'strict', transform: 'translateZ(0)', willChange: 'transform' }}
     >
       <div
         className="h-full w-full transition-[opacity,filter] duration-100 motion-reduce:transition-none"

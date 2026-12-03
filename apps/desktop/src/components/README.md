@@ -19,6 +19,7 @@ React UI。按产品域分子目录；shadcn 落在 `ui/`。
 | [`data/`](./data/) | CSV/TSV 表格工作区、JSON 树形折叠、LOG 日志流高亮与多维过滤视图 |
 | [`office/`](./office/) | DOCX 只读预览与多主题护眼适配（`docx-preview`）、多工作表 Excel 表格（`xlsx` / Univer 1.0）、PPTX 高保真预览（`@silurus/ooxml`）与 MCP 编辑模型（`fflate`） |
 | [`html/`](./html/) | 本地 HTML 网页与静态文档渲染器（沙箱预览、分屏实时编辑、源码高亮） |
+| `resource-browser/` | 外部资源槽位独立受控浏览窗口外壳 UI（懒加载入口，顶栏导航/设置与下载浮层/入口失效恢复/底部下载条；网页本体由主进程隔离 `WebContentsView` 承载） |
 | [`shared/`](./shared/) | 跨工作区对话框、错误边界 |
 
 命名：组件 `PascalCase.tsx`。样式优先 Tailwind + `cn()`；阅读器特殊样式见 `src/styles/`。

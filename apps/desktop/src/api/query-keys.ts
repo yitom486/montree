@@ -46,6 +46,9 @@ export const queryKeys = {
   feed: (source: string, channel: string) => ['feed', source, channel] as const,
   /** 资讯来源登录状态 */
   feedAuth: (source: string) => ['feed-auth', source] as const,
+  /** 外部资源槽位与下载记录 */
+  resourceSlots: ['resource-slots', 'list'] as const,
+  resourceDownloads: ['resource-slots', 'downloads'] as const,
   webDocToc: (discoveryUrl: string) => ['web-doc-toc', discoveryUrl] as const,
   /** 按书籍路径读取测验历史 */
   quizSessions: (filePath: string, workspaceId: string = LOCAL_WORKSPACE_ID) =>

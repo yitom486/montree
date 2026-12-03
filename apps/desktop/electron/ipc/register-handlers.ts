@@ -4,6 +4,7 @@ import { registerInlineCompletionHandlers } from './inline-completion-handlers'
 import { registerAcpWindowHandlers, withAcpWindow } from './acp-window-handlers'
 import { registerAgentInspectionHandlers } from './agent-inspection-handlers'
 import { registerHtmlPreviewHandlers } from './html-preview-handlers'
+import { registerResourceSlotsHandlers } from './resource-slots-handlers'
 import { compileReactArtifact } from '../services/react-artifact-service'
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { IPC, ok, err } from '@yitom/contracts'
@@ -48,6 +49,8 @@ import type {
 import type { WebDocDiscoverTocPayload } from '@yitom/contracts'
 import { WEB_DOC_IMAGE_IPC, type WebDocImagePayload, type WebDocFetchPayloadWithMarkdown } from '../../contracts/web-doc'
 import { FILE_DROP_IPC } from '../../contracts/file-drop'
+import { APP_ZOOM_IPC, type AppZoomDirection } from '../../contracts/window-zoom'
+import { applyWindowZoom } from '../window/window-zoom'
 import { BINARY_DOCUMENT_OPEN_IPC } from '../../contracts/binary-document-open'
 import { statBinaryFileByPath } from '../services/binary-document-open'
 import { classifyDroppedPath } from '../services/file-service'
@@ -559,6 +562,7 @@ export function registerIpcHandlers(): void {
   registerAcpWindowHandlers()
   registerAgentInspectionHandlers()
   registerHtmlPreviewHandlers()
+  registerResourceSlotsHandlers()
   registerTypstHandlers()
   registerTerminalHandlers()
   registerInlineCompletionHandlers()
@@ -1520,4 +1524,16 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.REMOTE_SERVER_STATUS, (event, connectionId: string) =>
     remoteServerHosts.status(event.sender.id, connectionId),
   )
+
+  ipcMain.handle(APP_ZOOM_IPC.adjust, (event, direction: AppZoomDirection) => {
+    const sender = event.sender
+    if (!getWindowSessionByWebContents(sender) || event.senderFrame !== sender.mainFrame) {
+      return err({ code: 'INVALID_ARGUMENT', message: '缩放请求来源非法' })
+    }
+    if (direction !== 'in' && direction !== 'out' && direction !== 'reset') {
+      return err({ code: 'INVALID_ARGUMENT', message: '无效缩放方向' })
+    }
+    const factor = applyWindowZoom(sender, direction)
+    return ok({ factor })
+  })
 }

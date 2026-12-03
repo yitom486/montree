@@ -99,6 +99,7 @@
 | `resolve-local-link` / `.test.ts` | HTML/Markdown 相对本地链接解析（`./`、`../`、编码、同文件 query/hash；外部协议不接管），并暂存/消费跨文件锚点 |
 | `dialog-default-path` | 打开/保存对话框默认目录 |
 | `workspace-session` | 启动时恢复上次文件 / 在线文档 |
+| `view-transition` / `.test.ts` | 受控 View Transitions 编排（侧栏/终端/禅模式/阅读馆与标签页 GPU 快照过渡，拖拽与主题切换期自动降级） |
 | `report-error` / `error-reporter` | AppError 与运行时错误上报 |
 | `path-utils.test` / `document-types.test` | 测的是 `@yitom/contracts`（原 `@shared`）路径与文档类型，放在工作区侧 |
 

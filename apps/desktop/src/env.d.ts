@@ -13,6 +13,8 @@ import type { HtmlPreviewAPI } from '../contracts/html-preview'
 import type { InlineCompletionAPI } from '../contracts/inline-completion'
 import type { FileDropAPI } from '../contracts/file-drop'
 import type { BinaryDocumentOpenAPI } from '../contracts/binary-document-open'
+import type { ResourceSlotsAPI } from '../contracts/resource-slots'
+import type { WindowZoomAPI } from '../contracts/window-zoom'
 import type {
   WebDocFetchPayloadWithMarkdown,
   WebDocFetchResultWithMarkdown,
@@ -45,6 +47,8 @@ declare global {
     montreeInlineCompletion?: InlineCompletionAPI
     montreeFileDrop?: FileDropAPI
     montreeBinaryDocumentOpen?: BinaryDocumentOpenAPI
+    montreeResourceSlots?: ResourceSlotsAPI
+    montreeWindowZoom?: WindowZoomAPI
   }
 }
 

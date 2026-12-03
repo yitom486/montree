@@ -289,44 +289,92 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
   const estimatedPageHeight = Math.max(120, session.scaledPageSize.height)
   const estimatedPageWidth = Math.max(120, session.scaledPageSize.width)
 
-  // 支持 Ctrl + 鼠标滚轮在 PDF 视口内平滑缩放
+  const [visualScale, setVisualScale] = useState(session.scale)
+  const visualScaleRef = useRef(session.scale)
+  visualScaleRef.current = visualScale
+  const zoomCommitTimerRef = useRef<number | null>(null)
+
+  const clearZoomCommitTimer = useCallback(() => {
+    if (zoomCommitTimerRef.current !== null) {
+      window.clearTimeout(zoomCommitTimerRef.current)
+      zoomCommitTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (zoomCommitTimerRef.current === null) {
+      setVisualScale(session.scale)
+    }
+  }, [session.scale])
+
+  useEffect(() => clearZoomCommitTimer, [clearZoomCommitTimer])
+
+  const updatePdfZoom = useCallback(
+    (nextOrUpdater: number | ((prev: number) => number), delayMs = 160) => {
+      const clampScale = (value: number) => Math.min(3.0, Math.max(0.5, Number(value.toFixed(3))))
+      const current = visualScaleRef.current
+      const rawNext = typeof nextOrUpdater === 'function' ? nextOrUpdater(current) : nextOrUpdater
+      const next = clampScale(rawNext)
+      visualScaleRef.current = next
+      setVisualScale(next)
+
+      clearZoomCommitTimer()
+      if (delayMs <= 0) {
+        session.setScale(Number(next.toFixed(2)))
+        return
+      }
+      zoomCommitTimerRef.current = window.setTimeout(() => {
+        zoomCommitTimerRef.current = null
+        session.setScale(Number(visualScaleRef.current.toFixed(2)))
+      }, delayMs)
+    },
+    [clearZoomCommitTimer, session.setScale],
+  )
+
+  const handleFitWidth = useCallback(() => {
+    clearZoomCommitTimer()
+    session.fitWidth()
+  }, [clearZoomCommitTimer, session.fitWidth])
+
+  // 支持 Ctrl + 鼠标滚轮在 PDF 视口内 GPU 平滑缩放 + 防抖重绘
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      const delta = e.deltaY < 0 ? 0.1 : -0.1
-      session.setScale((prev) => Math.min(3.0, Math.max(0.5, Number((prev + delta).toFixed(2)))))
+      const factor = Math.min(1.25, Math.max(0.8, Math.exp(-e.deltaY * 0.002)))
+      updatePdfZoom((prev) => prev * factor, 160)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => {
       el.removeEventListener('wheel', onWheel)
     }
-  }, [containerRef, session.setScale])
+  }, [containerRef, updatePdfZoom])
 
-  // 支持快捷键 (Ctrl + +/-/0)
+  // 支持快捷键 (Ctrl + =/-/0，无需 Shift)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return
+      if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
-      if (e.key === '=' || e.key === '+') {
+      const code = e.code
+      if (code === 'Equal' || code === 'NumpadAdd' || e.key === '=' || e.key === '+') {
         e.preventDefault()
-        session.setScale((prev) => Math.min(3.0, Number((prev + 0.15).toFixed(2))))
-      } else if (e.key === '-' || e.key === '_') {
+        updatePdfZoom((prev) => prev + 0.15, 160)
+      } else if (code === 'Minus' || code === 'NumpadSubtract' || e.key === '-' || e.key === '_') {
         e.preventDefault()
-        session.setScale((prev) => Math.max(0.5, Number((prev - 0.15).toFixed(2))))
-      } else if (e.key === '0') {
+        updatePdfZoom((prev) => prev - 0.15, 160)
+      } else if (code === 'Digit0' || code === 'Numpad0' || e.key === '0') {
         e.preventDefault()
-        session.fitWidth()
+        handleFitWidth()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [session.fitWidth, session.setScale])
+  }, [handleFitWidth, updatePdfZoom])
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -478,9 +526,9 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
             <div className="h-3.5 w-px bg-border/40" />
 
             <PdfZoomControls
-              scale={session.scale}
-              setScale={session.setScale}
-              fitWidth={session.fitWidth}
+              scale={visualScale}
+              setScale={updatePdfZoom}
+              fitWidth={handleFitWidth}
               disabled={!session.ready}
             />
           </div>
@@ -587,7 +635,18 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
                   onSubmitPassword={session.submitPassword}
                 />
               ) : (
-                <div className="mx-auto flex w-full max-w-full flex-col items-center gap-4 px-4 py-4">
+                <div
+                  className="mx-auto flex w-full max-w-full flex-col items-center gap-4 px-4 py-4"
+                  style={
+                    session.scale > 0 && Math.abs(visualScale / session.scale - 1) > 0.001
+                      ? {
+                          transform: `scale(${visualScale / session.scale})`,
+                          transformOrigin: 'top center',
+                          willChange: 'transform',
+                        }
+                      : undefined
+                  }
+                >
                   {session.pageNumbers.map((page) => {
                     const active = shouldRenderPdfPage(page, session.pageNum, session.numPages)
                     return (

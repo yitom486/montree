@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { AboutDialog } from '@/components/shared/AboutDialog'
 import { DraftRecoveryDialog } from '@/components/shared/DraftRecoveryDialog'
 import { ErrorLogDialog } from '@/components/shared/ErrorLogDialog'
@@ -36,10 +37,13 @@ import { resolveWikilinkTarget } from '@/lib/workspace/resolve-wikilink'
 import { parseDeepLinkUrl, isDeepLinkUrl } from '@/lib/editor/deep-link'
 import { appApi } from '@/api/app-api'
 import { fileApi } from '@/api/file-api'
+import { resourceSlotsApi } from '@/api/resource-slots-api'
+import { queryKeys } from '@/api/query-keys'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
 import { useDraftStore } from '@/stores/draft-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
+import { useLibraryStore } from '@/stores/library-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useWorkspaceIdentity } from '@/stores/workspace-store'
 import { useWebDocStore } from '@/stores/web-doc-store'
@@ -57,6 +61,7 @@ function App() {
     setSettingsTab(tab)
     setSettingsOpen(true)
   }, [])
+  const queryClient = useQueryClient()
   const [errorLogOpen, setErrorLogOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [outline, setOutline] = useState<EditorOutlineState>({ headings: [] })
@@ -439,6 +444,36 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
   }, [filePath, handleOpenFind, handleOpenReplace, handleToggleQuickOpen, isMarkdownDocument, isTypstDocument])
 
+  // 全局受限应用缩放（Ctrl+= / Ctrl+- / Ctrl+0，无需 Shift；尊重文档阅读器等优先处理的 defaultPrevented）
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return
+      if (!event.ctrlKey && !event.metaKey) return
+      const code = event.code
+      const key = event.key
+
+      let direction: 'in' | 'out' | 'reset' | null = null
+      if (code === 'Equal' || code === 'NumpadAdd' || key === '=' || key === '+') {
+        direction = 'in'
+      } else if (code === 'Minus' || code === 'NumpadSubtract' || key === '-' || key === '_') {
+        direction = 'out'
+      } else if (code === 'Digit0' || code === 'Numpad0' || key === '0') {
+        direction = 'reset'
+      }
+      if (!direction) return
+
+      event.preventDefault()
+      void appApi.adjustZoom(direction).then((res) => {
+        if (!res.ok) return
+        const pct = Math.round(res.value.factor * 100)
+        toast.info(`界面缩放 ${pct}%`, { id: 'app-zoom', duration: 1200 })
+      })
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   useEffect(() => {
     if (readerDocumentKind && filePath) {
       setOutline({ headings: [] })
@@ -489,6 +524,52 @@ function App() {
     },
     [openWebDocument],
   )
+
+  const openImportedResourceFile = useCallback(
+    (targetPath: string, slotName?: string) => {
+      const library = useLibraryStore.getState()
+      const alreadyOnShelf = library.shelfItems.some((item) => item.target === targetPath)
+      if (!alreadyOnShelf) {
+        const name = baseName(targetPath)
+        const dot = name.lastIndexOf('.')
+        const ext = dot >= 0 ? name.slice(dot + 1).toUpperCase() : undefined
+        library.toggleShelfItem({
+          id: `resource:${targetPath}`,
+          kind: /\.(pdf|epub|mobi|azw3)$/i.test(name) ? 'book' : 'doc',
+          title: dot > 0 ? name.slice(0, dot) : name,
+          authorOrSource: slotName?.trim() || '外部资源',
+          ...(ext ? { format: ext } : {}),
+          target: targetPath,
+        })
+      }
+      useReaderHudUiStore.getState().setIsLibraryOpen(false)
+      void openRecentFile(targetPath)
+    },
+    [openRecentFile],
+  )
+
+  useEffect(() => {
+    const unsubOpen = resourceSlotsApi.onOpenFileRequest((request) => {
+      openImportedResourceFile(request.filePath, request.slotName)
+    })
+    const unsubDownload = resourceSlotsApi.onDownloadEvent((item) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.resourceDownloads })
+      if (item.state === 'completed' && item.supportedByMontree) {
+        toast.success(`已下载：${item.fileName}`, {
+          action: {
+            label: '立即阅读',
+            onClick: () => openImportedResourceFile(item.savePath, item.slotName),
+          },
+        })
+      } else if (item.state === 'interrupted') {
+        toast.error(`下载失败：${item.fileName}`)
+      }
+    })
+    return () => {
+      unsubOpen()
+      unsubDownload()
+    }
+  }, [openImportedResourceFile, queryClient])
 
   if (!appApi.isAvailable()) {
     const isElectron = navigator.userAgent.includes('Electron')

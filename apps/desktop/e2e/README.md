@@ -75,6 +75,7 @@ bun run test:e2e:web-doc  # 仅在线文档 fixture 冒烟
 | `web-doc-xss.spec.ts` | 在线文档 XSS 回归（真浏览器）：恶意载荷不执行、正文完好 |
 | `web-doc-rendering.spec.ts` | 原生 Markdown 受保护图片失败恢复、实际像素解码与来源保留； Markdown 优先读取后的 Pele 流程/时序图、源码复制、亮暗主题、KaTeX 行内/分式/矩阵与离线本地字体；`E2E_WEB_DOC_RENDERING_LIVE=1` 额外实测 MkDocs Math 与 D2L 线性代数真实网页，并输出截图和公式数量 |
 | `reader-visual-context.spec.ts` | 网页/Markdown/EPUB/PDF 图片发现、图片地址和图注、主进程阅读区 PNG 截图（`E2E_READER_VISUAL` 门控，不连接 AI） |
+| `resource-slots.spec.ts` | 外部资源槽位：本地回环 HTTP 站验证固定 `persist:resource-<id>` 分区与可变入口 URL 解耦、入口失败降级替换、Cookie 跨重开持久化、落点记忆、`WebContentsView` 设置浮层避让及 `will-download` 下载自动导入主窗阅读器 |
 
 ## 在线文档 Fixture
 

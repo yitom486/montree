@@ -22,6 +22,7 @@
 | `hn-service.ts` / `.test.ts` | 真实 Hacker News 数据源：top/new/ask/show 频道 id 列表 + 并发取 item、删除/死亡条目过滤、域名与讨论地址映射、同频道 60 分钟缓存与 `force` 回源；单条失败不拖垮整页；另提供文章 URL → HN 讨论的 Algolia 反查（24 小时缓存，含空结果） |
 | `feed-service.ts` / `.test.ts` | 通用资讯源调度：`hacker-news` / `lobsters` / `rss` / `arxiv` / `ai` / `linux-do` 适配器，统一 `FeedItem` 与 source+channel+page 缓存（HN 60 分钟、Lobsters 60 分钟、RSS/AI/Linux.do 30 分钟、arXiv 6 小时）；HN 按 id 列表分页、Lobsters 走 `/page/N.json` 与 `/newest/page/N.json`、arXiv 按 start 分页；RSS/AI 支持通用 `rel="next"`（RFC 5005）与 Substack 归档接口分页，无游标的 feed 单页；Lobsters JSON 映射、RSS 2.0/Atom 与 arXiv Atom 解析（`@xmldom/xmldom`）、相对链接与作者/时间归一；AI 前沿含 Claude / Hugging Face / OpenAI / DeepMind / Google AI / BAIR / Import AI；自定义 RSS 走 `custom:<base64url(url)>` 频道，逐跳重定向做 SSRF 校验并返回 feedTitle |
 | `feed-auth-service.ts` | 需要登录的来源：独立 persist 分区、真实登录 BrowserWindow、导航/弹窗域名白名单、登录态探测（Linux.do `/session/current.json`）、退出登录清理 Cookie；抓取与登录窗口共用同一 UA 与 session |
+| `resource-slots/` (`resource-slots/resource-slot-store.ts` / `.test.ts`, `resource-slots/resource-browser-manager.ts` / `.test.ts`) | 外部资源槽位：固定不可变槽位 ID 与 `persist:resource-<id>` 分区解耦可变入口 URL；独立受控 BrowserWindow + 零 preload 隔离 `WebContentsView`；自动记忆合法落点、单槽位 `setProxy`、入口失败降级替换、`will-download` 拦截自动入库并唤起主窗阅读器 |
 | `reader-screenshot-service.ts` / `.test.ts` | Agent 按需截图 owner 窗口的阅读区，返回内存 PNG；裁剪与无文档保护 |
 | `binary-document-service.ts` / `.test.ts` | XLSX/PPTX 保存：摘要冲突检测、同目录临时文件替换，避免覆盖外部修改 |
 

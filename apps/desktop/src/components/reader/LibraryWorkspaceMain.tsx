@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react'
-import { BookOpen, Compass, Clock, FolderOpen, History, Library, Search, X } from 'lucide-react'
+import { BookOpen, Compass, Clock, FolderOpen, Globe, History, Library, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { appApi } from '@/api/app-api'
 import { Button } from '@/components/ui/button'
@@ -18,10 +18,14 @@ import {
 import { FeedStream } from './library/FeedStream'
 import { RecentView } from './library/RecentView'
 import { ReadLaterView } from './library/ReadLaterView'
+import { ResourceSlotsView } from './library/ResourceSlotsView'
 import { ShelfView } from './library/ShelfView'
 import { extractDomain, getFileExt, getFileName } from './library/format'
+import { runViewTransition } from '@/lib/workspace/view-transition'
 
 export interface LibraryWorkspaceMainProps {
+  /** 当前工作区根目录（供外部资源槽位下载目标选项使用） */
+  workspaceRoot?: string
   /** 当前底层保持打开的本地文档路径（未卸载） */
   activeFilePath?: string
   /** 当前底层文件是否有未保存草稿 */
@@ -47,9 +51,11 @@ const TABS: Array<{ id: LibraryPrimaryTab; label: string; icon: React.ReactNode 
   { id: 'shelf', label: '书架', icon: <Library className="size-3.5" /> },
   { id: 'later', label: '稍后阅读', icon: <Clock className="size-3.5" /> },
   { id: 'recent', label: '最近', icon: <History className="size-3.5" /> },
+  { id: 'resources', label: '外部资源', icon: <Globe className="size-3.5" /> },
 ]
 
 export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
+  workspaceRoot,
   activeFilePath,
   isDirty = false,
   webPageUrl,
@@ -206,6 +212,14 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
     toast.success(added ? '已收入书架' : '已从书架移除')
   }
 
+  const handleTabChange = (nextTab: LibraryPrimaryTab) => {
+    if (nextTab === activeTab) return
+    const prevIdx = TABS.findIndex((t) => t.id === activeTab)
+    const nextIdx = TABS.findIndex((t) => t.id === nextTab)
+    const kind = nextIdx > prevIdx ? 'library-tab-forward' : 'library-tab-backward'
+    runViewTransition(kind, () => setActiveTab(nextTab))
+  }
+
   const searchPlaceholder =
     activeTab === 'discover'
       ? '搜索当前资讯列表…'
@@ -213,7 +227,9 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
         ? '搜索书架…'
         : activeTab === 'later'
           ? '搜索稍后阅读…'
-          : '搜索最近阅读…'
+          : activeTab === 'resources'
+            ? '搜索外部资源槽位或下载…'
+            : '搜索最近阅读…'
 
   return (
     <div
@@ -221,7 +237,7 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
       className="flex h-full min-h-0 w-full flex-col bg-editor text-foreground"
     >
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border/60 px-4">
-        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as LibraryPrimaryTab)}>
+        <Tabs value={activeTab} onValueChange={(value) => handleTabChange(value as LibraryPrimaryTab)}>
           <TabsList variant="line" className="h-9 gap-1">
             {TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="h-8 gap-1.5 px-2.5 text-[13px]">
@@ -293,6 +309,7 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
 
       <div
         ref={scrollContainerRef}
+        data-vt="library-content"
         onScroll={(event) => saveScrollOffset(scrollKey, event.currentTarget.scrollTop)}
         className="min-h-0 flex-1 overflow-y-auto"
       >
@@ -335,7 +352,7 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
                 removeReadLater(item.id)
                 toast.info('已从稍后阅读移除')
               }}
-              onBrowse={() => setActiveTab('discover')}
+              onBrowse={() => handleTabChange('discover')}
             />
           )}
 
@@ -351,6 +368,13 @@ export const LibraryWorkspaceMain: React.FC<LibraryWorkspaceMainProps> = ({
               onOpenWebDoc={(url) => onOpenWebDoc?.(url)}
               onResumeActiveSession={onResumeActiveSession}
               onToggleShelf={toggleRecentShelf}
+            />
+          )}
+
+          {activeTab === 'resources' && (
+            <ResourceSlotsView
+              workspaceRoot={workspaceRoot}
+              searchQuery={searchQuery}
             />
           )}
         </div>

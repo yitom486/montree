@@ -27,6 +27,7 @@ import { useAcpUiStore } from '@/stores/acp-ui-store'
 import type { FileTreeNode } from '@yitom/contracts'
 import type { useFileTreeActions } from '@/hooks/workspace/useFileTreeActions'
 import { preserveScrollAnchor } from '@/lib/reader/scroll-anchor'
+import { runViewTransition } from '@/lib/workspace/view-transition'
 import { DiagramModal } from '@/components/agent/DiagramModal'
 import { NotesDrawer } from '@/components/reader/NotesDrawer'
 import { LibraryWorkspaceMain } from '@/components/reader/LibraryWorkspaceMain'
@@ -128,8 +129,10 @@ export function WorkspaceShell({
   const [cardsHost, setCardsHost] = useState<HTMLDivElement | null>(null)
   const cardRailContext = useMemo(() => ({ host: cardsHost, setReaderAvailable }), [cardsHost])
   const toggleTerminal = useCallback(() => {
-    setTerminalMounted(true)
-    setTerminalVisible(value => !value)
+    runViewTransition('terminal-toggle', () => {
+      setTerminalMounted(true)
+      setTerminalVisible(value => !value)
+    })
   }, [])
   const handleOpenRemoteModal = onOpenRemote || (() => setInternalRemoteModalOpen(true))
 
@@ -178,31 +181,35 @@ export function WorkspaceShell({
   })
 
   const handleToggleSidebar = useCallback(() => {
-    preserveScrollAnchor(() => {
-      if (isLibraryOpen) {
-        setIsLibraryOpen(false)
-        setSidebarVisible(true)
-        return
-      }
-      toggleSidebar()
+    runViewTransition('workspace-layout', () => {
+      preserveScrollAnchor(() => {
+        if (isLibraryOpen) {
+          setIsLibraryOpen(false)
+          setSidebarVisible(true)
+          return
+        }
+        toggleSidebar()
+      })
     })
   }, [isLibraryOpen, setIsLibraryOpen, setSidebarVisible, toggleSidebar])
 
   const handleSetSidebarVisible = (visible: boolean) => {
-    preserveScrollAnchor(() => setSidebarVisible(visible))
+    runViewTransition('workspace-layout', () => preserveScrollAnchor(() => setSidebarVisible(visible)))
   }
 
   const handleToggleLibrary = () => {
-    preserveScrollAnchor(() => setIsLibraryOpen(!isLibraryOpen))
+    runViewTransition('library-switch', () => preserveScrollAnchor(() => setIsLibraryOpen(!isLibraryOpen)))
   }
 
   const handleToggleAgentPanel = useCallback(() => {
-    preserveScrollAnchor(() => {
-      if (showCards && dockedAgentVisible) {
-        useAcpUiStore.getState().openPanelAndFocusComposer()
-      } else {
-        toggleAgentPanel()
-      }
+    runViewTransition('workspace-layout', () => {
+      preserveScrollAnchor(() => {
+        if (showCards && dockedAgentVisible) {
+          useAcpUiStore.getState().openPanelAndFocusComposer()
+        } else {
+          toggleAgentPanel()
+        }
+      })
     })
   }, [dockedAgentVisible, showCards, toggleAgentPanel])
 
@@ -229,8 +236,31 @@ export function WorkspaceShell({
     })
   }, [])
 
+  const layoutPersistTimerRef = useRef<number | null>(null)
+  const pendingLayoutSaveRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (layoutPersistTimerRef.current !== null) {
+        window.clearTimeout(layoutPersistTimerRef.current)
+        layoutPersistTimerRef.current = null
+      }
+      pendingLayoutSaveRef.current?.()
+      pendingLayoutSaveRef.current = null
+    }
+  }, [])
+
   const handleLayoutChanged: typeof shellLayout.onLayoutChanged = (layout, meta) => {
-    preserveScrollAnchor(() => shellLayout.onLayoutChanged(layout, meta))
+    pendingLayoutSaveRef.current = () => shellLayout.onLayoutChanged(layout, meta)
+    if (layoutPersistTimerRef.current !== null) {
+      window.clearTimeout(layoutPersistTimerRef.current)
+    }
+    layoutPersistTimerRef.current = window.setTimeout(() => {
+      layoutPersistTimerRef.current = null
+      const flush = pendingLayoutSaveRef.current
+      pendingLayoutSaveRef.current = null
+      flush?.()
+    }, 120)
   }
 
   useEffect(() => {
@@ -249,12 +279,12 @@ export function WorkspaceShell({
         return
       }
       if (event.key === 'Escape' && zenMode) {
-        preserveScrollAnchor(() => setZenMode(false))
+        runViewTransition('zen-switch', () => preserveScrollAnchor(() => setZenMode(false)))
         return
       }
       if (mod && event.altKey && !event.shiftKey && (code === 'KeyZ' || key === 'z')) {
         event.preventDefault()
-        preserveScrollAnchor(() => toggleZenMode())
+        runViewTransition('zen-switch', () => preserveScrollAnchor(() => toggleZenMode()))
         return
       }
       if (!mod || !event.shiftKey || event.altKey) return
@@ -299,7 +329,7 @@ export function WorkspaceShell({
             notesLabel={readerAvailable ? '卡片流' : '全书札记中心'}
             notesActive={showCards}
             onOpenNotes={() => readerAvailable
-              ? preserveScrollAnchor(() => useReaderHudUiStore.getState().setIsCardRailOpen(true))
+              ? runViewTransition('workspace-layout', () => preserveScrollAnchor(() => useReaderHudUiStore.getState().setIsCardRailOpen(true)))
               : setIsNotesDrawerOpen(true)}
             onOpenSettings={onOpenSettings}
           />
@@ -322,6 +352,12 @@ export function WorkspaceShell({
             maxSize="36%"
             className="min-w-0"
           >
+            <div
+              data-vt="ws-sidebar"
+              data-panel-visible={isSidebarVisible ? 'true' : 'false'}
+              className={isSidebarVisible ? 'h-full w-full overflow-hidden panel-slide-from-left' : 'h-full w-full overflow-hidden'}
+              style={{ contain: 'strict' }}
+            >
             <Sidebar
               workspaceRoot={workspaceRoot}
               fileTree={fileTree}
@@ -361,6 +397,7 @@ export function WorkspaceShell({
               onAbout={onAbout}
               onQuit={onQuit}
             />
+            </div>
           </ResizablePanel>
 
           {isSidebarVisible ? <ResizableHandle withHandle /> : null}
@@ -369,17 +406,17 @@ export function WorkspaceShell({
             <ResizablePanelGroup orientation="vertical">
               <ResizablePanel id="document" defaultSize="70%" minSize="20%">
                 {/* 文档区隔离：底层文档始终保持挂载以保留阅读位置与编辑草稿；阅读馆以完整页面层呈现于主工作区 */}
-                <div className="relative h-full w-full overflow-hidden" style={{ contain: 'strict' }} data-testid="workspace-document-frame">
+                <div className="relative h-full w-full overflow-hidden" style={{ contain: 'strict' }} data-testid="workspace-document-frame" data-vt="ws-document">
                   <div className={isLibraryOpen ? 'hidden h-full w-full' : 'h-full w-full'}>
                     <WorkspaceDocumentOutlineContext.Provider value={{
                       available: outlineAvailable,
-                      onToggle: () => preserveScrollAnchor(() => setOutlineVisible(!outlineVisible)),
+                      onToggle: () => runViewTransition('workspace-layout', () => preserveScrollAnchor(() => setOutlineVisible(!outlineVisible))),
                       content: showOutline ? (
                         <DocumentOutline
                           headings={headings}
                           activeHeadingId={activeHeadingId}
                           onSelectHeading={onSelectHeading ?? (() => undefined)}
-                          onHide={() => preserveScrollAnchor(() => setOutlineVisible(false))}
+                          onHide={() => runViewTransition('workspace-layout', () => preserveScrollAnchor(() => setOutlineVisible(false)))}
                         />
                       ) : null,
                     }}>
@@ -392,12 +429,13 @@ export function WorkspaceShell({
                   {isLibraryOpen && (
                     <div className="h-full w-full">
                       <LibraryWorkspaceMain
+                        workspaceRoot={workspaceRoot}
                         activeFilePath={activeFilePath}
                         isDirty={isDirty}
                         webPageUrl={webPageUrl}
                         recentFiles={recentFiles}
                         recentWebUrls={recentWebUrls}
-                        onResumeActiveSession={() => setIsLibraryOpen(false)}
+                        onResumeActiveSession={() => runViewTransition('library-switch', () => setIsLibraryOpen(false))}
                         onOpenWebDoc={onOpenWebDoc}
                         onSelectFile={onSelectFile}
                         onOpenFile={onOpenFile}
@@ -408,7 +446,13 @@ export function WorkspaceShell({
               </ResizablePanel>
               {terminalVisible && <ResizableHandle withHandle />}
               {terminalMounted && <ResizablePanel id="terminal" defaultSize="30%" minSize={terminalVisible ? '15%' : 0} maxSize={terminalVisible ? '75%' : 0} style={{ display: terminalVisible ? undefined : 'none' }}>
-                <Suspense fallback={<div className="p-2 text-xs">正在加载终端…</div>}><TerminalPanel visible={terminalVisible} workspaceRoot={workspaceRoot} onClose={() => setTerminalVisible(false)} /></Suspense>
+                <div
+                  className="h-full w-full overflow-hidden"
+                  data-vt="ws-terminal"
+                  data-panel-visible={terminalVisible ? 'true' : 'false'}
+                >
+                  <Suspense fallback={<div className="p-2 text-xs">正在加载终端…</div>}><TerminalPanel visible={terminalVisible} workspaceRoot={workspaceRoot} onClose={() => runViewTransition('terminal-toggle', () => setTerminalVisible(false))} /></Suspense>
+                </div>
               </ResizablePanel>}
             </ResizablePanelGroup>
           </ResizablePanel>
@@ -425,12 +469,19 @@ export function WorkspaceShell({
             maxSize="45%"
             className="min-w-0"
           >
+            <div
+              data-vt="ws-agent"
+              data-panel-visible={isDockedPanelVisible ? 'true' : 'false'}
+              className={isDockedPanelVisible ? 'h-full w-full overflow-hidden panel-slide-from-right' : 'h-full w-full overflow-hidden'}
+              style={{ contain: 'strict' }}
+            >
             <WorkspaceCompanionPanel
               workspaceRoot={workspaceRoot}
               readerAvailable={readerAvailable}
               showCards={showCards}
               onCardsHost={setCardsHost}
             />
+            </div>
           </ResizablePanel>
         </ResizablePanelGroup>
       </div>
@@ -464,7 +515,7 @@ export function WorkspaceShell({
         <button
           type="button"
           data-overlay-surface="true"
-          onClick={() => preserveScrollAnchor(() => setZenMode(false))}
+          onClick={() => runViewTransition('zen-switch', () => preserveScrollAnchor(() => setZenMode(false)))}
           className="fixed bottom-4 right-4 z-50 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-popover/90 hover:bg-popover border border-border shadow-lg text-xs text-muted-foreground hover:text-foreground backdrop-blur-md transition-all cursor-pointer group animate-in fade-in"
           title="退出沉浸禅模式 (Esc)"
         >

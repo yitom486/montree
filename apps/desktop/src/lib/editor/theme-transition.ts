@@ -71,6 +71,13 @@ export function applyThemeWithViewTransition(
       return syncThemeParticipants(nextTheme)
     })
 
+    if (transition.updateCallbackDone) {
+      void Promise.resolve(transition.updateCallbackDone).catch(() => {})
+    }
+    if (transition.ready) {
+      void Promise.resolve(transition.ready).catch(() => {})
+    }
+
     transition.finished
       .catch(() => {
         // 如果连续切换被打断，捕获被中止的 Promise 异常

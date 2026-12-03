@@ -12,4 +12,8 @@
 
 `rosetta.ts` 扩展罗盘索引查询结果，携带当前文档的待续跑进度。
 
+`resource-slots.ts` defines the External Resource Slots IPC (`RESOURCE_SLOTS_IPC` / `ResourceSlotsAPI`), decoupled `ResourceSlot` configuration (immutable `id` & `persist:resource-<id>` partition vs mutable `entryUrl`), per-slot proxy/download-target settings, browser view chrome commands, download tracking, and pure URL/filename helpers.
+
 `file-drop.ts` defines desktop file/folder drag-and-drop IPC (`file-drop:classify-path`), `DroppedPathKind` (`'file' | 'directory'`), and the `FileDropAPI` preload bridge (`getPathForFile` / `classifyPath`).
+
+`window-zoom.ts` defines the clamped application zoom IPC (`app:adjust-zoom`), `AppZoomDirection` (`'in' | 'out' | 'reset'`), bounds `[0.8, 1.5]`, `AppZoomResult`, and the `WindowZoomAPI` preload bridge (`montreeWindowZoom`).
