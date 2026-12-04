@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.2] - 2026-12-04
+
 - **主副双屏对照（顶栏图标开关 + 右键在副屏打开）**：
   - 在应用顶栏右侧新增 VS Code 风格的双屏图标按钮（默认仅展示图标、悬停显示「双屏 (Ctrl+\\)」，按需开启零侵入）；
   - 在左侧文件树右键菜单新增 **「在副屏打开」**（已在副屏打开的文件显示轻量 `副` 标记）；副屏（`SecondaryDocumentPane`）支持 Markdown/文本/代码独立编辑、`Ctrl+S` 与自动保存、编辑/预览切换、图片预览、快速切换工作区文档、一键新建伴读笔记与主副屏互换，PDF/电子书/Office 富文档可一键移至主屏精读。
@@ -878,7 +882,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.1...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/yitom486/montree/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/yitom486/montree/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/yitom486/montree/compare/v0.4.40...v0.5.0
 [0.4.40]: https://github.com/yitom486/montree/compare/v0.4.39...v0.4.40
