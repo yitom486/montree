@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { fileApi } from '@/api/file-api'
 import { queryKeys } from '@/api/query-keys'
 import { renderAsync } from 'docx-preview'

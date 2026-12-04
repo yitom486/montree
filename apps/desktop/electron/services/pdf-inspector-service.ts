@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
-import { err, ok, type Result } from '@yitom/contracts'
-import { toAppError, type AppError } from '@yitom/contracts'
+import { err, ok, type Result } from '@montree/contracts'
+import { toAppError, type AppError } from '@montree/contracts'
 import type {
   InspectorBookMarkdown,
   InspectorPdfClassification,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import type {
   InspectorPagesMarkdown,
 } from '@montree/pdf'

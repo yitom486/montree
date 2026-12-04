@@ -1,5 +1,5 @@
 import { DOMParser } from '@xmldom/xmldom'
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import type {
   FeedFetchPayload,
   FeedItem,

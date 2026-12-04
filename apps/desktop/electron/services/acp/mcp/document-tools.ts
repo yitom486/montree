@@ -1,5 +1,5 @@
 import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
-import type { MontreeSnapshotResource } from '@yitom/contracts'
+import type { MontreeSnapshotResource } from '@montree/contracts'
 import type { ReaderVisualToolContext } from './reader-visual-tools'
 import { DIAGRAM_TYPES, diagramDesignGuide, MARKDOWN_COMPONENT_GUIDE } from '@yitom/contracts'
 import { PRESENT_GUIDE_TOPICS, presentDesignGuide } from './present-guide'

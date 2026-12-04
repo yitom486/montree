@@ -3,11 +3,8 @@ import { BotMessageSquare, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { acpApi } from '@/api/acp-api'
-import {
-  isOk,
-  type AcpConfigOption,
-  type OcrTocEntry,
-} from '@yitom/contracts'
+import { isOk, type OcrTocEntry } from '@montree/contracts'
+import { type AcpConfigOption } from '@yitom/contracts'
 import {
   findMontreeAcpRuntime as findBuiltinAcpRuntime,
   normalizeAcpRuntimeId,

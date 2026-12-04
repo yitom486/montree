@@ -1,10 +1,5 @@
-import {
-  DIAGRAM_TYPES,
-  diagramDesignGuide,
-  MARKDOWN_COMPONENT_GUIDE,
-  type MontreeSnapshotArgs,
-  type MontreeSnapshotResource,
-} from '@yitom/contracts'
+import { type MontreeSnapshotArgs, type MontreeSnapshotResource } from '@montree/contracts'
+import { DIAGRAM_TYPES, diagramDesignGuide, MARKDOWN_COMPONENT_GUIDE } from '@yitom/contracts'
 
 export const PRESENT_GUIDE_TOPICS = [
   'all',

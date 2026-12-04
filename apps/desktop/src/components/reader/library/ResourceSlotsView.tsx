@@ -14,7 +14,7 @@ import {
   Eraser,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { resourceSlotsApi } from '@/api/resource-slots-api'
 import { queryKeys } from '@/api/query-keys'
 import { Button } from '@/components/ui/button'

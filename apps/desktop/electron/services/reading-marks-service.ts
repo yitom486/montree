@@ -4,8 +4,8 @@ import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { app } from 'electron'
 import { isMarkdownPreviewAnchor } from '@montree/workspace-core'
-import { toAppError, type AppError } from '@yitom/contracts'
-import { err, ok, type Result } from '@yitom/contracts'
+import { toAppError, type AppError } from '@montree/contracts'
+import { err, ok, type Result } from '@montree/contracts'
 import type {
   AppendFlashcardReviewPayload,
   CreateReadingMarkPayload,
@@ -15,14 +15,14 @@ import type {
   MarksSearchPayload,
   ReadingMark,
   UpdateReadingMarkPayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import {
   applyReadingMarkDelete,
   applyReadingMarkUpdate,
   buildReadingMark,
   normalizeMarkFilePath as normalizeMarkFilePathCore,
   validateReadingAnchor,
-} from '@yitom/annotations'
+} from '@montree/annotations'
 import {
   appendFlashcardReview as appendFlashcardReviewInDb,
   dropFlashcardForMark,

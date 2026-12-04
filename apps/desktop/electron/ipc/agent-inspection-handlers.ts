@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import { AGENT_INSPECTION_IPC, type AgentInspectionRequest, type AgentSkillRequest } from '../../contracts/agent-inspection'
 import { withAcpWindow } from './acp-window-handlers'
 import { acpState, ownsAcpSession } from '../services/acp/acp-state'

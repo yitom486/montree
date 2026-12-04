@@ -1,5 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import {
   RESOURCE_SLOTS_IPC,
   type ResourceBrowserCommand,

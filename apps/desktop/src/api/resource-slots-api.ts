@@ -1,4 +1,4 @@
-import { err, type AppError, type Result } from '@yitom/contracts'
+import { err, type AppError, type Result } from '@montree/contracts'
 import type {
   ResourceBrowserCommand,
   ResourceBrowserState,

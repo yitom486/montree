@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
-import { ok, type ReadingMark } from '@yitom/contracts'
+import { ok, type ReadingMark } from '@montree/contracts'
 import type { ReaderSelectionActionsOptions } from '@/hooks/reader/useReaderSelectionActions'
 import { useFoliateInteractions, type UseFoliateInteractionsOptions } from './useFoliateInteractions'
 

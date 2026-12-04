@@ -1,6 +1,7 @@
 import type { StateCreator } from 'zustand'
 import { normalizeAcpRuntimeId } from '@/lib/agent/acp-runtimes'
-import { DEFAULT_ACP_RUNTIME_ID, isSameWorkspace } from '@yitom/contracts'
+import { isSameWorkspace } from '@montree/contracts'
+import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import {
   DEFAULT_MONTREE_MCP_CODE_MODE,
   normalizeMontreeMcpCodeMode,
@@ -10,13 +11,8 @@ import {
   type AcpSteeringMode,
   type MontreeMcpCodeMode,
 } from '../../../contracts/acp'
-import type {
-  AcpConfigOption,
-  AcpConnectionStatus,
-  AcpPromptCapabilities,
-  AcpPromptMode,
-  AppErrorCode,
-} from '@yitom/contracts'
+import type { AppErrorCode } from '@montree/contracts'
+import type { AcpConfigOption, AcpConnectionStatus, AcpPromptCapabilities, AcpPromptMode } from '@yitom/contracts'
 import {
   rememberPreferredConfig,
   type AcpPreferredConfigMap,

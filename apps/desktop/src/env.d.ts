@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { AppError, ElectronAPI, Result, TypstExportPayload, TypstExportResult } from '@yitom/contracts'
+import type { AppError, ElectronAPI, Result, TypstExportPayload, TypstExportResult } from '@montree/contracts'
 import type { TerminalAPI } from '../contracts/terminal'
 import type { AcpElicitationAPI } from '../contracts/acp-elicitation'
 import type { AcpV1API } from '../contracts/acp'

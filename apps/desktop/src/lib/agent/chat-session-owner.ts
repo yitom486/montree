@@ -7,6 +7,7 @@ import {
 import { appApi } from '@/api/app-api'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import { windowChatStorageKey, windowStorageKey } from '@/stores/acp/window-storage'
+import { enrichReaderToolMessage, finalizeReaderMessages } from '@/lib/agent/reader-chat'
 
 /**
  * Package owns feed history. The host persists only product metadata in a separate key.
@@ -178,7 +179,11 @@ export function getOwnedChatSessionStore(): ChatSessionStore {
   const scopeId = appApi.getWindowScopeId()
   let ownedStore = ownedStores.get(scopeId)
   if (!ownedStore) {
-    ownedStore = createChatSessionStore({ storage: createOwnedChatSessionStorage(scopeId) })
+    ownedStore = createChatSessionStore({
+      storage: createOwnedChatSessionStorage(scopeId),
+      enrichToolMessage: enrichReaderToolMessage,
+      finalizeMessages: finalizeReaderMessages,
+    })
     ownedStores.set(scopeId, ownedStore)
     hostSnapshotProviders.get(scopeId)?.(ownedStore)
   }

@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 export const HN_FIND_DISCUSSION_IPC = 'hn:find-discussion'
 

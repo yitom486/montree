@@ -18,7 +18,7 @@ import {
   listReadingMarks,
   updateReadingMark,
 } from './reading-marks-service'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { markdownPreviewUrl } from '@montree/workspace-core'
 
 describe('reading-marks-service', () => {
@@ -145,7 +145,7 @@ describe('reading-marks-service', () => {
     const { searchReadingMarks, listReadingMarksByChapter } = await import(
       './reading-marks-service'
     )
-    const { toChapterKey } = await import('@yitom/contracts')
+    const { toChapterKey } = await import('@montree/contracts')
     const created = await createReadingMark({
       filePath: 'D:\\books\\file-svc.epub',
       fileFingerprint: 'fp-file-svc',

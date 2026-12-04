@@ -1,6 +1,6 @@
-import type { AppError } from '@yitom/contracts'
-import { err, ok, type Result } from '@yitom/contracts'
-import type { ElectronAPI } from '@yitom/contracts'
+import type { AppError } from '@montree/contracts'
+import { err, ok, type Result } from '@montree/contracts'
+import type { ElectronAPI } from '@montree/contracts'
 import type {
   AcpAgentQuotaView,
   AcpAvailableCommandItem,
@@ -16,6 +16,7 @@ import type {
   MontreeMcpCodeMode,
   MontreeMcpDocumentProfile,
 } from '../../contracts/acp'
+import type { AcpSnapshotRequestEvent, AcpSnapshotResponsePayload } from '@montree/contracts'
 import type {
   AcpAuthPreflightPayload,
   AcpAuthPreflightResult,
@@ -26,8 +27,6 @@ import type {
   AcpLoadSessionPayload,
   AcpPermissionRequestEvent,
   AcpPermissionResponsePayload,
-  AcpSnapshotRequestEvent,
-  AcpSnapshotResponsePayload,
   AcpPromptPayload,
   AcpPromptResult,
   AcpRuntimeInfo,

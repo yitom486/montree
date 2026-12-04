@@ -18,7 +18,7 @@ import {
   createReadingMark,
   listReadingMarks,
 } from './reading-marks-service'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 
 afterEach(() => {
   closeAllBookDbs()

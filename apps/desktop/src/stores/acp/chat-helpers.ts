@@ -5,15 +5,14 @@ import { ensureOwnedChatThread, updateOwnedChatThreadMessages } from '@/lib/agen
 import {
   attachMarkProposalsToCurrentTurn as attachMarkProposalsToCurrentTurnCore,
   attachPendingMarkProposals as attachPendingMarkProposalsCore,
-} from '@yitom/chat-core'
+} from '@/lib/agent/reader-chat'
 import {
   MAX_MESSAGES_PER_THREAD,
   type AcpChatThread,
   type AcpUiStore,
 } from './acp-types'
 
-// 快照旁路已整搬至 core（E1b）：宿主保留薄转发，防外部调用方 churn。
-export type { MarkProposalAttachResult } from '@yitom/chat-core'
+export type { MarkProposalAttachResult } from '@/lib/agent/reader-chat'
 export const attachMarkProposalsToCurrentTurn = attachMarkProposalsToCurrentTurnCore
 export const attachPendingMarkProposals = attachPendingMarkProposalsCore
 

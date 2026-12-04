@@ -1,4 +1,4 @@
-import type { ReadingMark } from '@yitom/contracts'
+import type { ReadingMark } from '@montree/contracts'
 import { findTextRangeInRoot } from './excerpt-text-match'
 
 /**

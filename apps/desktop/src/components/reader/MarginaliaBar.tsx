@@ -13,7 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { ReadingMark, ReadingMarkCategory } from '@yitom/contracts'
+import type { ReadingMark, ReadingMarkCategory } from '@montree/contracts'
 import { resolveCardMeta } from '@/lib/reader/marks/resolve-card-meta'
 import { KnowledgeCardItem } from './KnowledgeCardItem'
 import { BracketConnector } from './BracketConnector'
@@ -21,7 +21,7 @@ import { sortMarksByDocumentPosition } from '@/lib/reader/marks/mark-document-or
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
-import type { ReadingNotesContentKind, ReadingNotesScope } from '@yitom/reader-core'
+import type { ReadingNotesContentKind, ReadingNotesScope } from '@montree/reader-core'
 import { subscribeRailFollow, subscribeRailFocus } from '@/lib/reader/rail-follow'
 
 export interface MarginaliaBarProps {

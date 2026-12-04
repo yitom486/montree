@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { app } from 'electron'
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import {
   normalizeResourceHttpUrl,
   normalizeResourceProxyUrl,

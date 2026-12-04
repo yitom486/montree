@@ -1,13 +1,25 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
 import {
   ChatMessageList,
   currentRunStatus,
-  type ChapterMarkPlanSelectPayload,
   type ChatMessageListHandle,
   type ChatScrollSnapshot,
   type GenerativeSubmitPayload,
 } from '@yitom/chat-ui'
+import {
+  ChapterMarkPlanCard,
+  type ChapterMarkPlanSelectPayload,
+} from '@/components/agent/propose/ChapterMarkPlanCard'
+import {
+  ProposeMarkBlockList,
+  ProposeMarkChatBlock,
+  type ResolveMarkProposal,
+} from '@/components/agent/propose/ProposeMarkChatBlock'
+import { MarkProposalFailureGuideBar } from '@/components/agent/propose/MarkProposalFailureGuideBar'
+import { MessageStepsBlock } from '@/components/agent/tools/MessageStepsBlock'
+import { isPromotedReaderMessage } from '@/lib/agent/reader-chat'
+import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import {
   useAcpActiveMessages,
   useAcpPendingPermission,
@@ -23,12 +35,10 @@ import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
 import { AgentElicitationPanel } from './AgentElicitationPanel'
 import { toast } from 'sonner'
 import { appApi } from '@/api/app-api'
-import { adoptProposedMark } from '@/lib/agent/context/propose-mark'
+import { adoptProposedMark, dismissProposedMark } from '@/lib/agent/context/propose-mark'
 import { toastMarkProposalFailure } from '@/lib/agent/mark-proposal-failure'
-import type { ProposedMark } from '@yitom/annotations'
-import { dismissProposedMark } from '@/lib/agent/context/propose-mark'
+import type { ProposedMark } from '@montree/annotations'
 import { respondPermissionRequest } from '@/lib/agent/permission-respond'
-import { openChapterForMarkRecovery, promptSelectTextForMarkRecovery } from '@/lib/agent/mark-proposal-failure'
 
 /** 线程用量数字格式化（包内无现成工具，就地 `k` 缩写）：8281 → `8.3k` */
 function formatUsageTokens(used: number): string {
@@ -160,6 +170,77 @@ const ThreadMessageList = memo(function ThreadMessageList({
     listHandle.current?.scrollToBottom()
   }, [])
 
+  const handleResolvedProposal = useCallback<ResolveMarkProposal>(
+    (proposalId, status) => {
+      resolveMarkProposal(proposalId, status)
+      if (status === 'adopted' || status === 'dismissed') dismissProposedMark()
+    },
+    [resolveMarkProposal],
+  )
+
+  const renderToolOverride = useCallback(
+    (rawMessage: AcpChatMessage, { approvalSlot }: { approvalSlot: ReactNode }) => {
+      if (!rawMessage.markProposal || rawMessage.markProposalStatus === 'dismissed') return null
+      return (
+        <>
+          <ProposeMarkChatBlock
+            proposal={rawMessage.markProposal}
+            status={rawMessage.markProposalStatus ?? 'pending'}
+            onResolved={(status) => handleResolvedProposal(rawMessage.markProposal!.id, status)}
+            onAdopt={(note) => adoptMarkProposal(rawMessage.markProposal!, note)}
+            onError={markProposalError}
+          />
+          {approvalSlot}
+        </>
+      )
+    },
+    [adoptMarkProposal, handleResolvedProposal, markProposalError],
+  )
+
+  const renderToolFailureGuide = useCallback(
+    (rawMessage: AcpChatMessage) => (
+      <MarkProposalFailureGuideBar message={rawMessage} navFlatIndex={navFlatIndex} />
+    ),
+    [navFlatIndex],
+  )
+
+  const renderMessageExtras = useCallback(
+    (rawMessage: AcpChatMessage) => {
+      const hasSteps = (rawMessage.steps?.length ?? 0) > 0
+      const hasProposals = (rawMessage.markProposals?.length ?? 0) > 0
+      const hasPlan = (rawMessage.chapterMarkPlan?.length ?? 0) > 0
+      if (!hasSteps && !hasProposals && !hasPlan) return null
+      return (
+        <>
+          {hasSteps ? <MessageStepsBlock steps={rawMessage.steps!} /> : null}
+          {hasProposals ? (
+            <ProposeMarkBlockList
+              embedded
+              proposals={rawMessage.markProposals!.map((row) => ({
+                proposal: row.proposal,
+                status: row.status,
+              }))}
+              onResolved={handleResolvedProposal}
+              onAdopt={(proposalId, note) => {
+                const row = rawMessage.markProposals!.find((item) => item.proposal.id === proposalId)
+                return row ? adoptMarkProposal(row.proposal, note) : undefined
+              }}
+              onError={markProposalError}
+            />
+          ) : null}
+          {hasPlan ? (
+            <ChapterMarkPlanCard
+              embedded
+              entries={rawMessage.chapterMarkPlan!}
+              onSelectChapter={onChapterPlanSelect}
+            />
+          ) : null}
+        </>
+      )
+    },
+    [adoptMarkProposal, handleResolvedProposal, markProposalError, onChapterPlanSelect],
+  )
+
   return (
     <>
     <AgentContextMenu selectionRoot={messagesRef} onQuote={onQuote} getMessage={(id) => messages.find((message) => message.id === id)} onScrollToBottom={handleScrollToBottom}>
@@ -196,19 +277,14 @@ const ThreadMessageList = memo(function ThreadMessageList({
             ) : null}
           </div>
         }
-        resolveMarkProposal={resolveMarkProposal}
-        onAdoptMarkProposal={adoptMarkProposal}
         onLinkClick={handleLinkClick}
-        onMarkProposalError={markProposalError}
-        onDismissProposedMark={dismissProposedMark}
         onPermissionRespond={(optionId) => {
           if (pendingPermission) respondPermissionRequest(pendingPermission, optionId)
         }}
-        onRecoverChapter={(flatIndex) => {
-          void openChapterForMarkRecovery(flatIndex)
-        }}
-        onPromptSelectText={() => promptSelectTextForMarkRecovery()}
-        navFlatIndex={navFlatIndex}
+        isPromotedMessage={isPromotedReaderMessage}
+        renderToolOverride={renderToolOverride}
+        renderToolFailureGuide={renderToolFailureGuide}
+        renderMessageExtras={renderMessageExtras}
         renderBusinessResult={(message, opts) => (
           <ToolBusinessResult
             message={message}
@@ -219,7 +295,6 @@ const ThreadMessageList = memo(function ThreadMessageList({
           />
         )}
         renderPlanCard={(message) => <AgentPlanCard message={message} />}
-        onChapterPlanSelect={onChapterPlanSelect}
         onGenerativeSubmit={onGenerativeSubmit}
         onEditMessage={onEditMessage}
         theme={theme}

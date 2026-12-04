@@ -1,7 +1,23 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { TRANSLATION_IPC, type TranslationAPI } from '../../contracts/translation'
-import { IPC, err, ok, resolveSnapshotTimeoutMs, type AcpPermissionResponsePayload, type AcpSnapshotResponsePayload } from '@yitom/contracts'
-import type { AcpConnectPayload, AcpAuthenticatePayload, AcpLoadSessionPayload, AcpSessionNewPayload, AcpPromptPayload, AcpCancelPayload, AcpSetConfigOptionPayload, Result, AppError } from '@yitom/contracts'
+import {
+  IPC,
+  err,
+  ok,
+  resolveSnapshotTimeoutMs,
+  type AcpSnapshotResponsePayload,
+} from '@montree/contracts'
+import { type AcpPermissionResponsePayload } from '@yitom/contracts'
+import type { Result, AppError } from '@montree/contracts'
+import type {
+  AcpConnectPayload,
+  AcpAuthenticatePayload,
+  AcpLoadSessionPayload,
+  AcpSessionNewPayload,
+  AcpPromptPayload,
+  AcpCancelPayload,
+  AcpSetConfigOptionPayload,
+} from '@yitom/contracts'
 import {
   acpState, ownsAcpSession, claimAcpSession, releaseAcpSession, getAcpV1Capabilities, onAcpSessionUpdate, onAcpStatusChanged,
   setAcpPermissionBridge, setAcpSnapshotBridge,

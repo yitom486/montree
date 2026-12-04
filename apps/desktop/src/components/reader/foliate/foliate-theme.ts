@@ -3,7 +3,7 @@ import {
   applyEpubReadingLayout,
   getEpubThemeRules,
   type ReaderTypography,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 import {
   DEFAULT_DARK_PRESET,
   DEFAULT_LIGHT_PRESET,

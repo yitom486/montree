@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ok, err } from '@yitom/contracts'
+import { ok, err } from '@montree/contracts'
 import { DEFAULT_MONTREE_MCP_CODE_MODE } from '../../../contracts/acp'
 
 vi.mock('@/api/acp-api', () => ({ acpApi: {

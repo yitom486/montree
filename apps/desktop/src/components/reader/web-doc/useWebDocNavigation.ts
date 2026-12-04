@@ -23,7 +23,7 @@ import {
   findWebDocFlatIndex,
   normalizeWebDocNavUrl,
   webDocTocEntriesToReaderUnits,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 import { extractWebDocHeadings } from '@/lib/reader/web-doc/web-doc-outline'
 import { identifyDiscussionProvider } from '@/lib/reader/web-doc/discussion-link'
 import {

@@ -13,8 +13,8 @@ import {
 import { join } from 'node:path'
 import { app } from 'electron'
 import { unzipSync } from 'fflate'
-import { err, ok, type Result } from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
+import { err, ok, type Result } from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
 import {
   INSPECTOR_MODELS,
   INSPECTOR_OCR_REVISION,

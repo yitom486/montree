@@ -19,7 +19,7 @@ import {
   HIGHLIGHT_COLORS,
   shouldHandleReaderCopyShortcut,
   type HighlightColorId,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 
 export interface SelectionToolbarProps {
   x: number

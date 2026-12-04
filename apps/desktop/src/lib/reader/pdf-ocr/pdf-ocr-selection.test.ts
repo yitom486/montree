@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PdfOcrPageCache } from '@yitom/contracts'
+import type { PdfOcrPageCache } from '@montree/contracts'
 import { textFromOcrSelection } from './pdf-ocr-selection'
 
 const cache: PdfOcrPageCache = {

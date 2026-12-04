@@ -1,4 +1,5 @@
-import type { AcpConfigOption, AcpContentBlock, AppError, DocumentKind, Result } from '@yitom/contracts'
+import type { AppError, DocumentKind, Result } from '@montree/contracts'
+import type { AcpConfigOption, AcpContentBlock } from '@yitom/contracts'
 
 /**
  * 主进程发给渲染端的合成 ACP 更新：一次 prompt 已终止。

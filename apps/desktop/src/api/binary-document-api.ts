@@ -1,4 +1,4 @@
-import { err, type AppError, type Result } from '@yitom/contracts'
+import { err, type AppError, type Result } from '@montree/contracts'
 import type { BinaryDocumentOpenProgress, BinaryDocumentStat } from '../../contracts/binary-document-open'
 
 function requireApi(): Result<NonNullable<Window['montreeBinaryDocumentOpen']>, AppError> {

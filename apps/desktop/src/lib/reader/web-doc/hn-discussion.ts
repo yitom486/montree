@@ -1,4 +1,4 @@
-import { READER_PALETTE, type EpubThemeMode } from '@yitom/reader-core'
+import { READER_PALETTE, type EpubThemeMode } from '@montree/reader-core'
 
 /**
  * Hacker News 讨论页专用抽取。

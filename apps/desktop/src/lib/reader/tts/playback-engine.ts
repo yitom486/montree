@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import { ttsApi } from '@/api/tts-api'
 import { getReaderContentProvider } from '@/lib/agent/context/reader-content-registry'
-import type { TtsConfig } from '@yitom/contracts'
+import type { TtsConfig } from '@montree/contracts'
 import {
   findViewportStartingSentenceIndex,
   sanitizeReaderText,

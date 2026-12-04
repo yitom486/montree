@@ -3,11 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { rosettaApi } from '@/api/rosetta-api'
 import { queryKeys } from '@/api/query-keys'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import type {
   RosettaImportStatus,
   RosettaTocEntryInput,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import type { RosettaBookInfoWithCheckpoint } from '../../../contracts/rosetta'
 
 export interface RosettaImportStartArgs {

@@ -12,9 +12,10 @@ import {
 } from '@/stores/acp-chat-types'
 import { parseAcpPlanEntries, summarizePlanProgress } from '@yitom/chat-core'
 import { enrichAcpToolMessage } from '@yitom/chat-core'
+import { enrichReaderToolMessage } from '@/lib/agent/reader-chat'
 import { promoteMarkProposalsToLastAgent, resolveMarkProposalOnMessages } from '@/lib/agent/promote-mark-proposals'
 import { extractAnnotationDraft } from '@/lib/agent/annotation-note-prompts'
-import type { MarkProposalStatus } from '@yitom/annotations'
+import type { MarkProposalStatus } from '@montree/annotations'
 
 function messageId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -176,7 +177,7 @@ function applyToolCallUpdate(
     markProposal: prev?.markProposal,
     markProposalStatus: prev?.markProposalStatus,
   }
-  const message = enrichAcpToolMessage(base)
+  const message = enrichAcpToolMessage(base, enrichReaderToolMessage)
   if (idx < 0) {
     next.push(message)
     return next
@@ -327,7 +328,7 @@ export const useAnnotationAgentStore = create<AnnotationAgentStore>()(
                   // 由展示层标“状态未知”，绝不补成 completed
                   toolStatus: m.toolStatus === 'pending' ? 'cancelled' : m.toolStatus,
                   turnEnded: true,
-                })
+                }, enrichReaderToolMessage)
               }
               return { ...m, streaming: false, updatedAt: now }
             })
@@ -335,7 +336,7 @@ export const useAnnotationAgentStore = create<AnnotationAgentStore>()(
               ...t,
               updatedAt: now,
               messages: promoteMarkProposalsToLastAgent(
-                frozen.map((m) => (m.role === 'tool' ? enrichAcpToolMessage(m) : m)),
+                frozen.map((m) => (m.role === 'tool' ? enrichAcpToolMessage(m, enrichReaderToolMessage) : m)),
               ),
             }
           })

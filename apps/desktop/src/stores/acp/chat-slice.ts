@@ -1,11 +1,16 @@
 import type { StateCreator } from 'zustand'
-import { DEFAULT_ACP_RUNTIME_ID, isSameWorkspace, type AcpConfigOption } from '@yitom/contracts'
+import { isSameWorkspace } from '@montree/contracts'
+import { DEFAULT_ACP_RUNTIME_ID, type AcpConfigOption } from '@yitom/contracts'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
+import { finalizeFeedMessages } from '@yitom/chat-core'
 import {
-  finalizeFeedMessages,
+  enrichReaderToolMessage,
+  finalizeReaderMessages,
   isProposeMarkToolTitle,
-} from '@yitom/chat-core'
+  resolveMarkProposalOnMessages,
+  selectChapterMarkPlanOnMessages,
+} from '@/lib/agent/reader-chat'
 import { classifyAcpUpdate } from '@/lib/agent/acp-update-adapter'
 import { pruneBlankThreads } from '@/lib/agent/acp-thread-prune'
 import { acpDevLog } from '@/lib/agent/acp-dev-log'
@@ -23,7 +28,7 @@ import {
   stripReplayScaffolding,
 } from '@/lib/agent/context/strip-replay-scaffolding'
 import { collectStoreFallbackProposal } from '@/lib/agent/promote-mark-proposals'
-import type { MarkProposalStatus } from '@yitom/annotations'
+import type { MarkProposalStatus } from '@montree/annotations'
 import type { AcpAvailableCommandItem } from '../../../contracts/acp'
 import {
   MAX_THREADS,
@@ -250,7 +255,7 @@ export const createChatSlice: StateCreator<
         turnSettled: true,
         ...patchActiveThread(s, (t) => {
           const proposalFallback = collectStoreFallbackProposal(t.messages)
-          const feed = dispatchOwnedChatEvent(t, { type: 'finish-turn', proposalFallback })
+          const feed = dispatchOwnedChatEvent(t, { type: 'finish-turn', meta: { proposalFallback } })
           return { ...t, messages: feed.messages, updatedAt: Date.now() }
         }),
       }
@@ -264,7 +269,7 @@ export const createChatSlice: StateCreator<
       return {
         ...patchActiveThread(s, (t) => {
           const proposalFallback = collectStoreFallbackProposal(t.messages)
-          const feed = dispatchOwnedChatEvent(t, { type: 'finish-turn', proposalFallback, settle: false })
+          const feed = dispatchOwnedChatEvent(t, { type: 'finish-turn', meta: { proposalFallback }, settle: false })
           return { ...t, messages: feed.messages, updatedAt: Date.now() }
         }),
       }
@@ -317,7 +322,11 @@ export const createChatSlice: StateCreator<
           ...t,
           messages: hasStreamingAgent
             ? attached.messages
-            : finalizeFeedMessages(attached.messages, proposalFallback),
+            : finalizeFeedMessages(attached.messages, {
+                enrichToolMessage: enrichReaderToolMessage,
+                finalizeMessages: finalizeReaderMessages,
+                meta: { proposalFallback },
+              }),
           updatedAt: Date.now(),
         }
       })
@@ -334,7 +343,10 @@ export const createChatSlice: StateCreator<
     set((s) =>
       patchActiveThread(s, (t) => {
         const pkg = getOwnedChatSessionStore()
-        pkg.resolveProposal(proposalId, status, ensureOwnedChatThread(t).id)
+        pkg.transformThreadMessages(
+          (msgs) => resolveMarkProposalOnMessages(msgs as AcpChatMessage[], proposalId, status),
+          ensureOwnedChatThread(t).id,
+        )
         return { ...t, messages: findOwnedChatThread(pkg, t.id)!.feed.messages, updatedAt: Date.now() }
       }),
     )
@@ -344,7 +356,10 @@ export const createChatSlice: StateCreator<
     set((s) =>
       patchActiveThread(s, (t) => {
         const pkg = getOwnedChatSessionStore()
-        pkg.selectChapterPlan(entryId, ensureOwnedChatThread(t).id)
+        pkg.transformThreadMessages(
+          (msgs) => selectChapterMarkPlanOnMessages(msgs as AcpChatMessage[], entryId),
+          ensureOwnedChatThread(t).id,
+        )
         return { ...t, messages: findOwnedChatThread(pkg, t.id)!.feed.messages, updatedAt: Date.now() }
       }),
     )
@@ -740,7 +755,7 @@ export const createChatSlice: StateCreator<
         set((s) => {
           return patchActiveThread(s, (t) => {
             const proposalFallback = collectStoreFallbackProposal(t.messages)
-            const feed = dispatchOwnedChatEvent(t, { type: 'tool-chunk', toolCallId, text: chunkText, proposalFallback })
+            const feed = dispatchOwnedChatEvent(t, { type: 'tool-chunk', toolCallId, text: chunkText, meta: { proposalFallback } })
             return { ...t, messages: feed.messages, updatedAt: Date.now() }
           })
         })
@@ -781,7 +796,7 @@ export const createChatSlice: StateCreator<
             const proposalFallback = isProposeMarkToolTitle(call?.title)
               ? null : collectStoreFallbackProposal(t.messages)
             const base = call
-              ? dispatchOwnedChatEvent(t, { type: 'tool-call', call, proposalFallback }).messages
+              ? dispatchOwnedChatEvent(t, { type: 'tool-call', call, meta: { proposalFallback } }).messages
               : t.messages
             const currentTool = [...base]
               .reverse()
@@ -803,7 +818,11 @@ export const createChatSlice: StateCreator<
               ...t,
               messages: hasStreamingAgent
                 ? attached.messages
-                : finalizeFeedMessages(attached.messages, proposalFallback),
+                : finalizeFeedMessages(attached.messages, {
+                    enrichToolMessage: enrichReaderToolMessage,
+                    finalizeMessages: finalizeReaderMessages,
+                    meta: { proposalFallback },
+                  }),
               updatedAt: Date.now(),
             }
           })

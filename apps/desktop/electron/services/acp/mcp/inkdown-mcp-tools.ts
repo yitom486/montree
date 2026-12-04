@@ -1,7 +1,7 @@
 import type {
   MontreeSnapshotArgs as InkdownSnapshotArgs,
   MontreeSnapshotResource as InkdownSnapshotResource,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 
 export interface InkdownMcpToolContext {
   /** 复用 ACP 快照回路：向渲染进程要内存快照 */

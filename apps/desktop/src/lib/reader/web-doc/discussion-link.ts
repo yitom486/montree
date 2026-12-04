@@ -1,4 +1,4 @@
-import type { WebDocPageContent } from '@yitom/contracts'
+import type { WebDocPageContent } from '@montree/contracts'
 
 /**
  * 正文 ↔ 讨论页的通用连接。

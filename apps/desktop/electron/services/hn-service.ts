@@ -1,4 +1,4 @@
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import type {
   HnDiscussionRef,
   HnFeedChannel,

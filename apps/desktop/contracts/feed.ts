@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 export const FEED_FETCH_IPC = 'feed:fetch'
 export const FEED_AUTH_LOGIN_IPC = 'feed:auth:login'

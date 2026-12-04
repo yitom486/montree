@@ -20,7 +20,9 @@ import {
   selectAnnotationActiveMessages,
   useAnnotationAgentStore,
 } from '@/stores/annotation-agent-store'
-import { ProposeMarkChatBlock } from '@yitom/chat-ui'
+import { ProposeMarkBlockList, ProposeMarkChatBlock } from '@/components/agent/propose/ProposeMarkChatBlock'
+import { isPromotedReaderMessage } from '@/lib/agent/reader-chat'
+import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import { groupChatTimeline } from '@yitom/chat-core'
 import { ChatMessageBubble } from '@yitom/chat-ui'
 import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
@@ -34,7 +36,7 @@ import {
   ThreadPrimitive,
   useExternalStoreRuntime,
 } from '@assistant-ui/react'
-import { toProposedMark } from '@yitom/annotations'
+import { toProposedMark } from '@montree/annotations'
 import { toast } from 'sonner'
 
 interface AnnotationNoteDialogProps {
@@ -393,8 +395,40 @@ export function AnnotationNoteDialog({
                           先聊聊这段话。想留批注时点「写成批注」或说「写批注」即可生成到上方。
                         </p>
                       ) : (
-                        groupChatTimeline(formatDisplayChatMessages(messages)).map((item) =>
-                          item.kind === 'work-log' ? (
+                        groupChatTimeline(formatDisplayChatMessages(messages), {
+                          isPromotedMessage: isPromotedReaderMessage,
+                        }).map((item) => {
+                          const renderToolOverride = (rawMessage: AcpChatMessage, { approvalSlot }: { approvalSlot: React.ReactNode }) => {
+                            if (!rawMessage.markProposal || rawMessage.markProposalStatus === 'dismissed') return null
+                            return (
+                              <>
+                                <ProposeMarkChatBlock
+                                  proposal={rawMessage.markProposal}
+                                  status={rawMessage.markProposalStatus ?? 'pending'}
+                                  onResolved={(status) => {
+                                    resolveMarkProposal(rawMessage.markProposal!.id, status)
+                                    if (status === 'adopted' || status === 'dismissed') dismissProposedMark()
+                                  }}
+                                />
+                                {approvalSlot}
+                              </>
+                            )
+                          }
+                          const renderMessageExtras = (rawMessage: AcpChatMessage) =>
+                            (rawMessage.markProposals?.length ?? 0) > 0 ? (
+                              <ProposeMarkBlockList
+                                embedded
+                                proposals={rawMessage.markProposals!.map((row) => ({
+                                  proposal: row.proposal,
+                                  status: row.status,
+                                }))}
+                                onResolved={(proposalId, status) => {
+                                  resolveMarkProposal(proposalId, status)
+                                  if (status === 'adopted' || status === 'dismissed') dismissProposedMark()
+                                }}
+                              />
+                            ) : null
+                          return item.kind === 'work-log' ? (
                             <div
                               key={item.key}
                               className="space-y-1 opacity-80"
@@ -403,12 +437,12 @@ export function AnnotationNoteDialog({
                                 <ChatMessageBubble
                                   key={message.id}
                                   message={message}
-                                  resolveMarkProposal={resolveMarkProposal}
                                   pendingPermission={pendingPermission}
-                                  onDismissProposedMark={dismissProposedMark}
                                   onPermissionRespond={(optionId) => {
                                     if (pendingPermission) respondPermissionRequest(pendingPermission, optionId)
                                   }}
+                                  renderToolOverride={renderToolOverride}
+                                  renderMessageExtras={renderMessageExtras}
                                   theme={theme}
                                 />
                               ))}
@@ -417,16 +451,16 @@ export function AnnotationNoteDialog({
                             <ChatMessageBubble
                               key={item.message.id}
                               message={item.message}
-                              resolveMarkProposal={resolveMarkProposal}
                               pendingPermission={pendingPermission}
-                              onDismissProposedMark={dismissProposedMark}
                               onPermissionRespond={(optionId) => {
                                 if (pendingPermission) respondPermissionRequest(pendingPermission, optionId)
                               }}
+                              renderToolOverride={renderToolOverride}
+                              renderMessageExtras={renderMessageExtras}
                               theme={theme}
                             />
-                          ),
-                        )
+                          )
+                        })
                       )}
                       {assist.phase === 'generating' && !polishPreview ? (
                         <p className="text-xs text-muted-foreground">正在整理…</p>

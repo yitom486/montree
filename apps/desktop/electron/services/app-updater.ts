@@ -3,8 +3,8 @@ import { accessSync, constants as fsConstants, existsSync, readFileSync } from '
 import { createRequire } from 'node:module'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { BrowserWindow, app } from 'electron'
-import { IPC } from '@yitom/contracts'
-import type { AppUpdateStatus } from '@yitom/contracts'
+import { IPC } from '@montree/contracts'
+import type { AppUpdateStatus } from '@montree/contracts'
 import {
   buildLinuxDebInstallCommand,
   classifyLinuxDebInstallOutcome,

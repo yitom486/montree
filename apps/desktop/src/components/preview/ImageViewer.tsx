@@ -7,7 +7,7 @@ import { toHostTextRef, workspaceApi } from '@/api/workspace-api'
 import { useWorkspaceIdentity } from '@/stores/workspace-store'
 import { getImageFormatLabel } from '@/lib/workspace/image-types'
 import { cn } from '@/lib/utils'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 
 interface ImageViewerProps {
   filePath: string

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { isOk } from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
 import { hnApi } from '@/api/hn-api'
 import { queryKeys } from '@/api/query-keys'
 import type { HnDiscussionRef } from '../../../contracts/hn'

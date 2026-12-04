@@ -58,7 +58,8 @@ BeUI 来源为 `https://beui.dev/r/` 下 message-bubble、streaming-response、a
 | `ToolBusinessResult` | 阅读业务结果渲染（图表/跨章互引/内容审计/章节建议/章节比较/HTML Artifact/思维导图/生成式 UI 卡 + 知识卡片沉淀/原文定位；`compactResults` 下图表默认紧凑预览；思维导图快照交给 `MindmapPresentCard`，其余 HTML Artifact 走隔离 iframe；component-ui 经 `generative/` 懒加载卡渲染，选择提交与定位回调透传） |
 | `MindmapPresentCard` / `.test.ts` | 对话内思维导图卡：把 `mindmap-artifact` 还原的大纲交给懒加载 `MarkmapBlock`（树布局、自动 fit、缩放拖拽、节点折叠、全屏、导出 SVG），解析失败时由 `ToolBusinessResult` 回退 `HtmlArtifactCard` |
 | `generative/ComponentUiCard` + `.lazy` + `.test.ts` | 生成式 UI 卡（官方 `GenerativeUIRender` + 白名单 Card/Row/Column/Text/Select/Button/Evidence，shadcn/主题复用；本地选择态按结果 ID 隔离；提交/定位只经宿主回调；未知组件 Fallback + 卡内错误边界；懒加载约 7KB，首屏不进包。详见 `generative/README.md`）（M3d 已迁 `@yitom/chat-ui`，见包内 `component-ui-card`；宿主 `ToolBusinessResult`/`MarkdownArtifact` 改引 barrel，props 零增） |
-| `ChapterComparisonCard` / `.test.ts` | 章节比较卡（章节筛选、证据展开、原文定位；按结果 ID 隔离局部状态）（M3d 已迁 `@yitom/chat-ui`，见包内 `chapter-comparison-card`） |
+| `ChapterComparisonCard` / `.test.ts` | 章节比较卡（章节筛选、证据展开、原文定位；按结果 ID 隔离局部状态；已从通用 `@yitom/chat-ui` 迁回 Montree 宿主） |
+| `MessageStepsBlock` | 阅读器「交互经纬流转」分步卡片（带正文章句锚点高亮定位；经 `ChatMessageList.renderMessageExtras` 通用槽位接入） |
 | `tools/ArtifactZoomSurface` | 居中放大预览；同一 portal 容器以原子移动保留 iframe/组件状态，关闭返回原位置，Esc 与焦点恢复；不创建第二个 iframe（M3d 已迁 `@yitom/chat-ui`，见包内 `artifact-zoom-surface`） |
 | `tools/ArtifactFrame` / `.test.ts` | 隔离 iframe 共享宿主（内联 React 与 HTML 对话框共用 srcDoc 组装、来源+挂载 ID+2KiB 白名单消息、高度钳制/限频/微差忽略；sandbox 仅 allow-scripts）（M3d 已迁 `@yitom/chat-ui`，见包内 `artifact-frame`） |
 | `HtmlArtifactCard` / `.test.ts` | HTML Artifact 卡与隔离预览；内置 SVG 图解直接内联、同步主题且不重建帧；普通 HTML 仍以对话框经 `ArtifactFrame` 挂载，行为不变：allow-scripts 沙箱、宿主 CSP/postMessage 校验、查看源码、宿主导出）（M3d 已迁 `@yitom/chat-ui`，见包内 `html-artifact-card`；`theme→colorScheme`、`fileApi→onExport` props 化，宿主传主题+导出实现） |
@@ -74,9 +75,10 @@ BeUI 来源为 `https://beui.dev/r/` 下 message-bubble、streaming-response、a
 
 | 文件 | 功能 |
 |------|------|
-| `ProposeMarkChatBlock` | 聊天气泡内可折叠提议块（含批量勾选采用）（已迁 `@yitom/chat-ui`，见包内 `propose-mark-chat-block`；去 adopt fallback，调用方传 `onAdopt/onDismiss/onResolved` 回调，`toast` 经 `onError/onToast/onBatchAdopted` 回宿主；宿主 `AnnotationNoteDialog` 已传回调，气泡内批量采用 M4 接线） |
+| `ProposeMarkChatBlock` | 聊天气泡内可折叠提议块（含批量勾选采用；已从通用 `@yitom/chat-ui` 迁回宿主，经 `renderToolOverride`/`renderMessageExtras` 通用槽接入） |
 | `ProposeMarkCard` | 单条划重点提议卡 |
-| `ChapterMarkPlanCard` | 章级划重点建议（用户点选章后继续 Agent）（已迁 `@yitom/chat-ui`，见包内 `chapter-mark-plan-card`；调用方改 import 源，行为不变） |
+| `ChapterMarkPlanCard` | 章级划重点建议（用户点选章后继续 Agent；已从通用 `@yitom/chat-ui` 迁回宿主，经 `renderMessageExtras` 通用槽接入） |
+| `MarkProposalFailureGuideBar` | 划重点/章计划工具失败恢复引导栏（复用 `mark-proposal-failure`；经 `renderToolFailureGuide` 通用槽接入） |
 
 ## permission/ 权限审批
 

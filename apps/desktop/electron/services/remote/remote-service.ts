@@ -10,7 +10,7 @@ import {
   type Result,
   type SshConfigHost,
   type WslDistroInfo,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import { wslWorkspaceHost } from './wsl-workspace-host'
 
 /**

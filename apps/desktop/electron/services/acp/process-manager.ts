@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from 'node:child_process'
-import { isWslPath, parseWslPath, type AcpRuntimeInfo } from '@yitom/contracts'
+import { isWslPath, parseWslPath } from '@montree/contracts'
+import { type AcpRuntimeInfo } from '@yitom/contracts'
 import {
   augmentEnvWithUserBinDirs,
   bunNotInstalledMessage,

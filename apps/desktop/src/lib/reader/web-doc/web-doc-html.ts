@@ -2,7 +2,7 @@ import { buildWebDocPlaygroundRuntimeScript } from './web-doc-runtime-scripts'
 import DOMPurify from 'dompurify'
 import { Readability } from '@mozilla/readability'
 import { renderMarkdown } from '@/lib/editor/markdown'
-import type { WebDocPageContent, WebDocSiteId } from '@yitom/contracts'
+import type { WebDocPageContent, WebDocSiteId } from '@montree/contracts'
 import {
   normalizeWebDocBaselineIndicators,
   normalizeWebDocCallouts,
@@ -17,9 +17,9 @@ import {
   stripCodeBlockLineNumbers,
   stripWebDocChrome,
 } from '@/lib/reader/web-doc/web-doc-chrome'
-import { buildReaderLayoutCss, READER_PALETTE, type EpubThemeMode } from '@yitom/reader-core'
+import { buildReaderLayoutCss, READER_PALETTE, type EpubThemeMode } from '@montree/reader-core'
 import type { ThemeReaderPalette } from '@/lib/editor/theme-presets'
-import { DEFAULT_READER_TYPOGRAPHY, type ReaderTypography } from '@yitom/reader-core'
+import { DEFAULT_READER_TYPOGRAPHY, type ReaderTypography } from '@montree/reader-core'
 import { buildWebDocCodeBlockCss, buildWebDocTabsRuntimeScript, enhanceWebDocCodeBlocks } from '@/lib/reader/web-doc/web-doc-code-blocks'
 import { buildWebDocCompatTableCss } from '@/lib/reader/web-doc/web-doc-compat'
 import {

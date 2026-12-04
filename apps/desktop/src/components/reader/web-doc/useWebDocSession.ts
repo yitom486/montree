@@ -1,7 +1,7 @@
 import { isReaderBlankClick } from '@/lib/reader/reader-blank-click'
 import { bindWebDocImageRecovery } from '@/lib/reader/web-doc/web-doc-images'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReadingMark } from '@yitom/contracts'
+import type { ReadingMark } from '@montree/contracts'
 import {
   bindDocumentSelectionCollapse,
   bindOutsideReaderPointerDismiss,
@@ -12,7 +12,7 @@ import {
   isClickNotDrag,
   readMobiSelection,
   type ReaderUnit,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 import {
   findMobiMarksAtPoint,
   findMobiNoteMarkAtPoint,
@@ -64,7 +64,7 @@ import {
 import { logWebDoc } from '@/lib/reader/web-doc/web-doc-debug'
 import type { WebDocPageData } from '@/hooks/reader/useWebDocPage'
 import type { useReadingMarkInspector } from '@/hooks/reader/useReadingMarkInspector'
-import type { PdfSelectionSnapshot } from '@yitom/reader-core'
+import type { PdfSelectionSnapshot } from '@montree/reader-core'
 
 type UseReadingMarkInspectorReturn = ReturnType<typeof useReadingMarkInspector>
 

@@ -2,6 +2,7 @@ import type {
   ClientApp,
   ClientConnection,
 } from '@agentclientprotocol/sdk'
+import { type MontreeSnapshotArgs, type MontreeSnapshotResource } from '@montree/contracts'
 import {
   MONTREE_SETTLE_COMPLETE_KIND,
   type AcpConnectionStatus,
@@ -9,8 +10,6 @@ import {
   type AcpPromptCapabilities,
   type AcpSessionUpdateEvent,
   type AcpStatusChangedEvent,
-  type MontreeSnapshotArgs,
-  type MontreeSnapshotResource,
 } from '@yitom/contracts'
 import type { SdkStreamHandle } from './sdk-client'
 import type { SpawnedAcpProcess } from './process-manager'

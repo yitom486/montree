@@ -32,7 +32,7 @@ import {
 import { AgentRuntimeStatusBar } from '@/components/agent/AgentRuntimeStatusBar'
 import { CompactConfigMenu } from '@/components/agent/CompactConfigMenu'
 import { AgentMessageList } from '@/components/agent/chat/AgentMessageList'
-import type { ChapterMarkPlanSelectPayload } from '@yitom/chat-ui'
+import type { ChapterMarkPlanSelectPayload } from '@/components/agent/propose/ChapterMarkPlanCard'
 import type { GenerativeSubmitPayload } from '@yitom/chat-ui'
 import { isStaleGenerativeSubmit } from '@yitom/chat-core'
 import { Button } from '@/components/ui/button'
@@ -70,7 +70,7 @@ import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { acpApi } from '@/api/acp-api'
 import { queryKeys } from '@/api/query-keys'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import type { AcpConfigOption, AcpProviderStatus, AcpProxySettings } from '@yitom/contracts'
 import {
   ANTIGRAVITY_RUNTIME_ID,

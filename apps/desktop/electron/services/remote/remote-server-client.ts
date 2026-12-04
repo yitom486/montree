@@ -28,7 +28,7 @@ import {
   type WorkspaceMethod,
   type WorkspaceServerHandshake,
   type WorkspaceWatchEvent,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 
 export interface RemotePipeClientOptions {
   nodePath: string

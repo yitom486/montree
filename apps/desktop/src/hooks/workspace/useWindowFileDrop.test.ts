@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ok } from '@yitom/contracts'
+import { ok } from '@montree/contracts'
 import { toast } from 'sonner'
 import { MONTREE_WORKSPACE_PATHS_MIME } from '@/lib/agent/acp-composer'
 import { classifyDroppedPath } from '@/api/file-drop-api'

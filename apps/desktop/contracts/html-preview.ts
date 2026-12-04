@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 /** 本地 HTML 预览专用协议：页面在独立源中运行，拿不到应用窗口的 preload 接口。 */
 export const HTML_PREVIEW_SCHEME = 'montree-html'

@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { ocrWordsToPlainText, pageHasNativeText } from '@montree/ocr-core'
-import type { PdfOcrPageCache } from '@yitom/contracts'
+import type { PdfOcrPageCache } from '@montree/contracts'
 import { hasUnreadableText } from '../text-quality'
 
 export async function readPdfPageNativeText(

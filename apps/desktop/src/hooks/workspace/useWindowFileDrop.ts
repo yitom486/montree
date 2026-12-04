@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { toast } from 'sonner'
 import { classifyDroppedPath, getDroppedFilePath } from '@/api/file-drop-api'
 import { MONTREE_WORKSPACE_PATHS_MIME } from '@/lib/agent/acp-composer'

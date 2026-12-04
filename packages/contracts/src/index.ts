@@ -1,0 +1,41 @@
+export const MONTREE_CONTRACTS_SCAFFOLD = "montree-contracts" as const;
+
+// 通用 Result / AppError 原语保持单一数据源（@yitom/contracts/core/*），不做重复定义。
+export * from "@yitom/contracts/core/result";
+export * from "@yitom/contracts/core/errors";
+
+export * from "./ipc/channels.js";
+export * from "./ipc/electron-api.types.js";
+export * from "./types/file.js";
+export * from "./types/reading-mark.js";
+export * from "./types/ocr.js";
+export * from "./types/rosetta.js";
+export * from "./types/web-doc.js";
+export * from "./types/sync.js";
+export * from "./types/tts.js";
+export * from "./types/quiz.js";
+export * from "./types/flashcard.js";
+export * from "./types/ai-session.js";
+export * from "./types/book-db.js";
+export * from "./types/error-log.js";
+export * from "./types/app-update.js";
+export * from "./types/bun.js";
+export * from "./types/pdf-inspect.js";
+export * from "./types/document.js";
+export * from "./types/window.js";
+export * from "./types/git.js";
+export * from "./types/remote.js";
+export * from "./types/workspace.js";
+export * from "./types/workspace-files.js";
+export * from "./types/workspace-identity.js";
+export * from "./types/typst.js";
+export * from "./agent/montree-snapshot.js";
+export * from "./agent/reader-visual-context.js";
+export * from "./agent/document-tools.js";
+export * from "./agent/montree-virtual-fs.js";
+export * from "./agent/content-audit.js";
+export * from "./constants/app.js";
+export * from "./constants/extensions.js";
+export * from "./constants/images.js";
+export * from "./utils/path.js";
+export * from "./utils/wsl-path.js";

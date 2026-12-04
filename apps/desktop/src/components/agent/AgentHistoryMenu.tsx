@@ -18,7 +18,7 @@ import {
   threadAgentSessionForRuntime,
   type AcpChatThread,
 } from '@/stores/acp-ui-store'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import type { AcpSessionListItem } from '../../../contracts/acp'
 
 function formatThreadTime(ts: number): string {

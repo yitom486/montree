@@ -1,4 +1,4 @@
-import type { PdfOcrPageCache } from '@yitom/contracts'
+import type { PdfOcrPageCache } from '@montree/contracts'
 
 /**
  * 当前页自动识别门：该页已上报原生层缺失（nativeCharCount<8）或字形映射损坏

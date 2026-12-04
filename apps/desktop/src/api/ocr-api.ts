@@ -10,9 +10,9 @@ import type {
   RecognizePdfTocPayload,
   SavePdfOcrTocPayload,
   OcrComponentStatus,
-} from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
-import type { Result } from '@yitom/contracts'
+} from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
+import type { Result } from '@montree/contracts'
 
 function api() {
   if (!window.electronAPI) {

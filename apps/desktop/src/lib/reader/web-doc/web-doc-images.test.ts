@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ok, err } from '@yitom/contracts'
+import { ok, err } from '@montree/contracts'
 import { webDocApi } from '@/api/web-doc-api'
 import { bindWebDocImageRecovery } from './web-doc-images'
 vi.mock('@/api/web-doc-api', () => ({ webDocApi: { fetchImage: vi.fn() } }))

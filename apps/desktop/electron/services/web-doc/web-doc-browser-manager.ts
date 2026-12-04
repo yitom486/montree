@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { BrowserWindow, WebContentsView, app, session, shell, type WebContents } from 'electron'
-import { err, ok, toAppError, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, toAppError, type AppError, type Result } from '@montree/contracts'
 import {
   WEB_DOC_BROWSER_IPC,
   WEB_DOC_BROWSER_PARTITION,

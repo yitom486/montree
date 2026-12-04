@@ -9,7 +9,7 @@ import {
   normalizeLoadKey,
   scrollToViewportEntry,
   type ViewportNavEntry,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 
 import { mockScrollDocument } from '@/lib/reader/reader-viewport-test-helpers'
 describe('isHeadingLabelMatch', () => {

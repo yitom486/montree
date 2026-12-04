@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { ok, err, type Result, type AppError } from '@yitom/contracts'
+import { ok, err, type Result, type AppError } from '@montree/contracts'
 import { TERMINAL_IPC, type TerminalCreate } from '../../contracts/terminal'
 import { terminalProfiles } from '../services/terminal-service'
 import { workspaceTerminals } from '../services/terminal-runtime'

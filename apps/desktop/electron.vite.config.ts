@@ -17,9 +17,13 @@ const foliateAlias = {
 }
 
 const workspaceAlias: Array<{ find: string | RegExp; replacement: string }> = [
-  // 已迁 npm（@yitom/contracts、reader-core、annotations、chat-core、chat-ui、chat-session）
-  // 的别名不再保留：经 node_modules 正常解析。此处只剩未搬迁的本地包。
+  // 聊天 SDK（@yitom/contracts、chat-core、chat-ui、chat-session）经 node_modules 正常解析。
+  // Montree 本地 workspace 包直接映射至源码入口。
+  { find: /^@montree\/contracts\/types\/(.+)$/, replacement: resolve(appDir, '../../packages/contracts/src/types/$1.ts') },
+  { find: /^@montree\/contracts$/, replacement: resolve(appDir, '../../packages/contracts/src/index.ts') },
   ...Object.entries({
+    '@montree/reader-core': resolve(appDir, '../../packages/reader-core/src/index.ts'),
+    '@montree/annotations': resolve(appDir, '../../packages/annotations/src/index.ts'),
     '@montree/pdf': resolve(appDir, '../../packages/pdf/src/index.ts'),
     '@montree/ocr-core': resolve(appDir, '../../packages/ocr-core/src/index.ts'),
     '@montree/web-doc': resolve(appDir, '../../packages/web-doc/src/index.ts'),

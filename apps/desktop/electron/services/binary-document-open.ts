@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { getDocumentKind, isOfficeDocumentKind } from '@yitom/contracts'
-import { err, ok, toAppError, type AppError, type ReadBinaryResult, type Result } from '@yitom/contracts'
+import { getDocumentKind, isOfficeDocumentKind } from '@montree/contracts'
+import { err, ok, toAppError, type AppError, type ReadBinaryResult, type Result } from '@montree/contracts'
 import {
   BINARY_DOCUMENT_MAX_BYTES,
   BINARY_DOCUMENT_READ_CHUNK_BYTES,

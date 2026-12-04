@@ -1,4 +1,4 @@
-import { err } from '@yitom/contracts'
+import { err } from '@montree/contracts'
 import type { AcpElicitationAPI } from '../../contracts/acp-elicitation'
 
 export const acpElicitationApi: AcpElicitationAPI = {

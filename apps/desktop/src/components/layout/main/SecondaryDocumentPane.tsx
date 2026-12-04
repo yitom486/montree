@@ -18,7 +18,7 @@ import {
   isOk,
   isTextDocumentKind,
   type FileTreeNode,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import { toast } from 'sonner'
 import { fileApi } from '@/api/file-api'
 import { toHostTextRef, workspaceApi } from '@/api/workspace-api'

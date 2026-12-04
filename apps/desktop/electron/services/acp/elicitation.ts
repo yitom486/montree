@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { shell } from 'electron'
 import { RequestError, type CreateElicitationRequest } from '@agentclientprotocol/sdk'
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import {
   validateElicitationContent,
   validateElicitationSchema,

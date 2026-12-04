@@ -2,6 +2,10 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "paths": {
+      "@montree/contracts": ["./packages/contracts/src/index.ts"],
+      "@montree/contracts/types/*": ["./packages/contracts/src/types/*.ts"],
+      "@montree/reader-core": ["./packages/reader-core/src/index.ts"],
+      "@montree/annotations": ["./packages/annotations/src/index.ts"],
       "@montree/pdf": ["./packages/pdf/src/index.ts"],
       "@montree/ocr-core": ["./packages/ocr-core/src/index.ts"],
       "@montree/web-doc": ["./packages/web-doc/src/index.ts"],
@@ -10,5 +14,5 @@
     },
     "types": ["electron-vite/node"]
   },
-  "include": ["apps/desktop/electron/**/*", "apps/desktop/contracts/**/*", "apps/desktop/electron.vite.config.ts", "apps/desktop/e2e/helpers/mcp.ts", "packages/pdf/src/**/*", "packages/ocr-core/src/**/*", "packages/web-doc/src/**/*", "packages/workspace-core/src/**/*", "packages/remote-server/src/**/*"]
+  "include": ["apps/desktop/electron/**/*", "apps/desktop/contracts/**/*", "apps/desktop/electron.vite.config.ts", "apps/desktop/e2e/helpers/mcp.ts", "packages/contracts/src/**/*", "packages/reader-core/src/**/*", "packages/annotations/src/**/*", "packages/pdf/src/**/*", "packages/ocr-core/src/**/*", "packages/web-doc/src/**/*", "packages/workspace-core/src/**/*", "packages/remote-server/src/**/*"]
 }

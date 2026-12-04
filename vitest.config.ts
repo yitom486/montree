@@ -14,6 +14,10 @@ export default defineConfig({
     alias: [
       { find: '@', replacement: resolve('apps/desktop/src') },
       { find: '@foliate', replacement: resolve('third-party/foliate-js') },
+      { find: /^@montree\/contracts\/types\/(.+)$/, replacement: resolve('packages/contracts/src/types/$1.ts') },
+      { find: /^@montree\/contracts$/, replacement: resolve('packages/contracts/src/index') },
+      { find: '@montree/reader-core', replacement: resolve('packages/reader-core/src/index') },
+      { find: '@montree/annotations', replacement: resolve('packages/annotations/src/index') },
       { find: '@montree/pdf', replacement: resolve('packages/pdf/src/index') },
       { find: '@montree/ocr-core', replacement: resolve('packages/ocr-core/src/index') },
       { find: '@montree/web-doc', replacement: resolve('packages/web-doc/src/index') },

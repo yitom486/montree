@@ -2,8 +2,8 @@ import { app } from 'electron'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { err, ok, type Result } from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
+import { err, ok, type Result } from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
 import type {
   InlineCompletionAuthMode,
   InlineCompletionProviderSavePayload,

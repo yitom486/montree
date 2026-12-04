@@ -41,8 +41,8 @@ import type {
   WorkspaceKind,
   WorkspaceSearchMarkdownPayload,
   WorkspaceSearchMarkdownResult,
-} from '@yitom/contracts'
-import { err, ok } from '@yitom/contracts'
+} from '@montree/contracts'
+import { err, ok } from '@montree/contracts'
 import {
   exportHtmlDocument,
   exportMarkdownDocument,

@@ -11,7 +11,7 @@ import {
   WORKSPACE_PROTOCOL_MINOR,
   type WorkspaceMethod,
   type WorkspaceServerHandshake,
-} from "@yitom/contracts/types/workspace";
+} from "@montree/contracts/types/workspace";
 
 export const WORKSPACE_FRAME_HEADER_BYTES = 4;
 

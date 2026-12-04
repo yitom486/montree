@@ -1,4 +1,4 @@
-import { dirname } from '@yitom/contracts'
+import { dirname } from '@montree/contracts'
 
 const pendingAnchors = new Map<string, string>()
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AgentResultEntry } from '@yitom/chat-ui'
 import { ToolBusinessResult } from '@/components/agent/tools/ToolBusinessResult'
 import { ChatMessageBubble } from '@yitom/chat-ui'
+import { MarkProposalFailureGuideBar } from '@/components/agent/propose/MarkProposalFailureGuideBar'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 
@@ -112,8 +113,8 @@ describe('AgentResultEntry 结果独立入口（U3）', () => {
           { client: queryClient },
           createElement(ChatMessageBubble, {
             message: failed,
-            resolveMarkProposal: useAcpUiStore.getState().resolveMarkProposal,
             pendingPermission: useAcpUiStore.getState().pendingPermission,
+            renderToolFailureGuide: (m) => createElement(MarkProposalFailureGuideBar, { message: m, navFlatIndex: -1 }),
           }),
         ),
       )
@@ -148,7 +149,6 @@ describe('AgentResultEntry 结果独立入口（U3）', () => {
             { client: queryClient },
             createElement(ChatMessageBubble, {
               message,
-              resolveMarkProposal: useAcpUiStore.getState().resolveMarkProposal,
               pendingPermission: useAcpUiStore.getState().pendingPermission,
             }),
           ),

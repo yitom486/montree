@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 /** App-specific IPC; kept separate from the published contracts package. */
 export const TERMINAL_IPC = {

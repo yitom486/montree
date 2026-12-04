@@ -4,7 +4,7 @@ import {
   readerUnitsToMarkmap,
   shouldExpandReaderUnitNode,
 } from '@/lib/reader/reader-unit-tree'
-import { estimatePageOffsetTop, PDF_PAGE_GAP_PX } from '@yitom/reader-core'
+import { estimatePageOffsetTop, PDF_PAGE_GAP_PX } from '@montree/reader-core'
 
 describe('pdf-page-metrics', () => {
   it('按统一页高估算 offsetTop', () => {

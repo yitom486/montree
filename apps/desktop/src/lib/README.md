@@ -1,6 +1,6 @@
 # src/lib
 
-渲染进程**无 React Hook 的逻辑与运行时模块**（阅读器包含 DOM、音频等端侧能力）。按产品域分子目录；通过 `@/lib/<域>/模块` 引用；通用导航/选区/标记逻辑走 `@yitom/reader-core`（`node_modules/@yitom/reader-core/dist/`）。
+渲染进程**无 React Hook 的逻辑与运行时模块**（阅读器包含 DOM、音频等端侧能力）。按产品域分子目录；通过 `@/lib/<域>/模块` 引用；通用导航/选区/标记逻辑走本地 `@montree/reader-core`（`packages/reader-core/src/index.ts`）。
 **不要**在根目录再堆新文件。例外：`utils.ts` 是 shadcn 的 `cn()`，必须留在 `@/lib/utils`。
 
 组件胶水在 `src/hooks/`，IPC 在 `src/api/`，UI 状态在 `src/stores/`。
@@ -15,7 +15,7 @@
 | `preview/` | 预览 DOM：代码块复制、消毒、Mermaid hydrate |
 | `html/` | 本地 HTML 阅读正文抽取：可见纯文本、标题单元与目录 |
 | `reader/` | EPUB / PDF / MOBI / **在线文档 HTML** 渲染端专属逻辑，按域分子目录（`adapter/` `pdf/` `pdf-ocr/` `rosetta/` `marks/` `web-doc/` `tts/`，详见该目录 README） |
-| `quiz/` | AI 伴读考官出题、自动判卷打分、JSONL 知识库与仓储抽象（`parse`/`serialize` 已下沉 `@yitom/contracts`） |
+| `quiz/` | AI 伴读考官出题、自动判卷打分、JSONL 知识库与仓储抽象（`parse`/`serialize` 在本地 `@montree/contracts`：`packages/contracts/src/types/quiz.ts`） |
 | `workspace/` | 文件树、对话框路径、全局错误上报 |
 | `agent/` | ACP 会话辅助；`context/` 为 Montree 注入 Agent 的 Skill / 快照 / 选区（协议/传输/认证/MCP 纯逻辑已独立至 `@yitom/acp-client`） |
 | `data/` | CSV/TSV 表格数据集、JSON 树形模型与 LOG 日志流数据解析与 CRUD（纯逻辑模型层） |
@@ -73,7 +73,7 @@
 
 跨格式空白点击判定见 `reader/reader-blank-click.ts`（含 `.test.ts`）：按阅读文档边界排除文字命中和交互控件。
 
-通用导航/选区/标记/排版等 27 模块已迁 `@yitom/reader-core`（`node_modules/@yitom/reader-core/dist/`，入口见该包 `node_modules/@yitom/reader-core/dist/index.js`；源码分组注释在 montree-chat 仓同路径文件）。
+通用导航/选区/标记/排版等 27 模块位于本地 `@montree/reader-core`（`packages/reader-core/src/index.ts`）。
 本目录已按域分子目录（2026-09 重构），逐文件说明见 [reader/README.md](./reader/README.md)：
 
 | 子目录 | 管什么 |
@@ -112,7 +112,7 @@
 | `quiz-evaluator` | AI 出题 Prompt 构造、解析、批量多题判卷打分与离线启发式考官 |
 | `quiz-acp-session` | 持续性考官独立副会话管理（2小时生命周期轮转、物理流式拦截与分流隔离） |
 
-`parseQuizJsonl` / `serializeQuizSession` 已下沉 `@yitom/contracts`（`node_modules/@yitom/contracts/dist/types/quiz.js`）。
+`parseQuizJsonl` / `serializeQuizSession` 位于本地 `@montree/contracts`（`packages/contracts/src/types/quiz.ts`）。
 
 ## agent/
 
@@ -163,7 +163,7 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | `tool-failure-message` | 工具失败 → 聊天气泡内业务说明（折叠标题 + 展开正文）（已迁 @yitom/chat-core，见包内同名模块） |
 | `tool-display-model` / `.test.ts` | 工具纯展示适配：ACP → 中文标题/目标摘要/展示状态/错误摘要/可靠时长（取消·未知不进成功；无元数据不编造目标）（已迁 @yitom/chat-core，见包内同名模块） |
 | `chat-timeline` / `.test.ts` | 聊天时间线纯分组：按真实 user 回合归属（同一回合普通调用汇总一条工作记录，文本保序；无 user 前缀独立成段，scopeKey 按线程隔离）；整回合计数+窗口适配（未加载注记）；失败/待审批/富结果提升单条；稳定 key（`groupChatTimeline` / `isRichToolMessage`；组件旧实现已删，`AnnotationNoteDialog` 同走此分组）（已迁 @yitom/chat-core，见包内同名模块） |
-| `parse-chapter-mark-plan` / `promote-chapter-mark-plans` | 章级划重点 tool 解析与 promote（已迁 @yitom/chat-core，见包内 `parse-chapter-mark-plan` / `chapter-mark-plans`） |
+| `reader-chat/`（`index` / `parse-mark-proposal` / `parse-chapter-mark-plan` / `chapter-mark-plans` / `mark-promotion`） | Montree 阅读器批注提议与章级划重点解析、promote 及时间线提升判定（从通用 `@yitom/chat-core` 迁回宿主，经 `enrichToolMessage`/`finalizeMessages`/`isPromotedMessage` 通用扩展槽接入） |
 | `mark-proposal-failure` | 提议/采用失败分类与「打开该章 / 去划词」引导 |
 | `acp-workspace-integration.test` | 工作区绑定会话全生命周期集成测试（跨工作区切换隔离、离线无感切换、Resume 对齐、WSL UNC 别名识别与历史菜单分桶） |
 

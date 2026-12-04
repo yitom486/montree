@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 export const RESOURCE_SLOTS_IPC = {
   list: 'resource-slots:list',

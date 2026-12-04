@@ -1,5 +1,5 @@
-import type { AppError } from '@yitom/contracts'
-import { err, ok, type Result } from '@yitom/contracts'
+import type { AppError } from '@montree/contracts'
+import { err, ok, type Result } from '@montree/contracts'
 import type {
   AcpAuthMethod,
   AcpAuthPreflightResult,
@@ -9,7 +9,7 @@ import type {
 import type {
   MontreeSnapshotArgs,
   MontreeSnapshotResource,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import type { AcpAgentHandle } from './sdk-client'
 import { normalizePromptResponseUsage, type AcpSessionEvent } from '@yitom/acp-client'
 import { getAcpRuntimeAdapter } from './runtimes'

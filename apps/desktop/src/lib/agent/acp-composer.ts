@@ -1,7 +1,7 @@
 import {
   IMAGE_EXTENSION_BY_MIME,
   IMAGE_MIME_BY_EXTENSION,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import type { AcpContentBlock, AcpPromptCapabilities } from '@yitom/contracts'
 import type { ComposerAttachmentKind } from '@yitom/chat-core'
 

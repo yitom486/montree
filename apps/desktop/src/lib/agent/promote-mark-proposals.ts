@@ -1,21 +1,21 @@
-import { toProposedMark } from '@yitom/annotations'
+import { toProposedMark } from '@montree/annotations'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import { useAnnotationAgentStore } from '@/stores/annotation-agent-store'
-import type { ChatMarkProposal } from '@yitom/chat-core'
+import type { ChatMarkProposal } from '@/lib/agent/reader-chat'
 
-export type { ChatMarkProposal } from '@yitom/chat-core'
+export type { ChatMarkProposal } from '@/lib/agent/reader-chat'
 export {
   isPendingMarkProposalEntry,
   isProposalPromotedToAgent,
   resolveMarkProposalOnMessages,
   shouldHideProposeToolMessage,
-} from '@yitom/chat-core'
+} from '@/lib/agent/reader-chat'
 
 import {
   currentTurnStart,
   isProposeMarkToolTitle,
   promoteMarkProposalsToLastAgent as promoteCore,
-} from '@yitom/chat-core'
+} from '@/lib/agent/reader-chat'
 
 export function collectStoreFallbackProposal(messages: AcpChatMessage[]): ChatMarkProposal | null {
   const store = useAnnotationAgentStore.getState()

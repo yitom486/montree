@@ -10,11 +10,8 @@
  * 5. 工作区内切换运行时：保持工作区亲和性，不串入其他工作区的运行时会话。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  DEFAULT_ACP_RUNTIME_ID,
-  isSameWorkspace,
-  ok,
-} from '@yitom/contracts'
+import { isSameWorkspace, ok } from '@montree/contracts'
+import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import { DEFAULT_MONTREE_MCP_CODE_MODE } from '../../../contracts/acp'
 
 const connectCalls: Array<{

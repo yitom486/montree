@@ -1,5 +1,5 @@
-import { err } from '@yitom/contracts'
-import type { AppError, Result } from '@yitom/contracts'
+import { err } from '@montree/contracts'
+import type { AppError, Result } from '@montree/contracts'
 import type { HnDiscussionRef, HnFindDiscussionPayload } from '../../contracts/hn'
 
 export const hnApi = {

@@ -24,7 +24,7 @@ import {
   type ComposerAttachment,
 } from '@/lib/agent/acp-composer'
 import { cn } from '@/lib/utils'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import type { AcpContentBlock, AcpPromptCapabilities } from '@yitom/contracts'
 import { toast } from 'sonner'
 import { ArrowUp, CornerDownLeft, Square } from 'lucide-react'

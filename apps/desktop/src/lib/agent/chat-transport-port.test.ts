@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_ACP_RUNTIME_ID, err, ok } from '@yitom/contracts'
+import { err, ok } from '@montree/contracts'
+import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import { toast } from 'sonner'
 
 vi.mock('@/api/acp-api', () => ({

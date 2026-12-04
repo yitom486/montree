@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { ttsApi } from '@/api/tts-api'
-import type { TtsConfig, TtsProviderType } from '@yitom/contracts'
+import type { TtsConfig, TtsProviderType } from '@montree/contracts'
 import { createTtsPlaybackEngine } from '@/lib/reader/tts/playback-engine'
 import type { TtsPlaybackActions, TtsPlaybackSnapshot, TtsPlaybackState } from '@/lib/reader/tts/playback-types'
 import { emitTtsHighlight, emitTtsClearHighlight } from '@/lib/reader/marks/mark-linkage'

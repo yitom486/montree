@@ -24,7 +24,7 @@ describe('AgentMessageBubble BUI 壳回归', () => {
         createElement(
           QueryClientProvider,
           { client: queryClient },
-          createElement(ChatMessageBubble, { message, resolveMarkProposal: () => {}, pendingPermission: null }),
+          createElement(ChatMessageBubble, { message, pendingPermission: null }),
         ),
       )
     })

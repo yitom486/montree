@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Loader2, LogIn, LogOut, SlidersHorizontal } from 'lucide-react'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

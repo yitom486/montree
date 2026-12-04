@@ -1,4 +1,4 @@
-import type { ReadingMark, ReadingMarkCategory } from '@yitom/contracts'
+import type { ReadingMark, ReadingMarkCategory } from '@montree/contracts'
 
 export interface ResolvedCardMeta {
   category: ReadingMarkCategory

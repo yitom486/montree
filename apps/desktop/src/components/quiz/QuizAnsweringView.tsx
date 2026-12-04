@@ -8,7 +8,7 @@ import {
   FileText,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { QuizQuestion } from '@yitom/contracts'
+import type { QuizQuestion } from '@montree/contracts'
 
 export interface QuizAnsweringViewProps {
   questions: QuizQuestion[]

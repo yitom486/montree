@@ -2,13 +2,9 @@ import { app } from 'electron'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type {
-  AcpProviderConfig,
-  AcpProviderSavePayload,
-  AcpProviderStatus,
-  AppError,
-} from '@yitom/contracts'
-import { err, ok, type Result } from '@yitom/contracts'
+import type { AppError } from '@montree/contracts'
+import type { AcpProviderConfig, AcpProviderSavePayload, AcpProviderStatus } from '@yitom/contracts'
+import { err, ok, type Result } from '@montree/contracts'
 
 export interface StoredAcpProvider extends AcpProviderConfig {
   apiKey: string

@@ -32,7 +32,7 @@ import { getReaderContentProvider } from '@/lib/agent/context/reader-content-reg
 import { sortCardsByDocumentPosition } from '@/lib/reader/marks/card-order-from-units'
 import { emitRevealMark, emitAnchorHighlight } from '@/lib/reader/marks/mark-linkage'
 import { toast } from 'sonner'
-import { isOk, type ReadingMarkCategory } from '@yitom/contracts'
+import { isOk, type ReadingMarkCategory } from '@montree/contracts'
 import { findMontreeAcpRuntime } from '@/lib/agent/acp-runtimes'
 import { queryKeys } from '@/api/query-keys'
 import { readingMarksApi } from '@/api/reading-marks-api'

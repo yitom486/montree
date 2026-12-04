@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, RefreshCw } from 'lucide-react'
-import { isOk, type AcpProviderStatus, type AcpProxySettings } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
+import { type AcpProviderStatus, type AcpProxySettings } from '@yitom/contracts'
 import type { MontreeMcpCodeMode } from '../../../contracts/acp'
 import { acpApi } from '@/api/acp-api'
 import { useAcpRuntimeDiscovery } from '@/hooks/agent/useAcpRuntimeDiscovery'

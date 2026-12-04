@@ -5,7 +5,7 @@ import { delimiter, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import type { IPty } from 'node-pty'
-import type { WorkspaceDescriptor } from '@yitom/contracts'
+import type { WorkspaceDescriptor } from '@montree/contracts'
 import type { TerminalCreate, TerminalEvent, TerminalInfo, TerminalOutput, TerminalProfile } from '../../contracts/terminal'
 
 interface Profile extends TerminalProfile { file: string; args: string[] }

@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "@yitom/contracts": "0.1.26"
+    "@montree/contracts": "workspace:*"
   },
   "exports": {
     ".": "./src/index.ts",

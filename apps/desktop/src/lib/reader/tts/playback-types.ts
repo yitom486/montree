@@ -1,4 +1,4 @@
-import type { TtsConfig, TtsStreamProgressPayload } from '@yitom/contracts'
+import type { TtsConfig, TtsStreamProgressPayload } from '@montree/contracts'
 import type { SentenceItem } from './text-sanitizer'
 
 export interface TtsPlaybackState {

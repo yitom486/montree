@@ -1,4 +1,4 @@
-import type { TextSelection } from '@yitom/contracts'
+import type { TextSelection } from '@montree/contracts'
 
 export type SelectionAction = 'rewrite' | 'polish' | 'shorten' | 'expand' | 'translate' | 'custom'
 

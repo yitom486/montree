@@ -1,5 +1,5 @@
 import type { AcpRpcRequest } from '@yitom/acp-client/plugin'
-import { isWslPath, windowsToLinuxPath } from '@yitom/contracts'
+import { isWslPath, windowsToLinuxPath } from '@montree/contracts'
 import { acpState } from './acp-state'
 import { currentAcpContext, type AcpContext } from './acp-context'
 import { getSessionErrorClassifier, requestSessionWithResources } from './session-open'

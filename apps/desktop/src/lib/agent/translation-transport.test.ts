@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcpConnectResult } from '@yitom/contracts'
-import { ok } from '@yitom/contracts'
+import { ok } from '@montree/contracts'
 import { translationApi } from '@/api/translation-api'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { accumulateSubsessionUpdateFor } from './acp-subsession'

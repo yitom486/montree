@@ -345,7 +345,7 @@ describe('acp-stream-host（应用级单例订阅）', () => {
       const hostThreadId = useAcpUiStore.getState().activeThreadId
       const pkgThread = getOwnedChatSessionStore().getState().threads.find((t) => t.hostThreadId === hostThreadId)!
       expect(
-        pkgThread.feed.messages.filter((m) =>
+        (pkgThread.feed.messages as import('@/stores/acp-chat-types').AcpChatMessage[]).filter((m) =>
           (m.markProposals ?? []).some((e) => e.proposal.id === 'main:f1'),
         ).length,
       ).toBeGreaterThan(0)

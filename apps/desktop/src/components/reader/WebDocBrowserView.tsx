@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {

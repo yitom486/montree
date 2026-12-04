@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrowserWindow, WebContentsView, app, session, shell, type WebContents } from 'electron'
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import {
   RESOURCE_SLOTS_IPC,
   isSupportedMontreeDocument,

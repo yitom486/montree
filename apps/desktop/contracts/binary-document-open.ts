@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 /**
  * 二进制文档（PDF / EPUB / MOBI / Office）打开体积策略。

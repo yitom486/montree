@@ -7,7 +7,7 @@ import { registerHtmlPreviewHandlers } from './html-preview-handlers'
 import { registerResourceSlotsHandlers } from './resource-slots-handlers'
 import { compileReactArtifact } from '../services/react-artifact-service'
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
-import { IPC, ok, err } from '@yitom/contracts'
+import { IPC, ok, err } from '@montree/contracts'
 import type {
   ExportDocumentPayload,
   ExportMarkdownPayload,
@@ -21,18 +21,18 @@ import type {
   WorkspaceFsMovePayload,
   WorkspaceFsRenamePayload,
   WorkspaceSearchMarkdownPayload,
-} from '@yitom/contracts'
-import type { RendererErrorPayload } from '@yitom/contracts'
-import type { AppError, Result } from '@yitom/contracts'
-import type { WorkspaceWatchEvent } from '@yitom/contracts'
-import type { WindowWorkspaceStatus, WorkspaceConnectPayload } from '@yitom/contracts'
+} from '@montree/contracts'
+import type { RendererErrorPayload } from '@montree/contracts'
+import type { AppError, Result } from '@montree/contracts'
+import type { WorkspaceWatchEvent } from '@montree/contracts'
+import type { WindowWorkspaceStatus, WorkspaceConnectPayload } from '@montree/contracts'
 import type {
   WorkspaceHostReadRequest,
   WorkspaceHostSaveAsRequest,
   WorkspaceHostTextRef,
   WorkspaceHostWriteRequest,
-} from '@yitom/contracts'
-import { makeLocalWorkspaceDescriptor, makeWslWorkspaceDescriptor } from '@yitom/contracts'
+} from '@montree/contracts'
+import { makeLocalWorkspaceDescriptor, makeWslWorkspaceDescriptor } from '@montree/contracts'
 import type {
   AppendFlashcardReviewPayload,
   CreateReadingMarkPayload,
@@ -40,13 +40,13 @@ import type {
   MarksListByChapterPayload,
   MarksSearchPayload,
   UpdateReadingMarkPayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import type {
   AcpAuthPreflightPayload,
   AcpProviderSavePayload,
   AcpProxySettings,
 } from '@yitom/contracts'
-import type { WebDocDiscoverTocPayload } from '@yitom/contracts'
+import type { WebDocDiscoverTocPayload } from '@montree/contracts'
 import {
   WEB_DOC_BROWSER_IPC,
   WEB_DOC_IMAGE_IPC,
@@ -63,7 +63,7 @@ import { BINARY_DOCUMENT_OPEN_IPC } from '../../contracts/binary-document-open'
 import { statBinaryFileByPath } from '../services/binary-document-open'
 import { classifyDroppedPath } from '../services/file-service'
 import { saveBinaryDocument } from '../services/binary-document-service'
-import type { SaveBinaryDocumentPayload } from '@yitom/contracts'
+import type { SaveBinaryDocumentPayload } from '@montree/contracts'
 import { handleSnapshotRequest } from '../services/acp/acp-bridges'
 import { callReaderVisualTool } from '../services/acp/mcp/reader-visual-tools'
 import { callDocumentTool } from '../services/acp/mcp/document-tools'
@@ -76,29 +76,29 @@ import type {
   RecognizePdfPagePayload,
   RecognizePdfTocPayload,
   SavePdfOcrTocPayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import type {
   ClassifyPdfDocumentPayload,
   ExtractPdfBookMarkdownPayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import {
   classifyPdfDocument,
   extractPdfBookMarkdown,
 } from '../services/pdf-inspector-service'
-import type { SyncConfig } from '@yitom/contracts'
+import type { SyncConfig } from '@montree/contracts'
 import type {
   RemoteWslConnectPayload,
   RemoteWslStatPayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import type {
   RemoteOpenWslWorkspacePayload,
   RemoteOpenWslWorkspaceResult,
-} from '@yitom/contracts'
-import type { GitCommitOptions, GitPushOptions } from '@yitom/contracts'
+} from '@montree/contracts'
+import type { GitCommitOptions, GitPushOptions } from '@montree/contracts'
 import type {
   RemoteServerConnectPayload,
   RemoteServerInvokePayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import {
   listWslDistros,
   getWslHome,
@@ -128,7 +128,7 @@ import type {
   TtsSynthesizePayload,
   TtsTestKeyPayload,
   TtsBatchCreatePayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import {
   readTtsConfig,
   writeTtsConfig,
@@ -176,7 +176,7 @@ import type {
   RosettaInspectContentPayload,
   RosettaQuery,
   RosettaTocRebuildPayload,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import { applyWindowTitle } from '../window/window-title'
 import { setVerboseRendererLogs } from '../services/runtime-state'
 import {
@@ -203,8 +203,8 @@ import type {
   AiSessionGetPayload,
   AiSessionPutPayload,
   AiSessionTouchPayload,
-} from '@yitom/contracts'
-import type { QuizSessionRecord } from '@yitom/contracts'
+} from '@montree/contracts'
+import type { QuizSessionRecord } from '@montree/contracts'
 import {
   discoverWebDocToc,
   fetchWebDocPage,

@@ -14,7 +14,7 @@ import {
   scrollFoliateSectionToFragment,
   splitChapterFragment,
   type EpubChapter,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 import {
   locateExcerptInDocuments,
   runRevealPlan,
@@ -39,7 +39,7 @@ import { useReadingProgressStore } from '@/stores/reading-progress-store'
 import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { appApi } from '@/api/app-api'
 import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
-import type { ReadingMark, AppError } from '@yitom/contracts'
+import type { ReadingMark, AppError } from '@montree/contracts'
 import type { CreateMarkAtParams } from '@/lib/agent/context/reader-marks-registry'
 import {
   applyDocTheme,

@@ -1,6 +1,6 @@
 import { decodeHtmlEntities } from '@montree/web-doc'
-import type { EpubThemeMode } from '@yitom/reader-core'
-import { READER_PALETTE } from '@yitom/reader-core'
+import type { EpubThemeMode } from '@montree/reader-core'
+import { READER_PALETTE } from '@montree/reader-core'
 
 const BCD_API_BASE = 'https://bcd.developer.mozilla.org/bcd/api/v0/current/'
 const BCD_FETCH_TIMEOUT_MS = 6_000

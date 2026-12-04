@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { promoteMarkProposalsToLastAgent, isProposalPromotedToAgent } from '@/lib/agent/promote-mark-proposals'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
-import { toProposedMark } from '@yitom/annotations'
+import { toProposedMark } from '@montree/annotations'
 import { useAnnotationAgentStore } from '@/stores/annotation-agent-store'
 
 describe('promote-mark-proposals', () => {

@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 export const FILE_DROP_IPC = {
   classifyPath: 'file-drop:classify-path',

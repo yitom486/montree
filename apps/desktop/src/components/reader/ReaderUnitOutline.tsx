@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, ListTree, Network, Pencil } from 'lucide-react'
-import type { ReaderUnit } from '@yitom/reader-core'
+import type { ReaderUnit } from '@montree/reader-core'
 import {
   buildReaderUnitTree,
   readerUnitsToMarkmap,

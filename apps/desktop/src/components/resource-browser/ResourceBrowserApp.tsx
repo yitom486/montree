@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { resourceSlotsApi } from '@/api/resource-slots-api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

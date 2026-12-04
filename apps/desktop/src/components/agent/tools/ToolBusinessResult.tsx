@@ -24,8 +24,8 @@ import {
   ChapterSuggestionCard,
   type SuggestChaptersPayload,
 } from '@/components/agent/tools/ChapterSuggestionCard'
+import { ChapterComparisonCard } from './ChapterComparisonCard'
 import {
-  ChapterComparisonCard,
   HtmlArtifactCard,
   ComponentUiCardLazy,
   sanitizeArtifactFileName,
@@ -35,9 +35,10 @@ import { openChapterForMarkRecovery } from '@/lib/agent/mark-proposal-failure'
 import { checkPresentDocument } from '@/lib/agent/present-locate'
 import { isPresentToolTitle } from '@yitom/chat-core'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
-import { isOk, parsePresentResult, type MontreePresentResult } from '@yitom/contracts'
-import { toChapterKey, type ReadingAnchor } from '@yitom/contracts'
-import { normalizeLoadKey } from '@yitom/reader-core'
+import { isOk } from '@montree/contracts'
+import { parsePresentResult, type MontreePresentResult } from '@yitom/contracts'
+import { toChapterKey, type ReadingAnchor } from '@montree/contracts'
+import { normalizeLoadKey } from '@montree/reader-core'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { fileApi } from '@/api/file-api'

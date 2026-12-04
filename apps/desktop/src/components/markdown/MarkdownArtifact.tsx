@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react'
-import { collectEvidenceRefs, isOk, validateComponentUiSpec, type ComponentUiSpec, type PresentComponentUi } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
+import {
+  collectEvidenceRefs,
+  validateComponentUiSpec,
+  type ComponentUiSpec,
+  type PresentComponentUi,
+} from '@yitom/contracts'
 import { buildDiagramHtml } from '@/lib/agent/context/present-diagram'
 import { HtmlArtifactCard, ComponentUiCard, sanitizeArtifactFileName } from '@yitom/chat-ui'
 import { Button } from '@/components/ui/button'

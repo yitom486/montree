@@ -2,9 +2,9 @@ import type {
   AppendFlashcardReviewPayload,
   DueFlashcard,
   ListDueFlashcardsPayload,
-} from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
-import { err, ok, type Result } from '@yitom/contracts'
+} from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
+import { err, ok, type Result } from '@montree/contracts'
 
 function requireElectronAPI() {
   if (!window.electronAPI) {

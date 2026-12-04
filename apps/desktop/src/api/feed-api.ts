@@ -1,5 +1,5 @@
-import { err } from '@yitom/contracts'
-import type { AppError, Result } from '@yitom/contracts'
+import { err } from '@montree/contracts'
+import type { AppError, Result } from '@montree/contracts'
 import type { FeedFetchPayload, FeedResult } from '../../contracts/feed'
 
 export const feedApi = {

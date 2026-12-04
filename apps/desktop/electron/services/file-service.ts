@@ -13,10 +13,10 @@ import {
   getDocumentKind,
   isTextDocumentKind,
   isOfficeDocumentKind,
-} from '@yitom/contracts'
-import { IMAGE_EXTENSION_BY_MIME } from '@yitom/contracts'
-import { toAppError, type AppError } from '@yitom/contracts'
-import { err, ok, type Result } from '@yitom/contracts'
+} from '@montree/contracts'
+import { IMAGE_EXTENSION_BY_MIME } from '@montree/contracts'
+import { toAppError, type AppError } from '@montree/contracts'
+import { err, ok, type Result } from '@montree/contracts'
 import type {
   ExportDocumentPayload,
   ExportDocumentResult,
@@ -30,7 +30,7 @@ import type {
   SaveFileResult,
   SavePastedImagePayload,
   SavePastedImageResult,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import { scanWorkspace } from './workspace'
 import { resolveExportSavePath } from './export-save-path'
 import {

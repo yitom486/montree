@@ -7,8 +7,8 @@ import {
 } from '@/lib/reader/web-doc/web-doc-html'
 import { enrichWebDocCompatTables } from '@/lib/reader/web-doc/web-doc-compat'
 import { resolveWebDocSiteId, stripWebDocFragment } from '@montree/web-doc'
-import { isOk } from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
 import type { WebDocPageContentWithDiscussion } from '@/lib/reader/web-doc/discussion-link'
 
 export interface WebDocPageData {

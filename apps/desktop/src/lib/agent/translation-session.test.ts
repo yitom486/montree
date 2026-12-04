@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcpConfigOption } from '@yitom/contracts'
-import { ok, err } from '@yitom/contracts'
+import { ok, err } from '@montree/contracts'
 import { translationApi } from '@/api/translation-api'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { TRANSLATION_LOWEST_THOUGHT, TRANSLATION_DEFAULT_THOUGHT } from './translation-config'

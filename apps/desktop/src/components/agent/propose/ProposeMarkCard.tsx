@@ -8,7 +8,7 @@ import {
 } from '@/lib/agent/context/propose-mark'
 import { toastMarkProposalFailure } from '@/lib/agent/mark-proposal-failure'
 import { cn } from '@/lib/utils'
-import type { MarkProposalStatus, ProposedMark } from '@yitom/annotations'
+import type { MarkProposalStatus, ProposedMark } from '@montree/annotations'
 
 interface ProposeMarkCardProps {
   proposal: ProposedMark
@@ -24,6 +24,8 @@ interface ProposeMarkCardProps {
   onDismiss?: () => void
   onResolved?: (status: Exclude<MarkProposalStatus, 'pending'>) => void
   extraActions?: ReactNode
+  onError?: (cause: unknown, context: { flatIndex?: number }) => void
+  onToast?: (kind: 'adopted', message: string) => void
 }
 
 export function ProposeMarkCard({
@@ -37,6 +39,8 @@ export function ProposeMarkCard({
   onDismiss,
   onResolved,
   extraActions,
+  onError,
+  onToast,
 }: ProposeMarkCardProps) {
   const [note, setNote] = useState(proposal.note)
 
@@ -67,10 +71,13 @@ export function ProposeMarkCard({
         })
       }
       onResolved?.('adopted')
-      toast.success(trimmed ? '已保存批注' : '已添加高亮')
+      const message = trimmed ? '已保存批注' : '已添加高亮'
+      if (onToast) onToast('adopted', message)
+      else toast.success(message)
     }
     void run().catch((cause) => {
-      toastMarkProposalFailure(cause, { flatIndex: proposal.flatIndex })
+      if (onError) onError(cause, { flatIndex: proposal.flatIndex })
+      else toastMarkProposalFailure(cause, { flatIndex: proposal.flatIndex })
     })
   }
 

@@ -12,7 +12,7 @@ import {
   type InlineCompletionModelListPayload,
   type InlineCompletionProviderSavePayload,
 } from '../../contracts/inline-completion-provider'
-import { err, ok } from '@yitom/contracts'
+import { err, ok } from '@montree/contracts'
 import {
   getChatGptAuthStatus,
   loginChatGpt,

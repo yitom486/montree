@@ -1,4 +1,4 @@
-import type { WebDocFetchPayload, WebDocFetchResult, Result, AppError } from '@yitom/contracts'
+import type { WebDocFetchPayload, WebDocFetchResult, Result, AppError } from '@montree/contracts'
 
 export const WEB_DOC_IMAGE_IPC = 'web-doc:fetch-image'
 export interface WebDocImagePayload { pageUrl: string; url: string }

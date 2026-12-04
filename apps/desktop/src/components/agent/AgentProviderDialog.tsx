@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { acpApi } from '@/api/acp-api'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import type { AcpProviderStatus } from '@yitom/contracts'
 
 interface AgentProviderDialogProps {

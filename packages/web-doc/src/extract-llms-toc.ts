@@ -1,4 +1,4 @@
-import type { WebDocTocEntry } from '@yitom/contracts'
+import type { WebDocTocEntry } from '@montree/contracts'
 
 const MAX_TOC_ENTRIES = 240
 /** 分区 llms.txt 动辄数百篇，按标题建树时放宽上限 */

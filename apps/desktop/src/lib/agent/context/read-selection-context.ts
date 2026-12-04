@@ -6,7 +6,7 @@ import {
   getTurnReaderSelection,
   getSelectionProvider,
 } from './reader-selection-registry'
-import type { DocumentSelection } from '@yitom/contracts'
+import type { DocumentSelection } from '@montree/contracts'
 
 /**
  * 读取用户选区。

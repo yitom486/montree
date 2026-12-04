@@ -1,11 +1,11 @@
-import { isReaderDocumentKind } from '@yitom/contracts'
-import type { DocumentKind } from '@yitom/contracts'
+import { isReaderDocumentKind } from '@montree/contracts'
+import type { DocumentKind } from '@montree/contracts'
 import { readingMarksApi } from '@/api/reading-marks-api'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import {
   collectHighlightPassages,
   serializeMarkPassage,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 import { collectActiveDocument } from './collect-turn-context'
 import { getReaderMarksProvider } from './reader-marks-registry'
 
@@ -13,7 +13,7 @@ export {
   collectHighlightPassages,
   isHighlightPassage,
   serializeMarkPassage as serializeMarkForAgent,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 
 function supportsMontreeMarks(kind: DocumentKind, filePath: string): boolean {
   return kind === 'web' || isReaderDocumentKind(kind) ||

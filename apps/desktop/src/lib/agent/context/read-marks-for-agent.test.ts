@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ReadingMark } from '@yitom/contracts'
+import type { ReadingMark } from '@montree/contracts'
 import { collectHighlightPassages, isHighlightPassage, listMarksForAgent } from './read-marks-for-agent'
 import { registerReaderMarks } from './reader-marks-registry'
 

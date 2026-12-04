@@ -1,6 +1,6 @@
 import { app } from 'electron'
-import { err, ok, type Result } from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
+import { err, ok, type Result } from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
 import type {
   InlineCompletionModelListPayload,
 } from '../../../contracts/inline-completion-provider'

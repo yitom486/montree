@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { PdfOcrPageCache } from '@yitom/contracts'
+import type { PdfOcrPageCache } from '@montree/contracts'
 import { recognizePdfOcrPage } from '@/api/ocr-api'
 import { usePdfPageOcr } from './usePdfPageOcr'
 

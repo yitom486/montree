@@ -1,5 +1,5 @@
 import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
-import type { MontreeSnapshotArgs, MontreeSnapshotResource, ReaderViewportImage } from '@yitom/contracts'
+import type { MontreeSnapshotArgs, MontreeSnapshotResource, ReaderViewportImage } from '@montree/contracts'
 import type { WebDocBrowserDiagnosticsOptions } from '../../../../contracts/web-doc'
 
 export interface ReaderVisualToolContext {

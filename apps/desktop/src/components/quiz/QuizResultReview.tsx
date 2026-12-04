@@ -15,7 +15,7 @@ import type {
   QuizAnswerSubmission,
   QuizGrade,
   QuizQuestion,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 
 export interface QuizResultReviewProps {
   questions: QuizQuestion[]

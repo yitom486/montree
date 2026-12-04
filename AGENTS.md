@@ -46,7 +46,7 @@ apps/desktop/src/styles/      # 全局与阅读器 CSS（见 README）
 apps/desktop/e2e/        # Playwright E2E（见该目录 README）
 apps/desktop/resources/  # 图标等构建资源（`icon.png`/`icon.ico`）
 apps/desktop/electron.vite.config.ts | electron-builder.yml | playwright.config.ts  # 三配置已搬入 apps/desktop/，根命令经 --config 引用
-packages/        # 五个本地 `@montree/*` workspace 包：pdf / ocr-core / web-doc / workspace-core / remote-server
+packages/        # 八个本地 `@montree/*` workspace 包：contracts / reader-core / annotations / pdf / ocr-core / web-doc / workspace-core / remote-server
 scripts/ | third-party/  # 留守根（含手搓 JSON-RPC 教学归档，三无隔离，禁被正式 import）
 out/             # 留守根：构建输出（main / preload / renderer）；release/ 亦落根
 .plan/           # 可选的本地计划目录（已 gitignore，不提交；当前检出可不存在）
@@ -58,9 +58,9 @@ out/             # 留守根：构建输出（main / preload / renderer）；rel
 ACP（阶段 A/B/C）：协议与客户端底层纯逻辑已独立至 `@yitom/acp-client`（传输/认证/会话/多运行时适配/MCP）；主进程 `apps/desktop/electron/services/acp/` 留守接入桥接 + `apps/desktop/src/api/acp-api.ts` + `AgentPanel`；协议 v1，默认 `codex-acp`。  
 UI：**壳自研、皮复用**（shadcn + 可选开源消息渲染）；认证：**复用 `~/.codex` / ACP authMethods**（对齐 VS Code / Zed）。细则见本地 `.plan/`（若有）。
 
-共享契约、阅读器、标注和聊天由外部 montree-chat 仓库维护，使用已发布的 `@yitom/contracts`、`@yitom/reader-core`、`@yitom/annotations`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`；ACP 客户端使用 `@yitom/acp-client`。版本以根 `package.json` 与 `bun.lock` 为准，不再保留本地同名包。
+Montree 桌面与阅读器专属契约、阅读器核心与标注纯逻辑位于本仓本地包 `@montree/contracts`、`@montree/reader-core`、`@montree/annotations`；通用聊天与 ACP 基础契约由外部 montree-chat 仓库维护，使用 `@yitom/contracts`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`；ACP 客户端使用 `@yitom/acp-client`。版本以根 `package.json` 与 `bun.lock` 为准。
 
-路径别名：`@/` → `apps/desktop/src/`，本地五个 `@montree/*` 包按构建与 TypeScript 配置解析至各自 `src/index.ts`（渲染端仅开放所需包），`@foliate` → `third-party/foliate-js`。`@yitom/*` 经正常包解析加载；旧 `@shared/` 禁用。
+路径别名：`@/` → `apps/desktop/src/`，本地八个 `@montree/*` 包按构建与 TypeScript 配置解析至各自 `src/index.ts`（渲染端仅开放所需包），`@foliate` → `third-party/foliate-js`。`@yitom/*` 经正常包解析加载；旧 `@shared/` 禁用。
 
 **子目录 README**：`apps/desktop/src/`、`apps/desktop/electron/` 及其子目录等凡有 `README.md` 的目录，增删文件或改文件名后必须同步更新其中的列表与路径引用（叶目录若写「见上级 README」，则改上级清单）。`acp/mcp/` 等更底层实现以代码与上级 README 为准，不必层层铺文档。避免文档与目录脱节。
 

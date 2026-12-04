@@ -49,7 +49,7 @@ import { useWorkspaceIdentity } from '@/stores/workspace-store'
 import { useWebDocStore } from '@/stores/web-doc-store'
 import { baseName } from '@/lib/agent/context/collect-turn-context'
 import { registerReaderContent } from '@/lib/agent/context/reader-content-registry'
-import { getDocumentKind } from '@yitom/contracts'
+import { getDocumentKind } from '@montree/contracts'
 import { collectMarkdownImages } from '@/lib/agent/context/reader-visual-context'
 import type { MarkdownHeading } from '@/lib/editor/markdown-headings'
 

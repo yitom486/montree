@@ -1,5 +1,5 @@
 import type { ChatTransportPort } from '@yitom/chat-session'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { acpApi } from '@/api/acp-api'
 import {
   buildAcpPromptBlocks,

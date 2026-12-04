@@ -3,14 +3,10 @@ import { app } from 'electron'
 import { join as joinPath } from 'node:path'
 import { TerminalApprovalPolicy } from './terminal-approval'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
-import {
-  APP_TITLE,
-  findBuiltinAcpRuntime,
-  isWslPath,
-  windowsToLinuxPath,
-} from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
-import { err, ok, type Result } from '@yitom/contracts'
+import { APP_TITLE, isWslPath, windowsToLinuxPath } from '@montree/contracts'
+import { findBuiltinAcpRuntime } from '@yitom/contracts'
+import type { AppError } from '@montree/contracts'
+import { err, ok, type Result } from '@montree/contracts'
 import type {
   AcpConnectResult,
   AcpPermissionOutcome,

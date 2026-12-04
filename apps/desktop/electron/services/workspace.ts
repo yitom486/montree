@@ -1,8 +1,8 @@
 import { readdir } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { join, extname } from 'node:path'
-import { getDocumentKind, isWorkspaceFileExtension } from '@yitom/contracts'
-import type { FileTreeNode } from '@yitom/contracts'
+import { getDocumentKind, isWorkspaceFileExtension } from '@montree/contracts'
+import type { FileTreeNode } from '@montree/contracts'
 import { isImageFileExtension } from './image-formats'
 
 /** 工作区目录树最大递归深度 */

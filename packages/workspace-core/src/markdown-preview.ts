@@ -1,4 +1,4 @@
-import type { ReadingAnchor } from '@yitom/contracts'
+import type { ReadingAnchor } from '@montree/contracts'
 
 /** 本地或远端 Markdown 渲染文档的身份；仅用于引用存储，不能用于网络导航。 */
 export function markdownPreviewUrl(filePath: string): string {

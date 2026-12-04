@@ -1,6 +1,6 @@
 import { FileExplorer } from '@/components/layout/panels/FileExplorer'
 import { WebDocSidebarPanel } from '@/components/layout/web-doc/WebDocSidebarPanel'
-import type { FileTreeNode } from '@yitom/contracts'
+import type { FileTreeNode } from '@montree/contracts'
 import type { useFileTreeActions } from '@/hooks/workspace/useFileTreeActions'
 
 interface SidebarProps {

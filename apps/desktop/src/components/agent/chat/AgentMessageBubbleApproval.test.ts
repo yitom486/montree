@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, createElement } from 'react'
+import { Fragment, act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ChatMessageBubble } from '@yitom/chat-ui'
+import { ProposeMarkChatBlock } from '@/components/agent/propose/ProposeMarkChatBlock'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 
@@ -57,8 +58,20 @@ describe('AgentMessageBubble 提议分支审批外挂', () => {
           { client: queryClient },
           createElement(ChatMessageBubble, {
             message,
-            resolveMarkProposal: useAcpUiStore.getState().resolveMarkProposal,
             pendingPermission: useAcpUiStore.getState().pendingPermission,
+            renderToolOverride: (rawMessage, { approvalSlot }) => {
+              const m = rawMessage as AcpChatMessage
+              if (!m.markProposal || m.markProposalStatus === 'dismissed') return null
+              return createElement(
+                Fragment,
+                null,
+                createElement(ProposeMarkChatBlock, {
+                  proposal: m.markProposal,
+                  status: m.markProposalStatus ?? 'pending',
+                }),
+                approvalSlot,
+              )
+            },
           }),
         ),
       )

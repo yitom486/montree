@@ -48,7 +48,7 @@ import type {
   WorkspaceSearchMarkdownPayload,
   WorkspaceSearchMarkdownResult,
   WorkspaceWatchEvent,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import {
   CROSS_WORKSPACE_MOVE_MESSAGE,
   DEFAULT_WORKSPACE_LIMITS,
@@ -56,7 +56,7 @@ import {
   err,
   getDocumentKind,
   ok,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import { getImageMimeType } from './image-formats'
 import type {
   HostTextRead,

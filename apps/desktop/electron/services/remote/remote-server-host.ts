@@ -14,7 +14,7 @@ import {
   type RemoteServerInvokePayload,
   type Result,
   type WorkspaceMethod,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import { RemoteServerPipeClient } from './remote-server-client'
 import {
   resolveRemoteServerBundlePath,

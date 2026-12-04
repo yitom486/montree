@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain, protocol, type IpcMainInvokeEvent } from 'electron'
-import { err, ok, type AppError, type Result } from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
 import { HTML_PREVIEW_IPC, HTML_PREVIEW_SCHEME } from '../../contracts/html-preview'
 import { getWindowWorkspaceDescriptor } from '../services/workspace-bindings'
 import {

@@ -1,4 +1,4 @@
-import { err } from '@yitom/contracts'
+import { err } from '@montree/contracts'
 import { toast } from 'sonner'
 import type { InlineCompletionStatus } from '../../../../contracts/inline-completion'
 import type {

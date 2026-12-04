@@ -1,4 +1,4 @@
-import type { WebDocTocEntry } from '@yitom/contracts'
+import type { WebDocTocEntry } from '@montree/contracts'
 
 function decodeHtmlEntities(text: string): string {
   return text

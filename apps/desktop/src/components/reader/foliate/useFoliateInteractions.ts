@@ -1,9 +1,9 @@
 import { isReaderBlankClick } from '@/lib/reader/reader-blank-click'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FoliateViewElement } from '@foliate/view.js'
-import type { ReadingMark } from '@yitom/contracts'
+import type { ReadingMark } from '@montree/contracts'
 import type { FoliateBookAdapter } from '@/lib/reader/adapter/foliate-book-adapter'
-import type { EpubChapter } from '@yitom/reader-core'
+import type { EpubChapter } from '@montree/reader-core'
 import {
   clearReaderSelection,
   commitReaderSelection,
@@ -18,7 +18,7 @@ import {
   readEpubSelection,
   toCanonicalChapter,
   tocFromEpubUnits,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 import {
   findMarkByOverlayerKey,
   overlayerKeyForMark,
@@ -31,7 +31,7 @@ import { useReadingMarkInspector } from '@/hooks/reader/useReadingMarkInspector'
 import { useReaderSelectionActions } from '@/hooks/reader/useReaderSelectionActions'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import type { CreateMarkAtParams } from '@/lib/agent/context/reader-marks-registry'
-import { isOk } from '@yitom/contracts'
+import { isOk } from '@montree/contracts'
 import { toast } from 'sonner'
 
 const DEFAULT_HIGHLIGHT_COLOR = 'rgba(234, 179, 8, 0.45)'
@@ -185,7 +185,7 @@ export function useFoliateInteractions({
     async (
       note: string,
       color = DEFAULT_HIGHLIGHT_COLOR,
-      overrideCategory?: import('@yitom/contracts').ReadingMarkCategory,
+      overrideCategory?: import('@montree/contracts').ReadingMarkCategory,
       overrideTitle?: string,
       frozenSelection?: { snapshot: NonNullable<typeof selectionSnapshot>; kind: 'epub' | 'mobi'; sectionId: string },
     ): Promise<ReadingMark> => {

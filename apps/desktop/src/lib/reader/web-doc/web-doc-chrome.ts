@@ -1,4 +1,4 @@
-import type { WebDocSiteId } from '@yitom/contracts'
+import type { WebDocSiteId } from '@montree/contracts'
 import {
   normalizeWebDocClientRenderedTables,
   normalizeWebDocEmbedPlaceholders,

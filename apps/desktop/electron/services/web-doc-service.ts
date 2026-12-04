@@ -1,11 +1,11 @@
-import { err, ok, type Result } from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
-import { toAppError } from '@yitom/contracts'
+import { err, ok, type Result } from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
+import { toAppError } from '@montree/contracts'
 import type {
   WebDocDiscoverTocPayload,
   WebDocDiscoverTocResult,
   WebDocTocEntry,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import {
   WEB_DOC_BROWSER_PARTITION,
   type WebDocFetchPayloadWithMarkdown,

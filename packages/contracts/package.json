@@ -1,0 +1,15 @@
+{
+  "name": "@montree/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@yitom/contracts": "file:../../../montree-chat/packages/contracts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./types/*": "./src/types/*.ts",
+    "./package.json": "./package.json"
+  }
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense, lazy } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
-import { isOk, type CellInput } from '@yitom/contracts'
+import { isOk, type CellInput } from '@montree/contracts'
 import { fileApi } from '@/api/file-api'
 import { queryKeys } from '@/api/query-keys'
 import { useBinaryDocumentOpen } from '@/hooks/reader/useBinaryDocumentOpen'

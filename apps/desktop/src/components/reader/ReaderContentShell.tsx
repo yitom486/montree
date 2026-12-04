@@ -9,21 +9,21 @@ import { QuizHistoryDialog } from '@/components/quiz/QuizHistoryDialog'
 import { buildAnkiCardsExport } from '@/lib/reader/marks/export-anki-cards'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
-import type { Flashcard } from '@yitom/annotations'
-import type { FlashcardReviewRating } from '@yitom/annotations'
+import type { Flashcard } from '@montree/annotations'
+import type { FlashcardReviewRating } from '@montree/annotations'
 import { flashcardsApi } from '@/api/flashcards-api'
 import { sortCardsByDueOrder } from '@/lib/reader/marks/review-order'
-import type { ReaderUnit } from '@yitom/reader-core'
+import type { ReaderUnit } from '@montree/reader-core'
 import {
   findCurrentChapterRef,
   normalizeLoadKey,
   type ReadingNotesChapterRef,
   type ReadingNotesContentKind,
   type ReadingNotesScope,
-} from '@yitom/reader-core'
-import { passageExcerpt } from '@yitom/reader-core'
-import type { ReadingMark } from '@yitom/contracts'
-import { isOk, toChapterKey } from '@yitom/contracts'
+} from '@montree/reader-core'
+import { passageExcerpt } from '@montree/reader-core'
+import type { ReadingMark } from '@montree/contracts'
+import { isOk, toChapterKey } from '@montree/contracts'
 import { readingMarksApi } from '@/api/reading-marks-api'
 import { narrowChapterScopeMarks } from '@/lib/reader/marks/chapter-scope'
 import { parseDiagramFromMark } from '@/lib/reader/marks/diagram-mark-parser'

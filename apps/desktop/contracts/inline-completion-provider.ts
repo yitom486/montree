@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 /** 行内补全专用 provider 配置；与 Agent 自定义供应商解耦，旧配置仍可回退。 */
 export const INLINE_COMPLETION_PROVIDER_IPC = {

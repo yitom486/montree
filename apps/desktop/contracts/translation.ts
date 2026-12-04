@@ -1,7 +1,16 @@
+import type { AppError, Result } from '@montree/contracts'
 import type {
-  AcpAuthenticatePayload, AcpConnectResult, AcpLoadSessionPayload, AcpSessionNewPayload, AcpSessionNewResult,
-  AcpPromptPayload, AcpPromptResult, AcpSetConfigOptionPayload, AcpSetConfigOptionResult,
-  AcpSessionUpdateEvent, AcpStatusChangedEvent, AppError, Result,
+  AcpAuthenticatePayload,
+  AcpConnectResult,
+  AcpLoadSessionPayload,
+  AcpSessionNewPayload,
+  AcpSessionNewResult,
+  AcpPromptPayload,
+  AcpPromptResult,
+  AcpSetConfigOptionPayload,
+  AcpSetConfigOptionResult,
+  AcpSessionUpdateEvent,
+  AcpStatusChangedEvent,
 } from '@yitom/contracts'
 
 export const TRANSLATION_IPC = {

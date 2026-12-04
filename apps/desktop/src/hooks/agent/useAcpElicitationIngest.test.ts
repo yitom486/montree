@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ok, err } from '@yitom/contracts'
+import { ok, err } from '@montree/contracts'
 import type { ElicitationEvent } from '../../../contracts/acp-elicitation'
 const mocks = vi.hoisted(() => ({ listener: undefined as ((event: ElicitationEvent) => void) | undefined, reply: vi.fn(), openUrl: vi.fn(), status: undefined as ((event: { status: string }) => void) | undefined }))
 vi.mock('@/api/acp-elicitation-api', () => ({ acpElicitationApi: {

@@ -2,7 +2,7 @@ import { EditorState, Transaction, type ChangeDesc, type EditorStateConfig, type
 import { history, historyField, isolateHistory, undo } from '@codemirror/commands'
 import type { EditorView } from '@codemirror/view'
 import MarkdownIt from 'markdown-it'
-import type { TextSelection } from '@yitom/contracts'
+import type { TextSelection } from '@montree/contracts'
 import { ProposalManager } from './ai-proposals/proposal-manager'
 import type { ProposalOrigin } from './ai-proposals/proposal-types'
 import { proposalAcceptEffect, proposalHistoryField, proposalStateExtension } from './ai-proposals/proposal-history'

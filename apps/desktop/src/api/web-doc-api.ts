@@ -1,11 +1,11 @@
 import type {
   WebDocDiscoverTocPayload,
   WebDocDiscoverTocResult,
-} from '@yitom/contracts'
-import type { AppError } from '@yitom/contracts'
-import type { Result } from '@yitom/contracts'
-import type { ElectronAPI } from '@yitom/contracts'
-import { err } from '@yitom/contracts'
+} from '@montree/contracts'
+import type { AppError } from '@montree/contracts'
+import type { Result } from '@montree/contracts'
+import type { ElectronAPI } from '@montree/contracts'
+import { err } from '@montree/contracts'
 import type {
   WebDocBrowserBoundsPayload,
   WebDocBrowserCommand,

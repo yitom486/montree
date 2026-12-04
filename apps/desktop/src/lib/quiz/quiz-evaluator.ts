@@ -4,8 +4,8 @@ import type {
   QuizAnswerSubmission,
   QuizConfig,
   QuizQuestionType,
-} from '@yitom/contracts'
-import { calculateQuizGrade } from '@yitom/contracts'
+} from '@montree/contracts'
+import { calculateQuizGrade } from '@montree/contracts'
 import { sendQuizPrompt } from './quiz-acp-session'
 
 /**

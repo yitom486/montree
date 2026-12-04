@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@yitom/contracts'
+import type { AppError, Result } from '@montree/contracts'
 
 export const AGENT_INSPECTION_IPC = {
   inspect: 'agent:inspect-session',

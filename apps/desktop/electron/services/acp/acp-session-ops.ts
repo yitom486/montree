@@ -1,8 +1,8 @@
 import { getSessionErrorClassifier, requestSessionWithResources } from './session-open'
 import { readAcpProxySettings } from './acp-proxy-service'
 import { resolvePromptMode } from './native-binding'
-import type { AppError } from '@yitom/contracts'
-import { err, ok, type Result, isWslPath, windowsToLinuxPath } from '@yitom/contracts'
+import type { AppError } from '@montree/contracts'
+import { err, ok, type Result, isWslPath, windowsToLinuxPath } from '@montree/contracts'
 import type {
   AcpContentBlock,
   AcpPromptResult,

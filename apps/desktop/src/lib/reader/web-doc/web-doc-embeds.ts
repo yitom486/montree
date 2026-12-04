@@ -1,5 +1,5 @@
-import type { EpubThemeMode } from '@yitom/reader-core'
-import { READER_PALETTE } from '@yitom/reader-core'
+import type { EpubThemeMode } from '@montree/reader-core'
+import { READER_PALETTE } from '@montree/reader-core'
 
 /** 在线文档允许内嵌的第三方可视化（白名单，避免任意 iframe） */
 const EMBED_HOST_SUFFIXES = ['.pythontutor.com'] as const

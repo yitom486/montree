@@ -5,11 +5,15 @@
     "paths": {
       "@/*": ["./apps/desktop/src/*"],
       "@foliate/*": ["./third-party/foliate-js/*"],
+      "@montree/contracts": ["./packages/contracts/src/index.ts"],
+      "@montree/contracts/types/*": ["./packages/contracts/src/types/*.ts"],
+      "@montree/reader-core": ["./packages/reader-core/src/index.ts"],
+      "@montree/annotations": ["./packages/annotations/src/index.ts"],
       "@montree/pdf": ["./packages/pdf/src/index.ts"],
       "@montree/ocr-core": ["./packages/ocr-core/src/index.ts"],
       "@montree/web-doc": ["./packages/web-doc/src/index.ts"]
     },
     "types": ["vite/client"]
   },
-  "include": ["apps/desktop/src/**/*", "apps/desktop/contracts/**/*", "packages/pdf/src/**/*", "packages/ocr-core/src/**/*", "packages/web-doc/src/**/*"]
+  "include": ["apps/desktop/src/**/*", "apps/desktop/contracts/**/*", "packages/contracts/src/**/*", "packages/reader-core/src/**/*", "packages/annotations/src/**/*", "packages/pdf/src/**/*", "packages/ocr-core/src/**/*", "packages/web-doc/src/**/*"]
 }

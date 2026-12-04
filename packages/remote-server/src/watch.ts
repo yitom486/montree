@@ -7,7 +7,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import type { AppError } from "@yitom/contracts/core/errors";
 import type { Result } from "@yitom/contracts/core/result";
-import type { WorkspaceWatchChange, WorkspaceWatchEvent } from "@yitom/contracts/types/workspace";
+import type { WorkspaceWatchChange, WorkspaceWatchEvent } from "@montree/contracts/types/workspace";
 import { err, ok } from "@yitom/contracts/core/result";
 import { confineWorkspacePath } from "./root-guard";
 

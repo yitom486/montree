@@ -8,12 +8,12 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { Flashcard } from '@yitom/annotations'
+import type { Flashcard } from '@montree/annotations'
 import {
   calculateReviewStats,
   parseClozeContent,
   type FlashcardReviewRating,
-} from '@yitom/annotations'
+} from '@montree/annotations'
 import {
   BookOpen,
   RotateCcw,

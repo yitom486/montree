@@ -4,15 +4,8 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import { matchTrustedMcpToolPermission } from '@yitom/acp-client'
-import {
-  err,
-  ok,
-  type AcpAuthMethod,
-  type AgyCliStatus,
-  type AppError,
-  type CodexAuthPreflight,
-  type Result,
-} from '@yitom/contracts'
+import { err, ok, type AppError, type Result } from '@montree/contracts'
+import { type AcpAuthMethod, type AgyCliStatus, type CodexAuthPreflight } from '@yitom/contracts'
 import type { GenericRuntimeAdapter } from '../index'
 
 const execFileAsync = promisify(execFile)

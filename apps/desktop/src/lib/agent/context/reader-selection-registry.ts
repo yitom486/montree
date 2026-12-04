@@ -1,4 +1,4 @@
-import type { DocumentSelection } from '@yitom/contracts'
+import type { DocumentSelection } from '@montree/contracts'
 
 export interface StickyReaderSelection {
   filePath: string

@@ -14,7 +14,7 @@ import { forgetAcpContext, getAcpContext, runInAcpContext } from './acp-context'
 import { getAcpState, getTerminalSessionSignal, releaseAcpSessionTerminals } from './acp-state'
 import { resolveAcpPromptCapabilities } from './acp-connection'
 import type { AcpPermissionOutcome } from '@yitom/contracts'
-import type { MontreeVirtualResource } from '@yitom/contracts'
+import type { MontreeVirtualResource } from '@montree/contracts'
 
 const liveConnections: Array<{ close: () => void }> = []
 

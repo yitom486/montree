@@ -14,8 +14,8 @@ import type {
   WorkspaceMethod,
   WorkspaceStatResult,
   WslDistroInfo,
-} from '@yitom/contracts'
-import { err, ok } from '@yitom/contracts'
+} from '@montree/contracts'
+import { err, ok } from '@montree/contracts'
 
 function requireElectronAPI(): Result<ElectronAPI, AppError> {
   if (!window.electronAPI) {

@@ -1,4 +1,4 @@
-import type { PdfOcrPageCache, PdfTextRect } from '@yitom/contracts'
+import type { PdfOcrPageCache, PdfTextRect } from '@montree/contracts'
 import { filterOcrHitLayerWords, ocrWordsToPlainText } from '@montree/ocr-core'
 import { assertOcrCachePage } from '../pdf/pdf-page-text'
 

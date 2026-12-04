@@ -7,7 +7,7 @@ import type {
   QuizQuestion,
   QuizQuestionType,
   QuizSessionRecord,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 import {
   evaluateAnswersWithAi,
   generateQuestionsWithAi,

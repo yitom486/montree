@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { toast } from 'sonner'
-import { copyTextToClipboard } from '@yitom/reader-core'
+import { copyTextToClipboard } from '@montree/reader-core'
 import { useAppSettingsStore, translationTargetLabel, type TranslationTargetLang } from '@/stores/app-settings-store'
 import {
   formatTranslationError,

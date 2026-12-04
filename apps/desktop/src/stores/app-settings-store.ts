@@ -5,18 +5,14 @@ import {
   DEFAULT_READER_TYPOGRAPHY,
   type ReaderFontSize,
   type ReaderLineHeight,
-} from '@yitom/reader-core'
-import {
-  DEFAULT_ACP_RUNTIME_ID,
-  DEFAULT_PDF_OCR_SCALE,
-  PDF_OCR_SCALE_OPTION_LABELS,
-  type PdfOcrScale,
-} from '@yitom/contracts'
+} from '@montree/reader-core'
+import { DEFAULT_PDF_OCR_SCALE, PDF_OCR_SCALE_OPTION_LABELS, type PdfOcrScale } from '@montree/contracts'
+import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 
 export {
   PDF_OCR_SCALE_OPTION_LABELS,
   type PdfOcrScale,
-} from '@yitom/contracts'
+} from '@montree/contracts'
 
 export {
   READER_FONT_SIZE_OPTIONS,
@@ -24,7 +20,7 @@ export {
   READER_LINE_HEIGHT_OPTION_LABELS,
   type ReaderFontSize,
   type ReaderLineHeight,
-} from '@yitom/reader-core'
+} from '@montree/reader-core'
 
 export type AutoSaveIntervalMs = 15000 | 30000 | 60000
 export type PreviewDebounceMs = 150 | 300 | 500

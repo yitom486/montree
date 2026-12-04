@@ -1,4 +1,4 @@
-import type { WebReadingAnchor } from '@yitom/contracts'
+import type { WebReadingAnchor } from '@montree/contracts'
 import { markdownPreviewUrl } from '@montree/workspace-core'
 
 const HEADINGS = 'h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]'

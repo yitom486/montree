@@ -2,9 +2,9 @@ import {
   MONTREE_VIRTUAL_RESOURCES,
   isMontreeVirtualDirPath,
   parseMontreeVirtualPath,
-  type AcpPermissionOutcome,
   type MontreeVirtualResource,
-} from '@yitom/contracts'
+} from '@montree/contracts'
+import { type AcpPermissionOutcome } from '@yitom/contracts'
 import {
   methods,
   RequestError,

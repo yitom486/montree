@@ -58,7 +58,7 @@ import { InlineCompletionProviderSettings } from './InlineCompletionProviderSett
 import { AgentSettingsSection } from './AgentSettingsSection'
 import { AppearanceSettingsSection } from './AppearanceSettingsSection'
 import { OptionButtons, SettingRow, ToggleSwitch } from './SettingsPrimitives'
-import { isWslPath } from '@yitom/contracts'
+import { isWslPath } from '@montree/contracts'
 import { toast } from 'sonner'
 
 export type SettingsTabId = 'general' | 'editor' | 'reader' | 'tts' | 'ai' | 'sync' | 'debug'
