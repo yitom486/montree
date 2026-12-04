@@ -1,27 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ChevronDown } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ChevronDown, RefreshCw } from 'lucide-react'
 import { isOk, type AcpProviderStatus, type AcpProxySettings } from '@yitom/contracts'
 import type { MontreeMcpCodeMode } from '../../../contracts/acp'
 import { acpApi } from '@/api/acp-api'
-import { queryKeys } from '@/api/query-keys'
+import { useAcpRuntimeDiscovery } from '@/hooks/agent/useAcpRuntimeDiscovery'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import {
-  MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
-  formatAcpRuntimeTitle,
-  formatAcpSupportTierLabel,
+  CODEX_ACP_RUNTIME_ID,
+  CODEX_NATIVE_RUNTIME_ID,
+  formatAcpAvailabilityBadge,
   isCodexRuntimeId,
-  mergeAcpRuntimeMetadata,
 } from '@/lib/agent/acp-runtimes'
 import { AgentProviderDialog } from '@/components/agent/AgentProviderDialog'
+import { AgentRuntimeMenuGroups } from '@/components/agent/AgentRuntimeMenuGroups'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { OptionButtons, SettingRow, ToggleSwitch } from './SettingsPrimitives'
 
@@ -35,6 +33,8 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
   const selectedRuntimeId = useAcpUiStore((s) => s.selectedRuntimeId)
   const setSelectedRuntimeId = useAcpUiStore((s) => s.setSelectedRuntimeId)
   const requestSwitchRuntime = useAcpUiStore((s) => s.requestSwitchRuntime)
+  const preferCodexAcpBridge = useAcpUiStore((s) => s.preferCodexAcpBridge)
+  const setPreferCodexAcpBridge = useAcpUiStore((s) => s.setPreferCodexAcpBridge)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
   const status = useAcpUiStore((s) => s.status)
@@ -44,22 +44,14 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
   const [proxySettings, setProxySettings] = useState<AcpProxySettings | null>(null)
   const [portDraft, setPortDraft] = useState('7897')
 
-  const { data: liveRuntimes } = useQuery({
-    queryKey: queryKeys.acpRuntimes,
-    queryFn: async () => {
-      const result = await acpApi.listRuntimes()
-      return isOk(result) ? result.value : []
-    },
-    staleTime: Infinity,
-    enabled: active,
-  })
+  const {
+    catalog,
+    isDiscoveryFetching,
+    refreshDiscovery,
+  } = useAcpRuntimeDiscovery({ enabled: active })
 
-  const runtimeOptions = useMemo(
-    () => mergeAcpRuntimeMetadata(BUILTIN_ACP_RUNTIMES, liveRuntimes),
-    [liveRuntimes],
-  )
-  const currentRuntime = runtimeOptions.find((rt) => rt.id === selectedRuntimeId)
-  const currentRuntimeTier = formatAcpSupportTierLabel(currentRuntime?.supportTier)
+  const currentRuntime = catalog.all.find((rt) => rt.id === selectedRuntimeId)
+  const currentBadge = currentRuntime ? formatAcpAvailabilityBadge(currentRuntime) : null
   const isCodexRuntime = isCodexRuntimeId(selectedRuntimeId)
 
   useEffect(() => {
@@ -83,6 +75,20 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
       cancelled = true
     }
   }, [active])
+
+  const applyRuntimeChoice = useCallback(
+    (nextId: string, notice: string) => {
+      if (nextId === selectedRuntimeId) return
+      if (useAcpUiStore.getState().status === 'connected') {
+        requestSwitchRuntime(nextId)
+        toast.success(`${notice}（正在重新连接）`)
+      } else {
+        setSelectedRuntimeId(nextId)
+        toast.success(notice)
+      }
+    },
+    [requestSwitchRuntime, selectedRuntimeId, setSelectedRuntimeId],
+  )
 
   const updateProxySettings = useCallback((patch: Partial<AcpProxySettings>) => {
     setProxySettings((prev) => {
@@ -108,58 +114,87 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
       <SettingRow
         title="默认 Agent 运行时"
         description={
-          currentRuntime?.verifiedVersions
-            ? `已验证版本：${currentRuntime.verifiedVersions}`
-            : '选择右侧 AI 面板与伴读会话所使用的默认引擎。'
+          catalog.discoveryReady
+            ? `已检测到 ${catalog.available.length} 个本机可用运行时${
+                currentRuntime?.verifiedVersions?.length
+                  ? ` · 已验证版本：${currentRuntime.verifiedVersions.join(', ')}`
+                  : ''
+              }`
+            : currentRuntime?.verifiedVersions?.length
+              ? `已验证版本：${currentRuntime.verifiedVersions.join(', ')}`
+              : '选择右侧 AI 面板与伴读会话所使用的默认引擎。'
         }
       >
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" size="sm" aria-label="默认 Agent 运行时" className="max-w-60 gap-2">
-              <span className="truncate">{currentRuntime?.name ?? selectedRuntimeId}</span>
-              {currentRuntimeTier ? (
-                <span className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                  {currentRuntimeTier}
-                </span>
-              ) : null}
-              <ChevronDown className="size-3.5 shrink-0" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64">
-            <DropdownMenuRadioGroup
-              value={selectedRuntimeId}
-              onValueChange={(nextId) => {
-                if (nextId === selectedRuntimeId) return
-                if (useAcpUiStore.getState().status === 'connected') {
-                  requestSwitchRuntime(nextId)
-                  toast.success('已切换运行时并正在重新连接')
-                } else {
-                  setSelectedRuntimeId(nextId)
-                  toast.success('默认运行时已更新')
-                }
-              }}
-            >
-              {runtimeOptions.map((rt) => {
-                const tierLabel = formatAcpSupportTierLabel(rt.supportTier)
-                return (
-                  <DropdownMenuRadioItem
-                    key={rt.id}
-                    value={rt.id}
-                    title={formatAcpRuntimeTitle(rt)}
-                    className="flex items-center justify-between gap-2 text-xs"
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            title="重新检测本机运行时"
+            aria-label="重新检测本机运行时"
+            disabled={isDiscoveryFetching}
+            onClick={() => void refreshDiscovery()}
+          >
+            <RefreshCw className={cn('size-3.5', isDiscoveryFetching && 'animate-spin')} />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" size="sm" aria-label="默认 Agent 运行时" className="max-w-60 gap-2">
+                <span className="truncate">{currentRuntime?.name ?? selectedRuntimeId}</span>
+                {currentBadge ? (
+                  <span
+                    className={cn(
+                      'rounded px-1 py-0.5 text-[10px]',
+                      currentBadge.tone === 'ready' &&
+                        'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+                      currentBadge.tone === 'warn' &&
+                        'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+                      currentBadge.tone === 'muted' && 'bg-muted text-muted-foreground',
+                    )}
                   >
-                    <span className="truncate">{rt.name}</span>
-                    {tierLabel ? (
-                      <span className="ml-auto rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                        {tierLabel}
-                      </span>
-                    ) : null}
-                  </DropdownMenuRadioItem>
-                )
-              })}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+                    {currentBadge.label}
+                  </span>
+                ) : null}
+                <ChevronDown className="size-3.5 shrink-0" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <AgentRuntimeMenuGroups
+                catalog={catalog}
+                selectedRuntimeId={selectedRuntimeId}
+                connected={status === 'connected'}
+                refreshing={isDiscoveryFetching}
+                onRefresh={() => void refreshDiscovery()}
+                onSelect={(nextId) => applyRuntimeChoice(nextId, '默认运行时已更新')}
+              />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        title="Codex 兼容模式（ACP 桥接）"
+        description={
+          catalog.codexNativeAvailable
+            ? '默认优先使用本机 codex app-server（「ChatGPT 原生」）；开启后改为兼容的 bunx codex-acp 桥接（「ChatGPT」）。'
+            : '本机未检测到 codex CLI，当前已自动回退到 ACP 桥接（「ChatGPT」）；开启可固定使用桥接。'
+        }
+      >
+        <ToggleSwitch
+          checked={preferCodexAcpBridge}
+          onChange={(enabled) => {
+            setPreferCodexAcpBridge(enabled)
+            if (enabled && selectedRuntimeId === CODEX_NATIVE_RUNTIME_ID) {
+              applyRuntimeChoice(CODEX_ACP_RUNTIME_ID, '已切换为 Codex 兼容桥接模式')
+            } else if (!enabled && selectedRuntimeId === CODEX_ACP_RUNTIME_ID && catalog.codexNativeAvailable) {
+              applyRuntimeChoice(CODEX_NATIVE_RUNTIME_ID, '已切回 ChatGPT 原生（codex app-server）')
+            } else {
+              toast.success(enabled ? '已开启 Codex 兼容桥接模式' : '已设为优先使用 ChatGPT 原生')
+            }
+          }}
+          label="启用 Codex 兼容模式"
+        />
       </SettingRow>
 
       <SettingRow

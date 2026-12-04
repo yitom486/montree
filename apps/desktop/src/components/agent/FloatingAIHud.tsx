@@ -33,7 +33,7 @@ import { sortCardsByDocumentPosition } from '@/lib/reader/marks/card-order-from-
 import { emitRevealMark, emitAnchorHighlight } from '@/lib/reader/marks/mark-linkage'
 import { toast } from 'sonner'
 import { isOk, type ReadingMarkCategory } from '@yitom/contracts'
-import { MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES } from '@/lib/agent/acp-runtimes'
+import { findMontreeAcpRuntime } from '@/lib/agent/acp-runtimes'
 import { queryKeys } from '@/api/query-keys'
 import { readingMarksApi } from '@/api/reading-marks-api'
 
@@ -371,7 +371,7 @@ export const FloatingAIHud = memo(function FloatingAIHud({
   }
 
   const runtimeName =
-    BUILTIN_ACP_RUNTIMES.find((rt) => rt.id === selectedRuntimeId)?.name ??
+    findMontreeAcpRuntime(selectedRuntimeId)?.name ??
     selectedRuntimeId
 
   const isConnected = status === 'connected'

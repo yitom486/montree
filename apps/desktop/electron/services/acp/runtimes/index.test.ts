@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import { BUILTIN_ACP_RUNTIMES } from '@yitom/acp-client'
 import { resolveCursorCommand } from '@yitom/acp-client/internal'
-import { getAcpProviderCodexHome, getAcpRuntimeAdapter, saveAcpProvider } from './index'
+import { getAcpProviderCodexHome, getAcpRuntimeAdapter, discoverMontreeLocalRuntimes, saveAcpProvider } from './index'
 
 const electron = vi.hoisted(() => ({ getPath: vi.fn<(name: string) => string>() }))
 vi.mock('electron', () => ({ app: electron }))
@@ -141,9 +141,60 @@ describe('runtimes/index', () => {
     expect(typeof claudeNative.probeQuota).toBe('function')
     expect(claudeNative.tryDirectSessionFirst).toBe(true)
 
+    const claudeSdk = getAcpRuntimeAdapter('claude-sdk')
+    expect(claudeSdk.id).toBe('claude-sdk')
+    expect(typeof claudeSdk.transport?.launch).toBe('function')
+    expect(typeof claudeSdk.transport?.connect).toBe('function')
+    expect(typeof claudeSdk.resolveSpawnCommand).toBe('function')
+    expect(typeof claudeSdk.dialect?.transformPermissionRequest).toBe('function')
+    expect(typeof claudeSdk.probeQuota).toBe('function')
+    expect(claudeSdk.tryDirectSessionFirst).toBe(true)
+
     const pi = getAcpRuntimeAdapter('pi')
     expect(pi.id).toBe('pi-native')
     expect(typeof pi.transport?.connect).toBe('function')
     expect(typeof pi.dialect?.transformPermissionRequest).toBe('function')
+  })
+
+  it('discoverMontreeLocalRuntimes 汇总本机 CLI/SDK 探测并合并宿主凭据覆盖', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'montree-discovery-'))
+    const dshHome = mkdtempSync(join(tmpdir(), 'montree-dsh-discovery-'))
+    electron.getPath.mockReturnValue(dir)
+    const savedDsh = process.env.DSH_HOME
+    const savedPath = process.env.PATH
+    try {
+      process.env.DSH_HOME = dshHome
+      process.env.PATH = ''
+      const saved = await saveAcpProvider(
+        { baseUrl: 'https://example.invalid/v1', model: 'gpt-5.3-codex', apiKey: 'fixture-key', wireApi: 'responses' },
+        dir,
+      )
+      expect(saved.ok).toBe(true)
+
+      const withoutDsh = await discoverMontreeLocalRuntimes()
+      expect(withoutDsh.checkedAt).toBeGreaterThan(0)
+      const codexAcp = withoutDsh.runtimes.find((r) => r.id === 'codex-acp')
+      expect(codexAcp?.looksLoggedIn).toBe(true)
+      const deepseekBlocked = withoutDsh.runtimes.find((r) => r.id === 'deepseek')
+      expect(deepseekBlocked?.availability).toBe('blocked')
+      expect(deepseekBlocked?.blocker).toContain('credentials.yaml')
+      const claudeSdkEntry = withoutDsh.runtimes.find((r) => r.id === 'claude-sdk')
+      expect(claudeSdkEntry?.sdkInstalled).toBe(true)
+
+      writeFileSync(join(dshHome, '.credentials.yaml'), 'token: fixture\n')
+      const withDsh = await discoverMontreeLocalRuntimes()
+      const deepseekReady = withDsh.runtimes.find((r) => r.id === 'deepseek')
+      expect(deepseekReady?.hasAuthFile).toBe(true)
+      expect(deepseekReady?.looksLoggedIn).toBe(true)
+      expect(deepseekReady?.blocker).toBeUndefined()
+    } finally {
+      if (savedDsh === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedDsh
+      if (savedPath === undefined) delete process.env.PATH
+      else process.env.PATH = savedPath
+      electron.getPath.mockReset()
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(dshHome, { recursive: true, force: true })
+    }
   })
 })

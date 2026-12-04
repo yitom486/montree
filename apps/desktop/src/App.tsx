@@ -471,6 +471,7 @@ function App() {
       event.preventDefault()
       void appApi.adjustZoom(direction).then((res) => {
         if (!res.ok) return
+        window.dispatchEvent(new Event('montree-app-zoom-changed'))
         const pct = Math.round(res.value.factor * 100)
         toast.info(`界面缩放 ${pct}%`, { id: 'app-zoom', duration: 1200 })
       })

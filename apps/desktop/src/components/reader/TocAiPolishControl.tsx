@@ -9,9 +9,10 @@ import {
   type OcrTocEntry,
 } from '@yitom/contracts'
 import {
-  MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
   findMontreeAcpRuntime as findBuiltinAcpRuntime,
+  normalizeAcpRuntimeId,
 } from '@/lib/agent/acp-runtimes'
+import { useAcpRuntimeDiscovery } from '@/hooks/agent/useAcpRuntimeDiscovery'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { rankPrimary, splitConfigOptions } from '@/lib/agent/acp-config-menu'
 import {
@@ -103,8 +104,10 @@ export function TocAiPolishControl({
   const imageCapable = useAcpUiStore((s) => s.promptCapabilities.image !== false)
   const progress = useTocSessionProgress()
 
+  const { catalog: runtimeCatalog } = useAcpRuntimeDiscovery({ autoAdoptPreferred: false })
   const [selectedRuntimeId, setSelectedRuntimeId] = useState<string>(() => {
-    return localStorage.getItem(TOC_RUNTIME_STORAGE_KEY) || 'opencode'
+    const stored = localStorage.getItem(TOC_RUNTIME_STORAGE_KEY)
+    return stored ? normalizeAcpRuntimeId(stored) : 'opencode'
   })
   const [switchingRuntime, setSwitchingRuntime] = useState(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
@@ -501,11 +504,14 @@ export function TocAiPolishControl({
             disabled={switchingRuntime}
             onChange={(e) => void handleRuntimeChange(e.target.value)}
           >
-            {BUILTIN_ACP_RUNTIMES.map((rt) => (
+            {runtimeCatalog.all.map((rt) => (
               <option key={rt.id} value={rt.id}>
                 {rt.name}
               </option>
             ))}
+            {!runtimeCatalog.all.some((rt) => rt.id === selectedRuntimeId) ? (
+              <option value={selectedRuntimeId}>{currentRuntimeName}</option>
+            ) : null}
           </select>
         </label>
 

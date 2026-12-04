@@ -48,6 +48,7 @@ export function resolveMontreeMcpDocumentProfile(kind: DocumentKind | null | und
 }
 
 export const ACP_V1_IPC = {
+  discoverRuntimes: 'acp:v1:discover-runtimes',
   getCapabilities: 'acp:v1:capabilities',
   logout: 'acp:v1:logout',
   setMode: 'acp:v1:set-mode',
@@ -98,6 +99,7 @@ export type AcpQuotaStatusView =
   | 'exhausted'
   | 'banned'
   | 'unauthorized'
+  | 'unavailable'
   | 'unknown'
 
 export interface AcpAgentQuotaView {
@@ -173,7 +175,45 @@ export interface AcpAvailableCommandItem {
   input?: { hint: string } | null
 }
 
+export type AcpRuntimeLaunchKind =
+  | 'native-cli'
+  | 'sdk'
+  | 'acp-cli'
+  | 'bunx-bridge'
+  | 'npx-bridge'
+
+export type AcpRuntimeAvailability =
+  | 'ready'
+  | 'needs_auth'
+  | 'bridge_fallback'
+  | 'not_installed'
+  | 'blocked'
+
+export interface AcpRuntimeDiscoveryEntry {
+  id: string
+  name: string
+  description: string
+  authHint?: string
+  supportTier?: 'tier1-verified' | 'tier2-contract' | 'experimental'
+  verifiedVersions?: readonly string[]
+  launchKind: AcpRuntimeLaunchKind
+  availability: AcpRuntimeAvailability
+  installed: boolean
+  commandPath?: string
+  sdkInstalled?: boolean
+  looksLoggedIn: boolean
+  hasAuthFile: boolean
+  hasApiKeyEnv: boolean
+  blocker?: string
+}
+
+export interface AcpRuntimeDiscoverySnapshot {
+  checkedAt: number
+  runtimes: AcpRuntimeDiscoveryEntry[]
+}
+
 export interface AcpV1API {
+  discoverRuntimes: () => Promise<Result<AcpRuntimeDiscoverySnapshot, AppError>>
   getCapabilities: () => Promise<Result<AcpV1Capabilities, AppError>>
   logout: () => Promise<Result<void, AppError>>
   setSessionMode: (payload: { sessionId: string; modeId: string }) => Promise<Result<void, AppError>>

@@ -90,6 +90,7 @@ export function buildMissingRuntimeCliMessage(
     case 'codex-native':
       return `未检测到 Codex CLI（未找到命令 ${cmd}）。请先安装 OpenAI Codex CLI（codex）并在终端运行 codex login，或切换为其他已安装的 Agent。`
     case 'claude-native':
+    case 'claude-sdk':
       return `未检测到 Claude Code CLI（未找到命令 ${cmd}）。请先安装 Claude Code CLI（claude）并在终端运行 claude login，或切换为其他已安装的 Agent。`
     case 'pi-native':
     case 'pi':

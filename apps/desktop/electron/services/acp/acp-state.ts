@@ -20,6 +20,7 @@ import { QuotaCache, type AcpModelChoice } from '@yitom/acp-client'
 import { AcpTerminalManager } from '@yitom/acp-client/internal'
 import type {
   AgentTransportConnection,
+  ManagedAgentProcess,
   RuntimeDialectCapability,
   SdkRequestActivityController,
 } from '@yitom/acp-client/plugin'
@@ -66,8 +67,10 @@ export interface AcpState {
   sdkApp: ClientApp | null
   sdkConn: ClientConnection | null
   sdkStream: SdkStreamHandle | null
-  /** 自定义原生传输连接（如 codex-native / claude-native / pi-native），经 endpoint 对齐 ACP RPC 门面。 */
+  /** 自定义原生传输连接（如 codex-native / claude-native / claude-sdk / pi-native），经 endpoint 对齐 ACP RPC 门面。 */
   transportConn: AgentTransportConnection | null
+  /** 由 transport.launch() 托管的进程/SDK 生命周期句柄（无 ChildProcessWithoutNullStreams 时使用）。 */
+  managedTransportProcess: ManagedAgentProcess | null
   terminalManager: AcpTerminalManager
   terminalSessionControllers: Map<string, AbortController>
   processHandle: SpawnedAcpProcess | null
@@ -180,6 +183,7 @@ function createAcpState(context: AcpContext): AcpState {
     sdkConn: null,
     sdkStream: null,
     transportConn: null,
+    managedTransportProcess: null,
     terminalManager: new AcpTerminalManager({
       env: {
         policy: 'minimal',

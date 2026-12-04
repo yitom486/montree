@@ -1,4 +1,5 @@
-import { BrowserWindow, WebContentsView, session, type WebContents } from 'electron'
+import { join } from 'node:path'
+import { BrowserWindow, WebContentsView, app, session, type WebContents } from 'electron'
 import { err, ok, toAppError, type AppError, type Result } from '@yitom/contracts'
 import {
   WEB_DOC_BROWSER_IPC,
@@ -11,7 +12,12 @@ import {
   type WebDocBrowserSnapshot,
   type WebDocBrowserState,
 } from '../../../contracts/web-doc'
-import { getWebDocLoopbackOrigin, normalizeWebDocUrl } from './url-policy'
+import {
+  attachExternalPopupGuards,
+  hardenExternalWebSession,
+  sanitizeWebDocDownloadFilename,
+} from './browser-session-security'
+import { assertWebDocUrlAllowed, getWebDocLoopbackOrigin, normalizeWebDocUrl } from './url-policy'
 
 const MIN_ZOOM_FACTOR = 0.5
 const MAX_ZOOM_FACTOR = 2.0
@@ -26,13 +32,116 @@ interface ManagedWebDocBrowser {
   visible: boolean
   loadError: string | null
   lastRequestedUrl: string
+  allowedLocalOrigin: string | undefined
 }
 
 const activeBrowsers = new Map<number, ManagedWebDocBrowser>()
 const ownerWcToWindowId = new Map<number, number>()
+const managedPopupWcIds = new Set<number>()
+const downloadListenerSessions = new WeakSet<object>()
 
 export function clampWebDocBrowserZoom(factor: number): number {
   return Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, Number(factor.toFixed(2))))
+}
+
+/**
+ * 将渲染进程 getBoundingClientRect() 上报的 CSS 像素坐标换算为 WebContentsView 所需的窗口 DIP 坐标，
+ * 并夹紧到所属窗口内容区内，避免主窗口缩放（如 90% / 125%）时视图漂移压住侧栏或 AI 面板。
+ */
+export function scaleBoundsForZoom(
+  bounds: WebDocBrowserBounds,
+  zoomFactor: number,
+  contentSize?: readonly number[] | null,
+): WebDocBrowserBounds {
+  const safeZoom = typeof zoomFactor === 'number' && Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1
+  let x = Math.max(0, Math.round(bounds.x * safeZoom))
+  let y = Math.max(0, Math.round(bounds.y * safeZoom))
+  let width = Math.max(0, Math.round(bounds.width * safeZoom))
+  let height = Math.max(0, Math.round(bounds.height * safeZoom))
+
+  if (
+    contentSize &&
+    contentSize.length >= 2 &&
+    Number.isFinite(contentSize[0]) &&
+    Number.isFinite(contentSize[1]) &&
+    contentSize[0]! >= 0 &&
+    contentSize[1]! >= 0
+  ) {
+    const maxW = Math.round(contentSize[0]!)
+    const maxH = Math.round(contentSize[1]!)
+    x = Math.min(x, maxW)
+    y = Math.min(y, maxH)
+    width = Math.min(width, Math.max(0, maxW - x))
+    height = Math.min(height, Math.max(0, maxH - y))
+  }
+
+  return { x, y, width, height }
+}
+
+/**
+ * 校验原网页视图导航/重定向目标是否符合 SSRF 策略：
+ * 仅允许公网 http(s) 与用户显式打开的本机回环 origin，阻止私网/元数据/跨端口内网探测。
+ */
+export function isAllowedWebDocBrowserNavigation(url: string, allowedLocalOrigin?: string): boolean {
+  try {
+    assertWebDocUrlAllowed(url, allowedLocalOrigin)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function shrinkLocalOriginIfNeeded(
+  currentLocalOrigin: string | undefined,
+  targetUrl: string,
+): string | undefined {
+  if (!currentLocalOrigin) return undefined
+  try {
+    return new URL(targetUrl).origin === currentLocalOrigin ? currentLocalOrigin : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function isOwnedBrowserWebContents(wcId: number): boolean {
+  if (managedPopupWcIds.has(wcId)) return true
+  for (const managed of activeBrowsers.values()) {
+    if (!managed.webView.webContents.isDestroyed() && managed.webView.webContents.id === wcId) {
+      return true
+    }
+  }
+  return false
+}
+
+function ensureWebDocBrowserSessionHardened(): void {
+  const ses = session.fromPartition(WEB_DOC_BROWSER_PARTITION)
+  hardenExternalWebSession(ses)
+  if (!ses || typeof ses !== 'object' || downloadListenerSessions.has(ses)) return
+  downloadListenerSessions.add(ses)
+
+  if (typeof ses.on === 'function') {
+    ses.on('will-download', (_event, item, webContents) => {
+      const downloadUrl = typeof item.getURL === 'function' ? item.getURL() : ''
+      if (!webContents || !isOwnedBrowserWebContents(webContents.id) || !/^(?:https?|blob|data):/i.test(downloadUrl)) {
+        item.cancel()
+        return
+      }
+      const rawName = typeof item.getFilename === 'function' ? item.getFilename() : ''
+      const safeName = sanitizeWebDocDownloadFilename(rawName || 'download.bin')
+      let downloadsDir = ''
+      try {
+        downloadsDir = typeof app?.getPath === 'function' ? app.getPath('downloads') : ''
+      } catch {
+        downloadsDir = ''
+      }
+      if (typeof item.setSaveDialogOptions === 'function') {
+        item.setSaveDialogOptions({
+          title: '保存网页文件',
+          defaultPath: downloadsDir ? join(downloadsDir, safeName) : safeName,
+        })
+      }
+    })
+  }
 }
 
 export function normalizeBrowserBounds(raw: WebDocBrowserBounds | null | undefined): WebDocBrowserBounds {
@@ -173,17 +282,26 @@ function emitState(managed: ManagedWebDocBrowser): void {
 
 function applyBounds(managed: ManagedWebDocBrowser): void {
   if (managed.ownerWindow.isDestroyed() || managed.webView.webContents.isDestroyed()) return
+  const zoomFactor =
+    typeof managed.ownerWindow.webContents?.getZoomFactor === 'function'
+      ? managed.ownerWindow.webContents.getZoomFactor()
+      : 1
+  const contentSize =
+    typeof managed.ownerWindow.getContentSize === 'function'
+      ? managed.ownerWindow.getContentSize()
+      : null
+  const scaled = scaleBoundsForZoom(managed.bounds, zoomFactor, contentSize)
   const shouldShow =
     managed.visible &&
     !managed.loadError &&
-    managed.bounds.width > 0 &&
-    managed.bounds.height > 0
+    scaled.width > 0 &&
+    scaled.height > 0
   managed.webView.setVisible(shouldShow)
   if (!shouldShow) {
     managed.webView.setBounds({ x: 0, y: 0, width: 0, height: 0 })
     return
   }
-  managed.webView.setBounds(managed.bounds)
+  managed.webView.setBounds(scaled)
 }
 
 function disposeManagedBrowser(windowId: number): void {
@@ -226,24 +344,35 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
   })
 
   wc.on('will-navigate', (event, url) => {
-    if (!/^https?:\/\//i.test(url)) {
+    if (!isAllowedWebDocBrowserNavigation(url, managed.allowedLocalOrigin)) {
       event.preventDefault()
       return
     }
+    managed.allowedLocalOrigin = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, url)
     managed.lastRequestedUrl = url
   })
 
+  wc.on('will-redirect', (details) => {
+    if (!details.isMainFrame) return
+    if (!isAllowedWebDocBrowserNavigation(details.url, managed.allowedLocalOrigin)) {
+      details.preventDefault()
+      return
+    }
+    managed.allowedLocalOrigin = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, details.url)
+    managed.lastRequestedUrl = details.url
+  })
+
   wc.setWindowOpenHandler(({ url, disposition }) => {
-    if (!/^https?:\/\//i.test(url)) {
-      return { action: 'deny' }
-    }
     if (disposition === 'foreground-tab' || disposition === 'background-tab') {
-      managed.lastRequestedUrl = url
-      void wc.loadURL(url).catch(() => undefined)
+      if (isAllowedWebDocBrowserNavigation(url, managed.allowedLocalOrigin)) {
+        managed.allowedLocalOrigin = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, url)
+        managed.lastRequestedUrl = url
+        void wc.loadURL(url).catch(() => undefined)
+      }
       return { action: 'deny' }
     }
-    // 仅放行 https 登录 / OAuth 弹窗，严格禁用 preload 与 Node 权限，隔离在同一持久化分区中
-    if (/^https:\/\//i.test(url)) {
+    // 仅放行公网 https 登录 / OAuth 弹窗，严格禁用 preload 与 Node 权限，隔离在同一持久化分区中
+    if (/^https:\/\//i.test(url) && isAllowedWebDocBrowserNavigation(url, undefined)) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -259,6 +388,21 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
       }
     }
     return { action: 'deny' }
+  })
+
+  wc.on('did-create-window', (childWindow) => {
+    const childWcId = childWindow?.webContents?.id
+    if (typeof childWcId === 'number') {
+      managedPopupWcIds.add(childWcId)
+      childWindow.once('closed', () => {
+        managedPopupWcIds.delete(childWcId)
+      })
+    }
+    attachExternalPopupGuards(childWindow, {
+      partition: WEB_DOC_BROWSER_PARTITION,
+      isAllowedNavigation: (u) => isAllowedWebDocBrowserNavigation(u, undefined),
+      isAllowedPopup: (u) => /^https:\/\//i.test(u) && isAllowedWebDocBrowserNavigation(u, undefined),
+    })
   })
 
   wc.on('did-start-loading', () => {
@@ -294,16 +438,25 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
   })
 }
 
-function ensureManagedBrowser(ownerWindow: BrowserWindow, initialUrl: string, bounds: WebDocBrowserBounds, visible: boolean): ManagedWebDocBrowser {
+function ensureManagedBrowser(
+  ownerWindow: BrowserWindow,
+  initialUrl: string,
+  bounds: WebDocBrowserBounds,
+  visible: boolean,
+  allowedLocalOrigin: string | undefined,
+): ManagedWebDocBrowser {
   const existing = activeBrowsers.get(ownerWindow.id)
   if (existing && !existing.webView.webContents.isDestroyed()) {
     existing.bounds = bounds
     existing.visible = visible
+    existing.allowedLocalOrigin = allowedLocalOrigin
     return existing
   }
   if (existing) {
     disposeManagedBrowser(ownerWindow.id)
   }
+
+  ensureWebDocBrowserSessionHardened()
 
   const webView = new WebContentsView({
     webPreferences: {
@@ -324,6 +477,7 @@ function ensureManagedBrowser(ownerWindow: BrowserWindow, initialUrl: string, bo
     visible,
     loadError: null,
     lastRequestedUrl: initialUrl,
+    allowedLocalOrigin,
   }
   activeBrowsers.set(ownerWindow.id, managed)
   ownerWcToWindowId.set(ownerWindow.webContents.id, ownerWindow.id)
@@ -349,9 +503,10 @@ export async function openWebDocBrowser(
     const bounds = normalizeBrowserBounds(payload.bounds)
     const visible = payload.visible !== false
 
-    const managed = ensureManagedBrowser(ownerWindow, normalizedUrl, bounds, visible)
+    const managed = ensureManagedBrowser(ownerWindow, normalizedUrl, bounds, visible, localOrigin)
     managed.bounds = bounds
     managed.visible = visible
+    managed.allowedLocalOrigin = localOrigin
     applyBounds(managed)
 
     const currentUrl = managed.webView.webContents.getURL()

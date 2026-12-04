@@ -54,6 +54,8 @@ export interface SessionSlice {
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
   mcpCodeMode: MontreeMcpCodeMode
   antigravityTrustMontreeMcp: boolean
+  preferCodexAcpBridge: boolean
+  runtimeSelectionExplicit: boolean
   preferredConfigByRuntime: AcpPreferredConfigMap
   /**
    * 当前连接确认的 prompt 模式（内存态，不持久化）：
@@ -71,6 +73,8 @@ export interface SessionSlice {
   modelCatalogByRuntime: Record<string, string[]>
 
   setSelectedRuntimeId: (id: string) => void
+  setPreferCodexAcpBridge: (enabled: boolean) => void
+  adoptDetectedDefaultRuntime: (id: string) => void
   setStatus: (status: AcpConnectionStatus, errorMessage?: string, errorCode?: AppErrorCode) => void
   setSession: (sessionId: string | null, configOptions?: AcpConfigOption[]) => void
   setPromptMode: (mode: AcpPromptMode, reason?: string) => void
@@ -147,6 +151,8 @@ export const createSessionSlice: StateCreator<
   threadGoal: null,
   mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
   antigravityTrustMontreeMcp: false,
+  preferCodexAcpBridge: false,
+  runtimeSelectionExplicit: false,
   preferredConfigByRuntime: {},
   modelCatalogByRuntime: {},
   sessionPromptMode: 'compatibility',
@@ -157,15 +163,20 @@ export const createSessionSlice: StateCreator<
 
   setSelectedRuntimeId: (rawId) => {
     const id = normalizeAcpRuntimeId(rawId) || DEFAULT_ACP_RUNTIME_ID
-    if (get().selectedRuntimeId === id) return
+    if (get().selectedRuntimeId === id) {
+      if (!get().runtimeSelectionExplicit) {
+        set({ runtimeSelectionExplicit: true })
+      }
+      return
+    }
     const pkg = getOwnedChatSessionStore()
     set((s) => {
-      if (s.selectedRuntimeId === id) return s
+      if (s.selectedRuntimeId === id) return { runtimeSelectionExplicit: true }
 
       // 寻找目标 Agent 下的已有线程列表，同时保证工作区亲和性（优先匹配当前工作区）
       const wsMatching = s.threads.filter(
         (t) =>
-          (t.runtimeId || DEFAULT_ACP_RUNTIME_ID) === id &&
+          (normalizeAcpRuntimeId(t.runtimeId) || DEFAULT_ACP_RUNTIME_ID) === id &&
           isSameWorkspace(t.workspaceRoot, s.currentWorkspaceRoot),
       )
       let threads = s.threads
@@ -183,6 +194,7 @@ export const createSessionSlice: StateCreator<
 
       return {
         selectedRuntimeId: id,
+        runtimeSelectionExplicit: true,
         threads,
         activeThreadId,
         prompting: false,
@@ -209,6 +221,35 @@ export const createSessionSlice: StateCreator<
         // 连接模式随新连接重裁，未确认前回落兼容（防旧 native 标记串到新会话）
         sessionPromptMode: 'compatibility',
         sessionPromptModeReason: undefined,
+      }
+    })
+    reconcileOwnedChatThreadMetadata(pkg, get())
+  },
+
+  setPreferCodexAcpBridge: (enabled) => set({ preferCodexAcpBridge: enabled === true }),
+
+  adoptDetectedDefaultRuntime: (rawId) => {
+    const id = normalizeAcpRuntimeId(rawId) || DEFAULT_ACP_RUNTIME_ID
+    const current = get()
+    if (current.runtimeSelectionExplicit || current.preferCodexAcpBridge) return
+    if (current.selectedRuntimeId === id) return
+    const activeThread = current.threads.find((t) => t.id === current.activeThreadId)
+    if (activeThread) {
+      const hasMessages = activeThread.messages.some((m) => m.role !== 'system')
+      const hasBoundSession = Boolean(activeThread.agentSessionIds?.[DEFAULT_ACP_RUNTIME_ID]?.trim())
+      if (hasMessages || hasBoundSession) return
+    }
+    const pkg = getOwnedChatSessionStore()
+    set((s) => {
+      if (s.runtimeSelectionExplicit || s.preferCodexAcpBridge || s.selectedRuntimeId === id) return s
+      return {
+        selectedRuntimeId: id,
+        threads: s.threads.map((t) =>
+          t.id === s.activeThreadId &&
+          (normalizeAcpRuntimeId(t.runtimeId) || DEFAULT_ACP_RUNTIME_ID) === DEFAULT_ACP_RUNTIME_ID
+            ? { ...t, runtimeId: id }
+            : t,
+        ),
       }
     })
     reconcileOwnedChatThreadMetadata(pkg, get())

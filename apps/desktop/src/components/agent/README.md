@@ -12,7 +12,8 @@ BeUI 来源为 `https://beui.dev/r/` 下 message-bubble、streaming-response、a
 
 | 文件 | 功能 |
 |------|------|
-| `AgentPanel` | 右侧 Agent 主面板（embedded 模式复用工作区辅助区的边框与关闭入口；壳 + 接线；配置项分类纯逻辑已出库 `lib/agent/acp-config-menu`；未下发 mode configOptions 时回退合成 `sessionModes` 并走 `session/set_mode`；「已连接」状态徽标可直接点击打开 MCP 连接与工具详情；模型尾缀思考档只读徽标见 `lib/agent/acp-model-thinking`，fast 类 boolean 在输入栏给可见开关（`findFastToggle` 单列，不进 secondary），其余 boolean 仍在 secondary；运行时切换器全量读 `BUILTIN_ACP_RUNTIMES`，合并配额概览与刷新，异常配额在头部展示告警图标；支持中途插话 `steerPrompt` 与溢出菜单会话操作；非 codex 走中性认证提示；生成式 UI 提交经 `handleGenerativeSubmit` 做线程归属校验后沿 `sendPrompt` 回到同一会话；消息列表统一通过 `useAcpActiveMessages` 读取包权威 feed） |
+| `AgentPanel` | 右侧 Agent 主面板（embedded 模式复用工作区辅助区的边框与关闭入口；壳 + 接线；配置项分类纯逻辑已出库 `lib/agent/acp-config-menu`；未下发 mode configOptions 时回退合成 `sessionModes` 并走 `session/set_mode`；「已连接」状态徽标可直接点击打开 MCP 连接与工具详情；模型尾缀思考档只读徽标见 `lib/agent/acp-model-thinking`，fast 类 boolean 在输入栏给可见开关（`findFastToggle` 单列，不进 secondary），其余 boolean 仍在 secondary；运行时切换器经 `useAcpRuntimeDiscovery` + `AgentRuntimeMenuGroups` 动态分组展示「本机可用」与「更多运行时」（Codex 优先「ChatGPT 原生」并在缺 CLI 时回落 `ChatGPT`，Claude 收敛为 `claude-sdk`），合并配额概览与刷新，异常配额在头部展示告警图标；支持中途插话 `steerPrompt` 与溢出菜单会话操作；非 codex 按运行时探测状态或中性提示完成认证；生成式 UI 提交经 `handleGenerativeSubmit` 做线程归属校验后沿 `sendPrompt` 回到同一会话；消息列表统一通过 `useAcpActiveMessages` 读取包权威 feed） |
+| `AgentRuntimeMenuGroups` | 分组运行时切换器菜单片段：顶部渲染「本机可用」（含状态徽标与一键刷新），底部渲染可折叠「更多运行时」（桥接/未安装/缺凭证） |
 | `AgentHeaderOverflowMenu` | 聊天头部 ⋯ 溢出菜单（新对话/清空/压缩上下文/分支对话/回退上一轮/模式切换/退出登录）；提供统一的「Code Mode」子菜单（`read-only` / `full` / `off`，默认开启 `read-only`；已连接时切换通过 MCP 2.0 `tools/list_changed` 热通知刷新目录）；Antigravity 下另展示可选「Full mode」免确认热开关 |
 | `AgentQuotaBadge` | 顶栏紧凑配额徽章（全运行时通用）：常驻展示最早到期（或低余量最紧迫）的单个额度窗口（如 `5h 82%` / `周 8%` / 余额），HoverCard 展开 5 小时与周额度进度条及精确重置倒计时/时刻，点击可直接刷新 |
 | `AgentRuntimeStatusBar` / `.test.ts` | 瞬态运行时状态条（目标胶囊 `threadGoal`、并行子代理 chip `activeSubagents`、可关闭供应商通知 `providerNotice`）；不写入持久化对话历史，三项全空时不占位 |

@@ -25,7 +25,7 @@ export function skillRoots(runtimeId: string | null, cwd: string | null, home = 
     roots.push({ directory: join(process.env.CODEX_HOME || join(home, '.codex'), 'skills'), source: 'Codex 用户技能' })
     add(home, '.agents', '用户共享技能')
     if (cwd) { add(cwd, '.agents', '工作区共享技能'); add(cwd, '.codex', 'Codex 工作区技能') }
-  } else if (runtimeId === 'claude' || runtimeId === 'claude-native') {
+  } else if (runtimeId === 'claude' || runtimeId === 'claude-native' || runtimeId === 'claude-sdk') {
     add(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), '.', 'Claude 用户技能')
     if (cwd) add(cwd, '.claude', 'Claude 工作区技能')
   } else if (runtimeId?.startsWith('opencode')) {

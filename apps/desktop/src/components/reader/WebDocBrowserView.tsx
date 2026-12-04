@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ExternalLink,
   FileText,
   Globe,
   Loader2,
+  Lock,
   MoreHorizontal,
   RefreshCw,
   Trash2,
@@ -64,6 +66,45 @@ function readHostBounds(el: HTMLElement | null): WebDocBrowserBounds {
     y: Math.max(0, Math.round(rect.top)),
     width: Math.max(0, Math.round(rect.width)),
     height: Math.max(0, Math.round(rect.height)),
+  }
+}
+
+interface HostIndicatorInfo {
+  host: string
+  kind: 'https' | 'local-http' | 'insecure-http'
+  tooltip: string
+}
+
+function parseHostIndicator(rawUrl: string): HostIndicatorInfo | null {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.host
+    if (!host) return null
+    if (parsed.protocol === 'https:') {
+      return {
+        host,
+        kind: 'https',
+        tooltip: 'HTTPS 隔离浏览（零本地权限；麦克风/摄像头/定位/剪贴板读取已默认拦截）',
+      }
+    }
+    if (parsed.protocol === 'http:') {
+      const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+      const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1'
+      return isLoopback
+        ? {
+            host,
+            kind: 'local-http',
+            tooltip: '本机回环 HTTP 隔离浏览（零本地权限）',
+          }
+        : {
+            host,
+            kind: 'insecure-http',
+            tooltip: '非加密 HTTP 连接（隔离浏览，不建议输入敏感凭据）',
+          }
+    }
+    return null
+  } catch {
+    return null
   }
 }
 
@@ -179,19 +220,29 @@ export function WebDocBrowserView({
     }
   }, [])
 
-  // 同步宿主容器几何尺寸与显隐
+  // 同步宿主容器几何尺寸与显隐（含应用快捷键缩放后的重排通知）
   useEffect(() => {
     syncBounds()
     const el = hostRef.current
     if (!el) return
+    let rafId = 0
+    const scheduleSyncBounds = () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        syncBounds()
+      })
+    }
     const ro = new ResizeObserver(syncBounds)
     ro.observe(el)
     window.addEventListener('resize', syncBounds)
-    const raf = requestAnimationFrame(syncBounds)
+    window.addEventListener('montree-app-zoom-changed', scheduleSyncBounds)
+    scheduleSyncBounds()
     return () => {
-      cancelAnimationFrame(raf)
+      if (rafId) cancelAnimationFrame(rafId)
       ro.disconnect()
       window.removeEventListener('resize', syncBounds)
+      window.removeEventListener('montree-app-zoom-changed', scheduleSyncBounds)
     }
   }, [obscured, syncBounds])
 
@@ -327,6 +378,8 @@ export function WebDocBrowserView({
     }
   }
 
+  const hostIndicator = parseHostIndicator(browserState.url || pageUrl)
+
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="web-doc-browser-mode">
       <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-2.5">
@@ -363,6 +416,26 @@ export function WebDocBrowserView({
           >
             {browserState.loading ? <X className="size-3.5" /> : <RefreshCw className="size-3.5" />}
           </Button>
+          {hostIndicator && (
+            <span
+              className={
+                hostIndicator.kind === 'insecure-http'
+                  ? 'ml-1 inline-flex max-w-[200px] shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400'
+                  : 'ml-1 inline-flex max-w-[200px] shrink-0 items-center gap-1 rounded border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground'
+              }
+              title={hostIndicator.tooltip}
+              data-testid="web-doc-browser-host-badge"
+            >
+              {hostIndicator.kind === 'https' ? (
+                <Lock className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : hostIndicator.kind === 'insecure-http' ? (
+                <AlertTriangle className="size-3 shrink-0" />
+              ) : (
+                <Globe className="size-3 shrink-0" />
+              )}
+              <span className="truncate">{hostIndicator.host}</span>
+            </span>
+          )}
           <span className="ml-1 min-w-0 truncate text-xs text-muted-foreground">
             {browserState.loading
               ? '正在加载原网页…'

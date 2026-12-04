@@ -43,8 +43,9 @@ import {
 } from '@/stores/app-settings-store'
 import { useEditorUiStore, type EditorViewMode } from '@/stores/editor-ui-store'
 import { useTranslationConfig } from '@/hooks/reader/useTranslationConfig'
+import { useAcpRuntimeDiscovery } from '@/hooks/agent/useAcpRuntimeDiscovery'
 import { AgentAuthDialog } from '@/components/agent/AgentAuthDialog'
-import { MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES } from '@/lib/agent/acp-runtimes'
+import { findMontreeAcpRuntime } from '@/lib/agent/acp-runtimes'
 import { TRANSLATION_LOWEST_THOUGHT, TRANSLATION_DEFAULT_THOUGHT } from '@/lib/agent/translation-config'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -178,9 +179,16 @@ export function SettingsDialog({
   const aiTabActive = open && activeTab === 'ai'
   const readerTabActive = open && activeTab === 'reader'
   const translationConfig = useTranslationConfig(aiTabActive)
-  const translationRuntimeOptions = BUILTIN_ACP_RUNTIMES.map((runtime) => ({ value: runtime.id, name: runtime.name }))
+  const { catalog: runtimeCatalog } = useAcpRuntimeDiscovery({
+    enabled: aiTabActive,
+    autoAdoptPreferred: false,
+  })
+  const translationRuntimeOptions = runtimeCatalog.all.map((runtime) => ({ value: runtime.id, name: runtime.name }))
   if (!translationRuntimeOptions.some((runtime) => runtime.value === translationConfig.runtimeId)) {
-    translationRuntimeOptions.push({ value: translationConfig.runtimeId, name: translationConfig.runtimeId })
+    translationRuntimeOptions.push({
+      value: translationConfig.runtimeId,
+      name: findMontreeAcpRuntime(translationConfig.runtimeId)?.name ?? translationConfig.runtimeId,
+    })
   }
   const pdfOcrScale = useAppSettingsStore((state) => state.pdfOcrScale)
   const setPdfOcrScale = useAppSettingsStore((state) => state.setPdfOcrScale)

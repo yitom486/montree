@@ -195,6 +195,9 @@ if (failures === 0) {
 const INTENTIONALLY_EXCLUDED = new Set([
   'react', 'react-dom', 'scheduler', 'lucide-react', // @yitom/* 的 UI 依赖，主进程只用其纯逻辑入口
   '@napi-rs/canvas', // pdfjs 可选画布：主进程只读页面几何，不渲染
+  '@anthropic-ai/claude-agent-sdk-darwin',
+  '@anthropic-ai/claude-agent-sdk-linux',
+  '@anthropic-ai/claude-agent-sdk-win32', // Claude Agent SDK 平台内置 CLI 二进制（360–406 MB）：Montree 强制复用本机 claude CLI
 ])
 const closureMissing = new Set<string>()
 const resolveDependency = (name: string, fromDir: string): string | null => {

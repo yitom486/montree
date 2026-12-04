@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({
   BrowserWindow: class {},
   WebContentsView: class {},
+  app: {
+    getPath: vi.fn(() => '/tmp/downloads'),
+  },
   session: {
     fromPartition: vi.fn(),
   },
@@ -10,7 +13,9 @@ vi.mock('electron', () => ({
 
 import {
   clampWebDocBrowserZoom,
+  isAllowedWebDocBrowserNavigation,
   normalizeBrowserBounds,
+  scaleBoundsForZoom,
   shouldIgnoreLoadFailure,
   WEB_DOC_BROWSER_EXTRACT_SCRIPT,
   WEB_DOC_BROWSER_SNAPSHOT_SCRIPT,
@@ -42,5 +47,39 @@ describe('web-doc-browser-manager pure helpers', () => {
   it('ships valid self-contained read-only extract & snapshot scripts', () => {
     expect(() => new Function(`return ${WEB_DOC_BROWSER_EXTRACT_SCRIPT}`)).not.toThrow()
     expect(() => new Function(`return ${WEB_DOC_BROWSER_SNAPSHOT_SCRIPT}`)).not.toThrow()
+  })
+
+  it('scales CSS pixel bounds by owner zoomFactor and clamps to window content size', () => {
+    // 主窗口缩小至 0.913x 时，CSS 像素坐标更大，需乘 zoomFactor 回到窗口 DIP 并不得压出边界
+    expect(
+      scaleBoundsForZoom({ x: 220, y: 78, width: 880, height: 760 }, 0.913, [1280, 860]),
+    ).toEqual({ x: 201, y: 71, width: 803, height: 694 })
+
+    // 主窗口放大至 1.25x
+    expect(
+      scaleBoundsForZoom({ x: 160, y: 60, width: 640, height: 500 }, 1.25, [1280, 860]),
+    ).toEqual({ x: 200, y: 75, width: 800, height: 625 })
+
+    // 1.0x 原样保留并夹紧超界宽高
+    expect(
+      scaleBoundsForZoom({ x: 300, y: 100, width: 1200, height: 900 }, 1.0, [1280, 860]),
+    ).toEqual({ x: 300, y: 100, width: 980, height: 760 })
+  })
+
+  it('enforces SSRF and loopback origin boundaries on browser navigation', () => {
+    expect(isAllowedWebDocBrowserNavigation('https://chatgpt.com/c/123')).toBe(true)
+    expect(isAllowedWebDocBrowserNavigation('http://169.254.169.254/latest/meta-data')).toBe(false)
+    expect(isAllowedWebDocBrowserNavigation('http://192.168.1.1/admin')).toBe(false)
+    expect(isAllowedWebDocBrowserNavigation('http://127.0.0.1:8080/')).toBe(false)
+    expect(isAllowedWebDocBrowserNavigation('file:///etc/passwd')).toBe(false)
+    expect(isAllowedWebDocBrowserNavigation('javascript:alert(1)')).toBe(false)
+
+    // 显式打开本地调试文档 origin 时放行同源页面，但拦截跨端口或其它本机服务
+    expect(
+      isAllowedWebDocBrowserNavigation('http://localhost:54321/docs', 'http://localhost:54321'),
+    ).toBe(true)
+    expect(
+      isAllowedWebDocBrowserNavigation('http://localhost:8080/secret', 'http://localhost:54321'),
+    ).toBe(false)
   })
 })

@@ -348,6 +348,9 @@ describe('window-owned ACP IPC', () => {
     expect((await invoke(a, ACP_V1_IPC.setMcpDocumentProfile, 'reader')).ok).toBe(true)
     expect(withAcpWindow(a.webContents, () => acpState.mcpDocumentProfile)).toBe('reader')
     expect(withAcpWindow(b.webContents, () => acpState.mcpDocumentProfile)).toBe('all')
+    const discovery = await invoke(a, ACP_V1_IPC.discoverRuntimes)
+    expect(discovery.ok).toBe(true)
+    expect(Array.isArray(discovery.value.runtimes)).toBe(true)
   })
 
   it('threads snapshot progress and AbortSignal cancellation between main and renderer', async () => {

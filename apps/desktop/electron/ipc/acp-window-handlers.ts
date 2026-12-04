@@ -20,6 +20,7 @@ import { handleSnapshotRequest } from '../services/acp/acp-bridges'
 import { ACP_ELICITATION_IPC, type ElicitationReply } from '../../contracts/acp-elicitation'
 import { cancelElicitations, openElicitationUrl, respondElicitation, setElicitationBridge } from '../services/acp/elicitation'
 import { onTranslationOutput, openTranslationOutput, isTranslationOutputPermission } from '../services/acp/mcp/translation-tools'
+import { discoverMontreeLocalRuntimes } from '../services/acp/runtimes'
 
 const registered = new WeakSet<AcpContext>()
 
@@ -260,6 +261,16 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(IPC.ACP_PROMPT, (event, payload: AcpPromptPayload) => withAcpWindow(event.sender, () => sessionError(payload.sessionId) ?? promptAcp(payload)))
   ipcMain.handle(IPC.ACP_CANCEL, (event, payload: AcpCancelPayload) => withAcpWindow(event.sender, () => sessionError(payload.sessionId) ?? cancelAcp(payload)))
   ipcMain.handle(IPC.ACP_SET_CONFIG_OPTION, (event, payload: AcpSetConfigOptionPayload) => withAcpWindow(event.sender, () => sessionError(payload.sessionId) ?? setAcpConfigOption(payload)))
+  ipcMain.handle(ACP_V1_IPC.discoverRuntimes, async () => {
+    try {
+      return ok(await discoverMontreeLocalRuntimes())
+    } catch (error) {
+      return err({
+        code: 'ACP_PROTOCOL_ERROR',
+        message: error instanceof Error ? error.message : '探测本机 Agent 运行时失败',
+      })
+    }
+  })
   ipcMain.handle(ACP_V1_IPC.getCapabilities, (event) => withAcpWindow(event.sender, () => ok(getAcpV1Capabilities())))
   ipcMain.handle(ACP_V1_IPC.logout, (event) => withAcpWindow(event.sender, () => logoutAcp()))
   ipcMain.handle(ACP_V1_IPC.setMode, (event, payload: { sessionId: string; modeId: string }) => withAcpWindow(event.sender, () => sessionError(payload?.sessionId) ?? setAcpSessionMode(payload)))

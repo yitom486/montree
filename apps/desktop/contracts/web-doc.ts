@@ -108,3 +108,71 @@ export interface WebDocBrowserAPI {
   clearSession: () => Promise<Result<void, AppError>>
   onState: (callback: (state: WebDocBrowserState) => void) => () => void
 }
+
+const TRANSIENT_AUTH_HOST_PATTERNS = [
+  /^accounts\.google\./i,
+  /^(?:login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|idmsa\.apple\.com|auth\.openai\.com|challenges\.cloudflare\.com)$/i,
+  /\.(?:auth0\.com|okta\.com)$/i,
+]
+
+const TRANSIENT_AUTH_PATH_PATTERNS = [
+  /\/(?:signin|sign-in|login|log-in|logout|signout|oauth2?|authorize|callback|auth|sso|saml|challenge|checkpoint|verify|captcha|cdn-cgi|servicelogin)(?:\/|$)/i,
+  /\/accounts\/(?:setsid|checkconnection)(?:\/|$)/i,
+]
+
+const SENSITIVE_HISTORY_QUERY_KEYS = new Set([
+  'token',
+  'access_token',
+  'id_token',
+  'refresh_token',
+  'code',
+  'state',
+  'nonce',
+  'session',
+  'sid',
+  'sig',
+  'signature',
+  'auth',
+  'key',
+  'api_key',
+  'apikey',
+  'password',
+  'passwd',
+  'secret',
+  'ticket',
+  'samlresponse',
+  'continue',
+])
+
+/** 判定 URL 是否为登录、OAuth 跳转、人机验证等临时中转页（不应写入最近浏览历史）。 */
+export function isTransientWebDocAuthUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim())
+    if (!['http:', 'https:'].includes(parsed.protocol)) return true
+    const host = parsed.hostname.toLowerCase()
+    if (TRANSIENT_AUTH_HOST_PATTERNS.some((re) => re.test(host))) {
+      return true
+    }
+    const path = parsed.pathname.toLowerCase()
+    return TRANSIENT_AUTH_PATH_PATTERNS.some((re) => re.test(path))
+  } catch {
+    return true
+  }
+}
+
+/** 过滤中转页并剥离敏感凭据/回调 query 参数后，返回可落入历史记录的纯净 URL。 */
+export function sanitizeWebDocHistoryUrl(rawUrl: string): string | null {
+  if (isTransientWebDocAuthUrl(rawUrl)) return null
+  try {
+    const parsed = new URL(rawUrl.trim())
+    parsed.hash = ''
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SENSITIVE_HISTORY_QUERY_KEYS.has(key.toLowerCase())) {
+        parsed.searchParams.delete(key)
+      }
+    }
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}

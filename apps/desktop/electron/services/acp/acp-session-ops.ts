@@ -1,4 +1,5 @@
 import { getSessionErrorClassifier, requestSessionWithResources } from './session-open'
+import { readAcpProxySettings } from './acp-proxy-service'
 import { resolvePromptMode } from './native-binding'
 import type { AppError } from '@yitom/contracts'
 import { err, ok, type Result, isWslPath, windowsToLinuxPath } from '@yitom/contracts'
@@ -632,8 +633,13 @@ export async function getAcpQuota(payload?: {
       runtimeId === acpState.runtimeId && acpState.status === 'connected'
         ? requireAgent()
         : null
+    const proxySettings = await readAcpProxySettings().catch(() => undefined)
     const probed = await adapter.probeQuota({
+      runtimeId,
       sessionId,
+      force: payload?.force,
+      env: process.env,
+      ...(proxySettings ? { proxySettings } : {}),
       ...(liveAgent?.ok
         ? {
             requestAgent: <T = unknown>(method: string, params?: unknown) =>

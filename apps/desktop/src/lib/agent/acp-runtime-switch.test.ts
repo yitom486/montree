@@ -16,12 +16,15 @@ import {
 } from '@yitom/contracts'
 import {
   MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
+  buildMontreeRuntimeCatalog,
+  formatAcpAvailabilityBadge,
   formatAcpRuntimeTitle,
   formatAcpSupportTierLabel,
   isCodexRuntimeId,
   mergeAcpRuntimeMetadata,
   normalizeAcpRuntimeId,
 } from './acp-runtimes'
+import type { AcpRuntimeDiscoverySnapshot } from '../../../contracts/acp'
 import {
   selectActiveThreadAgentSessionId,
   selectThreadsForRuntime,
@@ -237,8 +240,8 @@ describe('ACP 运行时切换：状态联动语义', () => {
   })
 
   it('多运行时连续切换：A→B→C 各自建专属线程，隔离且回切恢复', () => {
-    // 真实模板 id（与 BUILTIN_ACP_RUNTIMES / findBuiltinAcpRuntime 一致）
-    const RUNTIME_B = 'claude'
+    // 真实模板 id（Claude 收敛为 claude-sdk，兼容旧 id 自动归一化）
+    const RUNTIME_B = 'claude-sdk'
     const RUNTIME_C = 'gemini'
     // codex 起点已由 freshMainThread 建好
     const codexThreadId = useAcpUiStore.getState().activeThreadId
@@ -290,12 +293,11 @@ describe('ACP 运行时切换：状态联动语义', () => {
     expect(useAcpUiStore.getState().threads.length).toBe(countAfterFirst)
   })
 
-  it('BUILTIN 运行时模板契约：10 项可 spawn 的 command/args（含 codex 默认、原生传输与原生 Antigravity）', () => {
+  it('BUILTIN 运行时模板契约：9 项策展运行时与 ID 归一化（ChatGPT 原生优先 + Claude 收敛 SDK）', () => {
     expect(BUILTIN_ACP_RUNTIMES.map((rt) => rt.id)).toEqual([
-      'codex-acp',
       'codex-native',
-      'claude',
-      'claude-native',
+      'codex-acp',
+      'claude-sdk',
       'gemini',
       'copilot',
       'opencode',
@@ -303,12 +305,16 @@ describe('ACP 运行时切换：状态联动语义', () => {
       'deepseek',
       'antigravity-cli',
     ])
+    expect(BUILTIN_ACP_RUNTIMES.find((rt) => rt.id === 'codex-native')?.name).toBe('ChatGPT 原生')
+    expect(BUILTIN_ACP_RUNTIMES.find((rt) => rt.id === 'claude-sdk')?.name).toBe('Claude')
     expect(isCodexRuntimeId('codex-acp')).toBe(true)
     expect(isCodexRuntimeId('codex-native')).toBe(true)
-    expect(isCodexRuntimeId('claude-native')).toBe(false)
+    expect(isCodexRuntimeId('claude-sdk')).toBe(false)
     const agy = BUILTIN_ACP_RUNTIMES.find((rt) => rt.id === 'antigravity-cli')
     expect(agy).toMatchObject({ name: 'Antigravity', command: 'agy', args: ['acp'] })
     expect(normalizeAcpRuntimeId('agy')).toBe('antigravity-cli')
+    expect(normalizeAcpRuntimeId('claude')).toBe('claude-sdk')
+    expect(normalizeAcpRuntimeId('claude-native')).toBe('claude-sdk')
     const codex = BUILTIN_ACP_RUNTIMES.find((rt) => rt.id === DEFAULT_ACP_RUNTIME_ID)
     expect(codex).toBeDefined()
     for (const rt of BUILTIN_ACP_RUNTIMES) {
@@ -353,32 +359,172 @@ describe('ACP 运行时切换：状态联动语义', () => {
     ).toBe(true)
   })
 
-  it('合入 live SDK 运行时的 supportTier 与 verifiedVersions，同时保持 10 个策展运行时且不注入历史条目', () => {
+  it('合入 live SDK 运行时的 supportTier 与 verifiedVersions，同时保持 9 个策展运行时且不注入历史条目', () => {
     const live = [
       { id: 'codex-acp', name: 'ChatGPT', description: 'codex', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier1-verified', verifiedVersions: ['2.2.2'] },
       { id: 'codex-native', name: 'Codex (Native)', description: 'codex native', command: 'codex', args: ['app-server'], requiredEnvKeys: [], supportTier: 'experimental' },
       { id: 'claude', name: 'Claude', description: 'claude', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier2-contract', verifiedVersions: ['0.91.0'] },
       { id: 'claude-native', name: 'Claude (Native)', description: 'claude native', command: 'claude', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
       { id: 'gemini', name: 'Gemini', description: 'gemini', command: 'gemini', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
-      { id: 'claude-sdk', name: 'Claude SDK', description: 'sdk', command: 'claude', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
+      { id: 'claude-sdk', name: 'Claude SDK', description: 'sdk', command: 'claude', args: [], requiredEnvKeys: [], supportTier: 'tier1-verified', verifiedVersions: ['0.3.336'] },
       { id: 'agy', name: 'Legacy', description: 'legacy', command: 'bunx', args: [], requiredEnvKeys: [], supportTier: 'tier1-verified', verifiedVersions: ['0.1.26'] },
       { id: 'antigravity-cli', name: 'Antigravity', description: 'native', command: 'agy', args: ['acp'], requiredEnvKeys: [], supportTier: 'tier2-contract' },
       { id: 'opencode-v2', name: 'OpenCode v2', description: 'v2', command: 'opencode', args: [], requiredEnvKeys: [], supportTier: 'experimental' },
     ]
     const merged = mergeAcpRuntimeMetadata(BUILTIN_ACP_RUNTIMES, live as never)
     expect(merged).toHaveLength(BUILTIN_ACP_RUNTIMES.length)
-    expect(merged.some((r) => r.id === 'opencode-v2' || r.id === 'agy' || r.id === 'claude-sdk')).toBe(false)
+    expect(merged.some((r) => r.id === 'opencode-v2' || r.id === 'agy' || r.id === 'claude-native' || r.id === 'claude')).toBe(false)
     const codex = merged.find((r) => r.id === 'codex-acp')!
     expect(codex.supportTier).toBe('tier1-verified')
     expect(codex.verifiedVersions).toEqual(['2.2.2'])
     expect(formatAcpSupportTierLabel(codex.supportTier)).toBe('已验证')
     expect(formatAcpRuntimeTitle(codex)).toContain('2.2.2')
     expect(merged.find((r) => r.id === 'codex-native')?.supportTier).toBe('experimental')
-    expect(merged.find((r) => r.id === 'claude-native')?.supportTier).toBe('experimental')
+    expect(merged.find((r) => r.id === 'claude-sdk')?.supportTier).toBe('tier1-verified')
     const agy = merged.find((r) => r.id === 'antigravity-cli')!
     expect(agy.supportTier).toBe('tier2-contract')
     expect(formatAcpSupportTierLabel(agy.supportTier)).toBeNull()
     expect(formatAcpSupportTierLabel('experimental')).toBe('实验')
+  })
+
+  it('buildMontreeRuntimeCatalog：动态分组本机可用与更多运行时，并在缺失本机 codex 时平滑回退 ChatGPT', () => {
+    const makeDiscovery = (codexNativeReady: boolean): AcpRuntimeDiscoverySnapshot => ({
+      checkedAt: 1000,
+      runtimes: [
+        {
+          id: 'codex-native',
+          name: 'Codex',
+          description: 'native',
+          launchKind: 'native-cli',
+          availability: codexNativeReady ? 'ready' : 'not_installed',
+          installed: codexNativeReady,
+          ...(codexNativeReady ? { commandPath: '/usr/local/bin/codex' } : {}),
+          looksLoggedIn: codexNativeReady,
+          hasAuthFile: codexNativeReady,
+          hasApiKeyEnv: false,
+        },
+        {
+          id: 'codex-acp',
+          name: 'ChatGPT',
+          description: 'bridge',
+          launchKind: 'bunx-bridge',
+          availability: 'bridge_fallback',
+          installed: true,
+          looksLoggedIn: true,
+          hasAuthFile: true,
+          hasApiKeyEnv: false,
+        },
+        {
+          id: 'claude-sdk',
+          name: 'Claude',
+          description: 'sdk',
+          launchKind: 'sdk',
+          availability: 'needs_auth',
+          installed: true,
+          sdkInstalled: true,
+          commandPath: '/usr/local/bin/claude',
+          looksLoggedIn: false,
+          hasAuthFile: false,
+          hasApiKeyEnv: false,
+        },
+        {
+          id: 'deepseek',
+          name: 'DeepSeek',
+          description: 'dsh',
+          launchKind: 'bunx-bridge',
+          availability: 'blocked',
+          installed: true,
+          looksLoggedIn: false,
+          hasAuthFile: false,
+          hasApiKeyEnv: false,
+          blocker: '未检测到 DEEPSEEK_API_KEY',
+        },
+        {
+          id: 'gemini',
+          name: 'Gemini',
+          description: 'gemini',
+          launchKind: 'acp-cli',
+          availability: 'not_installed',
+          installed: false,
+          looksLoggedIn: false,
+          hasAuthFile: false,
+          hasApiKeyEnv: false,
+        },
+      ],
+    })
+
+    // 1. 检测到本机 codex：ChatGPT 原生进入「本机可用」，隐藏冗余 codex-acp
+    const nativeCatalog = buildMontreeRuntimeCatalog({
+      discovery: makeDiscovery(true),
+      selectedRuntimeId: 'codex-native',
+    })
+    expect(nativeCatalog.preferredChatGptRuntimeId).toBe('codex-native')
+    expect(nativeCatalog.codexNativeAvailable).toBe(true)
+    expect(nativeCatalog.available.map((r) => r.id)).toEqual(['codex-native', 'claude-sdk'])
+    expect(nativeCatalog.available[0]?.name).toBe('ChatGPT 原生')
+    expect(nativeCatalog.more.some((r) => r.id === 'codex-acp')).toBe(false)
+    expect(nativeCatalog.more.map((r) => r.id)).toContain('gemini')
+    expect(nativeCatalog.more.map((r) => r.id)).toContain('deepseek')
+    expect(formatAcpAvailabilityBadge(nativeCatalog.available[0]!)).toEqual({ label: '就绪', tone: 'ready' })
+    expect(formatAcpAvailabilityBadge(nativeCatalog.available[1]!)).toEqual({ label: '需登录', tone: 'warn' })
+
+    // 2. 未检测到本机 codex：回退显示 ChatGPT (codex-acp) 在「更多运行时」
+    const fallbackCatalog = buildMontreeRuntimeCatalog({
+      discovery: makeDiscovery(false),
+      selectedRuntimeId: 'codex-acp',
+    })
+    expect(fallbackCatalog.preferredChatGptRuntimeId).toBe('codex-acp')
+    expect(fallbackCatalog.codexNativeAvailable).toBe(false)
+    expect(fallbackCatalog.more[0]?.id).toBe('codex-acp')
+    expect(fallbackCatalog.more[0]?.name).toBe('ChatGPT')
+    expect(fallbackCatalog.available.map((r) => r.id)).toEqual(['claude-sdk'])
+
+    // 3. 开启兼容模式：即使本机有 codex，仍使用 codex-acp
+    const compatCatalog = buildMontreeRuntimeCatalog({
+      discovery: makeDiscovery(true),
+      selectedRuntimeId: 'codex-acp',
+      preferCodexAcpBridge: true,
+    })
+    expect(compatCatalog.preferredChatGptRuntimeId).toBe('codex-acp')
+    expect(compatCatalog.more.some((r) => r.id === 'codex-acp')).toBe(true)
+    expect(compatCatalog.all.some((r) => r.id === 'codex-native')).toBe(false)
+
+    // 4. 当前选中 codex-acp 且未开兼容模式：仍保留已选项避免下拉失配
+    const keepSelectedCatalog = buildMontreeRuntimeCatalog({
+      discovery: makeDiscovery(true),
+      selectedRuntimeId: 'codex-acp',
+      preferCodexAcpBridge: false,
+    })
+    expect(keepSelectedCatalog.all.some((r) => r.id === 'codex-native')).toBe(true)
+    expect(keepSelectedCatalog.all.some((r) => r.id === 'codex-acp')).toBe(true)
+  })
+
+  it('adoptDetectedDefaultRuntime 仅在未显式选定且空会话时静默采用默认运行时', () => {
+    // 1. 空白默认线程：允许从 codex-acp 静默切换为 codex-native
+    useAcpUiStore.setState({
+      runtimeSelectionExplicit: false,
+      preferCodexAcpBridge: false,
+      selectedRuntimeId: DEFAULT_ACP_RUNTIME_ID,
+    })
+    const initialCount = useAcpUiStore.getState().threads.length
+    useAcpUiStore.getState().adoptDetectedDefaultRuntime('codex-native')
+    expect(useAcpUiStore.getState().selectedRuntimeId).toBe('codex-native')
+    expect(useAcpUiStore.getState().runtimeSelectionExplicit).toBe(false)
+    expect(useAcpUiStore.getState().threads.length).toBe(initialCount)
+
+    // 2. 已有实质消息：不覆盖既有会话归属
+    freshMainThread()
+    useAcpUiStore.setState({ runtimeSelectionExplicit: false, preferCodexAcpBridge: false })
+    useAcpUiStore.getState().appendUserMessage('已有历史消息')
+    useAcpUiStore.getState().adoptDetectedDefaultRuntime('codex-native')
+    expect(useAcpUiStore.getState().selectedRuntimeId).toBe(DEFAULT_ACP_RUNTIME_ID)
+
+    // 3. 显式选择后：不覆写
+    freshMainThread()
+    useAcpUiStore.getState().setSelectedRuntimeId('codex-acp')
+    expect(useAcpUiStore.getState().runtimeSelectionExplicit).toBe(true)
+    useAcpUiStore.getState().adoptDetectedDefaultRuntime('codex-native')
+    expect(useAcpUiStore.getState().selectedRuntimeId).toBe('codex-acp')
   })
 })
 

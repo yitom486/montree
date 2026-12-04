@@ -17,6 +17,7 @@ import {
 } from '../../../contracts/resource-slots'
 import { resolveAppIconPath } from '../app-paths'
 import { getWindowSession } from '../../window/window-session'
+import { attachExternalPopupGuards, hardenExternalWebSession } from '../web-doc/browser-session-security'
 import {
   getResourceSlot,
   removeResourceSlot,
@@ -36,8 +37,21 @@ interface ManagedResourceBrowser {
   topInset: number
   bottomInset: number
   overlayVisible: boolean
+  pendingUrl: string | null
   didFailCurrentNavigation: boolean
   loadError: ResourceBrowserLoadError | null
+}
+
+/**
+ * 清理默认 Chromium UA 中的 `Electron/<ver>` 与 `Montree/<ver>` 标识，
+ * 避免依赖浏览器特征校验的外文电子书站点（如 OpenResty `__diamwall` / Cloudflare JS 挑战）直接拦截或返回空白页。
+ */
+export function sanitizeExternalBrowserUserAgent(ua: string): string {
+  return ua
+    .replace(/\s+(?:Electron|Montree)\/[^\s]+/gi, '')
+    .replace(/^(?:Electron|Montree)\/[^\s]+\s*/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
 }
 
 const MIN_WEB_VIEW_ZOOM_FACTOR = 0.5
@@ -97,9 +111,10 @@ function getManagedState(managed: ManagedResourceBrowser): ResourceBrowserState 
   const wc = managed.webView.webContents
   const rawUrl = wc.isDestroyed() ? '' : wc.getURL()
   const currentUrl =
-    !rawUrl || rawUrl.startsWith('chrome-error://')
+    managed.pendingUrl ||
+    (!rawUrl || rawUrl.startsWith('chrome-error://')
       ? managed.loadError?.validatedUrl || slot.lastVisitedUrl || slot.entryUrl
-      : rawUrl
+      : rawUrl)
   return {
     slot,
     currentUrl,
@@ -131,8 +146,14 @@ function syncViewBounds(managed: ManagedResourceBrowser): void {
     return
   }
   const [contentWidth, contentHeight] = managed.chromeWindow.getContentSize()
-  const y = Math.max(0, managed.topInset)
-  const height = Math.max(0, contentHeight - y - Math.max(0, managed.bottomInset))
+  const zoomFactor =
+    typeof managed.chromeWindow.webContents?.getZoomFactor === 'function'
+      ? managed.chromeWindow.webContents.getZoomFactor()
+      : 1
+  const safeZoom = typeof zoomFactor === 'number' && Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1
+  const y = Math.max(0, Math.round(managed.topInset * safeZoom))
+  const bottom = Math.max(0, Math.round(managed.bottomInset * safeZoom))
+  const height = Math.max(0, contentHeight - y - bottom)
   managed.webView.setBounds({
     x: 0,
     y,
@@ -282,19 +303,42 @@ function attachWebViewListeners(managed: ManagedResourceBrowser, partition: stri
     return { action: 'deny' }
   })
 
+  wc.on('did-create-window', (childWindow) => {
+    attachExternalPopupGuards(childWindow, {
+      partition,
+      isAllowedNavigation: (u) => Boolean(normalizeResourceHttpUrl(u)),
+      isAllowedPopup: (u) => /^https:\/\//i.test(u) && Boolean(normalizeResourceHttpUrl(u)),
+    })
+  })
+
   wc.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
     if (isMainFrame && /^https?:\/\//i.test(url)) {
+      managed.pendingUrl = url
       managed.didFailCurrentNavigation = false
       managed.loadError = null
       syncViewBounds(managed)
+      emitBrowserState(managed)
+    }
+  })
+
+  wc.on('did-redirect-navigation', (_event, url, _isInPlace, isMainFrame) => {
+    if (isMainFrame && /^https?:\/\//i.test(url)) {
+      managed.pendingUrl = url
+      emitBrowserState(managed)
     }
   })
 
   wc.on('did-start-loading', () => emitBrowserState(managed))
-  wc.on('did-stop-loading', () => emitBrowserState(managed))
+  wc.on('did-stop-loading', () => {
+    if (!wc.isDestroyed() && !wc.isLoadingMainFrame?.()) {
+      managed.pendingUrl = null
+    }
+    emitBrowserState(managed)
+  })
   wc.on('page-title-updated', () => emitBrowserState(managed))
 
   wc.on('did-navigate', (_event, url, httpResponseCode) => {
+    managed.pendingUrl = null
     if (!managed.didFailCurrentNavigation && /^https?:\/\//i.test(url)) {
       managed.loadError = null
       syncViewBounds(managed)
@@ -312,6 +356,7 @@ function attachWebViewListeners(managed: ManagedResourceBrowser, partition: stri
 
   wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
     if (!isMainFrame) return
+    managed.pendingUrl = null
     const slot = getResourceSlot(managed.slotId)
     if (slot?.rememberLastUrl && shouldRememberLastVisitedUrl(url)) {
       updateResourceSlotLastVisitedUrl(managed.slotId, url)
@@ -320,12 +365,14 @@ function attachWebViewListeners(managed: ManagedResourceBrowser, partition: stri
   })
 
   wc.on('did-finish-load', () => {
+    managed.pendingUrl = null
     syncViewBounds(managed)
     emitBrowserState(managed)
   })
 
   wc.on('did-fail-load', (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return
+    managed.pendingUrl = null
     managed.didFailCurrentNavigation = true
     managed.loadError = {
       errorCode,
@@ -365,6 +412,12 @@ export async function openSlotBrowser(
   }
 
   await applySlotProxy(slot)
+  const ses = session.fromPartition(slot.partition)
+  hardenExternalWebSession(ses)
+  if (typeof ses.getUserAgent === 'function' && typeof ses.setUserAgent === 'function') {
+    const cleanedUa = sanitizeExternalBrowserUserAgent(ses.getUserAgent())
+    if (cleanedUa) ses.setUserAgent(cleanedUa)
+  }
   ensureDownloadHandler(slot.id, slot.partition)
 
   const iconPath = resolveAppIconPath()
@@ -402,6 +455,8 @@ export async function openSlotBrowser(
   const chromeWcId = chromeWindow.webContents.id
   const viewWcId = webView.webContents.id
 
+  const initialUrl = (slot.rememberLastUrl && slot.lastVisitedUrl) || slot.entryUrl
+
   const managed: ManagedResourceBrowser = {
     slotId: slot.id,
     chromeWindow,
@@ -412,6 +467,7 @@ export async function openSlotBrowser(
     topInset: DEFAULT_TOP_INSET,
     bottomInset: 0,
     overlayVisible: false,
+    pendingUrl: initialUrl,
     didFailCurrentNavigation: false,
     loadError: null,
   }
@@ -442,7 +498,6 @@ export async function openSlotBrowser(
   syncViewBounds(managed)
   loadChromeRenderer(chromeWindow, slot.id)
 
-  const initialUrl = (slot.rememberLastUrl && slot.lastVisitedUrl) || slot.entryUrl
   void webView.webContents.loadURL(initialUrl).catch(() => undefined)
 
   return ok(slot)
@@ -494,14 +549,18 @@ export async function executeSlotBrowserCommand(
       wc.reload()
       return ok(undefined)
     case 'stop':
-      wc.stop()
+      managed.pendingUrl = null
+      if (typeof wc.stop === 'function') wc.stop()
       emitBrowserState(managed)
       return ok(undefined)
     case 'home': {
       const slot = getResourceSlot(slotId)
       if (!slot) return err({ code: 'FILE_NOT_FOUND', message: '未找到指定外部资源槽位' })
       managed.loadError = null
+      managed.pendingUrl = slot.entryUrl
+      if (typeof wc.stop === 'function') wc.stop()
       syncViewBounds(managed)
+      emitBrowserState(managed)
       void wc.loadURL(slot.entryUrl).catch(() => undefined)
       return ok(undefined)
     }
@@ -511,7 +570,10 @@ export async function executeSlotBrowserCommand(
         return err({ code: 'INVALID_ARGUMENT', message: '网址无效，仅支持 http / https 链接' })
       }
       managed.loadError = null
+      managed.pendingUrl = normalized
+      if (typeof wc.stop === 'function') wc.stop()
       syncViewBounds(managed)
+      emitBrowserState(managed)
       void wc.loadURL(normalized).catch(() => undefined)
       return ok(undefined)
     }
@@ -566,6 +628,10 @@ export async function resetResourceSlot(slotId: string): Promise<Result<Resource
   const managed = activeBrowsers.get(slotId)
   if (managed && !managed.chromeWindow.isDestroyed() && !managed.webView.webContents.isDestroyed()) {
     managed.loadError = null
+    managed.pendingUrl = updated.entryUrl
+    if (typeof managed.webView.webContents.stop === 'function') {
+      managed.webView.webContents.stop()
+    }
     syncViewBounds(managed)
     void managed.webView.webContents.loadURL(updated.entryUrl).catch(() => undefined)
     emitBrowserState(managed)

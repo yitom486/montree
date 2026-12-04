@@ -71,6 +71,8 @@ export const useAcpUiStore = create<AcpUiStore>()(
         selectedRuntimeId: state.selectedRuntimeId,
         mcpCodeMode: state.mcpCodeMode,
         antigravityTrustMontreeMcp: state.antigravityTrustMontreeMcp,
+        preferCodexAcpBridge: state.preferCodexAcpBridge,
+        runtimeSelectionExplicit: state.runtimeSelectionExplicit,
         preferredConfigByRuntime: state.preferredConfigByRuntime,
         activeThreadId: state.activeThreadId,
         chatScrollByThread: state.chatScrollByThread,
@@ -128,6 +130,11 @@ export const useAcpUiStore = create<AcpUiStore>()(
           persistedRuntimeId || activeRuntimeId
         const selectedRuntimeId =
           persistedSelected === activeRuntimeId ? persistedSelected : activeRuntimeId
+        const rawExplicit = (p as { runtimeSelectionExplicit?: unknown }).runtimeSelectionExplicit
+        const runtimeSelectionExplicit =
+          typeof rawExplicit === 'boolean'
+            ? rawExplicit
+            : Boolean(selectedRuntimeId && selectedRuntimeId !== DEFAULT_ACP_RUNTIME_ID)
         return {
           ...current,
           ...p,
@@ -138,6 +145,8 @@ export const useAcpUiStore = create<AcpUiStore>()(
           selectedRuntimeId,
           mcpCodeMode: normalizeMontreeMcpCodeMode(p.mcpCodeMode),
           antigravityTrustMontreeMcp: p.antigravityTrustMontreeMcp === true,
+          preferCodexAcpBridge: p.preferCodexAcpBridge === true,
+          runtimeSelectionExplicit,
           preferredConfigByRuntime,
           prompting: false,
           composerFocusNonce: 0,

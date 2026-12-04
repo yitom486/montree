@@ -49,12 +49,21 @@ export function formatQuotaShortWindowLabel(win: AcpQuotaLimitWindow): string {
   return label.slice(0, 4) || '额度'
 }
 
-/** 将窗口标签本地化为悬浮卡标题（如 5 小时额度 / 周额度） */
+export function formatQuotaShortGroupPrefix(group?: string): string {
+  const trimmed = group?.trim()
+  if (!trimmed) return ''
+  if (/^gemini/i.test(trimmed)) return 'Gemini'
+  if (/claude/i.test(trimmed) && /gpt/i.test(trimmed)) return 'Claude/GPT'
+  return trimmed.replace(/\s+models?$/i, '').trim()
+}
+
+/** 将窗口标签本地化为悬浮卡标题（如 5 小时额度 / 周额度 / 月额度） */
 export function formatQuotaWindowTitle(win: AcpQuotaLimitWindow): string {
   const mins = win.windowDurationMins
   if (typeof mins === 'number' && Number.isFinite(mins) && mins > 0) {
     if (mins === 300) return '5 小时额度'
     if (mins === 10_080) return '周额度'
+    if (mins >= 40_000 && mins <= 45_000) return '月额度'
     if (mins < 1440) return `${Math.round(mins / 60)} 小时额度`
     if (mins <= 11_000) return `${Math.round(mins / 1440)} 天额度`
   }
@@ -62,6 +71,9 @@ export function formatQuotaWindowTitle(win: AcpQuotaLimitWindow): string {
   if (/^5\s*h(\s*limit)?$/i.test(label)) return '5 小时额度'
   if (/^week(ly)?(\s*limit)?$|^7\s*d(\s*limit)?$/i.test(label)) return '周额度'
   if (/^month(ly)?(\s*limit)?$/i.test(label)) return '月额度'
+  if (/^sonnet\s+weekly$/i.test(label)) return 'Sonnet 周额度'
+  if (/^opus\s+weekly$/i.test(label)) return 'Opus 周额度'
+  if (/^extra\s+usage$/i.test(label)) return '额外用量'
   return label || '使用额度'
 }
 
@@ -168,6 +180,9 @@ export function resolveQuotaBadgeSummary(
 ): QuotaBadgeSummary | null {
   if (!quota) return null
   const windows = collectQuotaWindows(quota)
+  if ((quota.status === 'unavailable' || quota.status === 'unknown') && windows.length === 0 && !quota.credits) {
+    return null
+  }
   const selectedWindow = pickBadgeQuotaWindow(windows, nowMs)
   const hasAlertStatus =
     quota.status === 'warning' ||
@@ -184,10 +199,12 @@ export function resolveQuotaBadgeSummary(
   }
 
   if (selectedWindow) {
+    const distinctGroups = new Set(windows.map((w) => w.group?.trim()).filter(Boolean))
+    const groupPrefix = distinctGroups.size > 1 ? formatQuotaShortGroupPrefix(selectedWindow.group) : ''
     const shortLabel = formatQuotaShortWindowLabel(selectedWindow)
     const pct = Math.max(0, Math.min(100, Math.round(selectedWindow.percentLeft)))
     return {
-      pillText: `${shortLabel} ${pct}%`,
+      pillText: groupPrefix ? `${groupPrefix} ${shortLabel} ${pct}%` : `${shortLabel} ${pct}%`,
       isAlert,
       severity,
       selectedWindow,

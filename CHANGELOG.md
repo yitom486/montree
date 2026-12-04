@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+- **Agent 动态运行时探测、轻量 Claude SDK 与统一配额升级（`@yitom/acp-client@0.4.4`）**：
+  - 升级 `@yitom/acp-client` 至 `0.4.4` 并接入轻量级 `@anthropic-ai/claude-agent-sdk`（复用宿主探测的本机 `claude` CLI）；新增零子进程本地运行时探测（`discoverLocalRuntimes`），运行时切换菜单与设置页按可用状态分组展示，优先使用 **ChatGPT 原生** 与 **Claude SDK**；
+  - 统一配额探测透传代理设置与 `runtimeId`，补齐 **OpenCode 2.x SQLite / OpenCode Go**（5 小时 / 周 / 月三窗口）、**Antigravity CLI**（`Gemini Models` + `Claude and GPT models` 双池分组）与 **Claude OAuth** 用量读取及自定义代理 `BASE_URL` 跳过保护；未登录或按量计费运行时以 `unavailable` 静默隐藏，消除「配额异常」误报，顶栏胶囊与下拉菜单同步中文化并支持多池/月额度展示。
+- **嵌入式网页浏览器安全加固**：为原网页模式、外部资源槽位与资讯源登录窗统一挂载默认拒绝权限策略与 OAuth 弹窗递归守卫（`browser-session-security`），并过滤在线文档浏览历史中的登录/验证临时中转页与敏感凭据 query 参数。
+- **外部资源槽位浏览窗体验修复**：切换入口或保存刷新时先中止挂起中的旧导航并即时同步 `pendingUrl` 与重定向地址、增加顶部细进度条；自动清理外部会话 UA 中的 `Electron/` 与 `Montree/` 标识；将操作提示改为顶栏下方内联通知条并动态下移 `WebContentsView` `topInset`，消除原生合成层对浮层 Toast 的裁切遮挡。
+
 ---
 
 ## [0.5.2] - 2026-12-04

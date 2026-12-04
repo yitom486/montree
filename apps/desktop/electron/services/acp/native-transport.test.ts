@@ -8,6 +8,7 @@ import type { AcpSessionUpdateEvent } from '@yitom/contracts'
 import { getAcpContext, forgetAcpContext, runInAcpContext } from './acp-context'
 import { getAcpState } from './acp-state'
 import { McpConnectionHealth } from './mcp/connection-health'
+import type { AgentTransportPort, LaunchAgentProcessRequest } from '@yitom/acp-client/plugin'
 import type { SpawnedAcpProcess } from './process-manager'
 
 type FakeChild = EventEmitter & {
@@ -25,7 +26,10 @@ const mocks = vi.hoisted(() => ({
   userDataDir: '',
   currentChild: null as FakeChild | null,
   currentHandle: null as SpawnedAcpProcess | null,
+  spawnSpy: vi.fn(),
   killSpy: vi.fn(),
+  sdkLaunchSpy: vi.fn(),
+  sdkKillSpy: vi.fn(),
   onOutgoingLine: null as null | ((line: Record<string, unknown>, child: FakeChild) => void),
 }))
 
@@ -82,6 +86,108 @@ vi.mock('./runtimes', async (original) => {
           }),
         }
       }
+      if (runtimeId === 'claude-sdk') {
+        let sdkAlive = true
+        return {
+          ...adapter,
+          resolveSpawnCommand: () => ({
+            command: '/fake/bin/claude',
+            args: [],
+          }),
+          transport: {
+            launch: (req: LaunchAgentProcessRequest) => {
+              mocks.sdkLaunchSpy(req.runtime.id, req.runtime.command)
+              return {
+                id: 'managed-claude-sdk-1',
+                runtimeId: req.runtime.id,
+                executionContext: req.executionContext,
+                profileTag: req.profileTag,
+                isAlive: () => sdkAlive,
+                kill: () => {
+                  if (sdkAlive) {
+                    sdkAlive = false
+                    mocks.sdkKillSpy(req.runtime.id)
+                  }
+                },
+                rawHandle: null,
+              }
+            },
+            connect: ({ handlers }: Parameters<AgentTransportPort['connect']>[0]) => {
+              let mode = 'default'
+              let model = 'claude-sonnet-4-6'
+              return {
+                endpoint: {
+                  request: async <T>(method: string, params?: unknown) => {
+                    const rec = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>
+                    if (method === 'initialize') {
+                      return {
+                        protocolVersion: 1,
+                        agentInfo: { name: 'claude-sdk-mock', version: '0.3.336' },
+                        agentCapabilities: { loadSession: true },
+                        authMethods: [],
+                      } as T
+                    }
+                    if (method === 'session/new') {
+                      return {
+                        sessionId: 'claude-sdk-sess-1',
+                        configOptions: [
+                          { configId: 'model', name: 'Model', type: 'select', currentValue: model },
+                          { configId: 'mode', name: 'Mode', type: 'select', currentValue: mode },
+                        ],
+                      } as T
+                    }
+                    if (method === 'session/set_config_option') {
+                      if (rec.configId === 'model' && typeof rec.value === 'string') model = rec.value
+                      if (rec.configId === 'mode' && typeof rec.value === 'string') mode = rec.value
+                      return {
+                        configOptions: [
+                          { configId: 'model', name: 'Model', type: 'select', currentValue: model },
+                          { configId: 'mode', name: 'Mode', type: 'select', currentValue: mode },
+                        ],
+                      } as T
+                    }
+                    if (method === 'session/prompt') {
+                      handlers.onSessionUpdate({
+                        sessionId: String(rec.sessionId ?? 'claude-sdk-sess-1'),
+                        update: {
+                          sessionUpdate: 'agent_message_chunk',
+                          content: { type: 'text', text: 'Claude SDK 直连答复' },
+                        },
+                      })
+                      return { stopReason: 'end_turn' } as T
+                    }
+                    throw new Error(`unexpected method: ${method}`)
+                  },
+                  requestWithActivity: async <T>(method: string, params: unknown) => {
+                    const rec = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>
+                    if (method === 'session/prompt') {
+                      handlers.onSessionUpdate({
+                        sessionId: String(rec.sessionId ?? 'claude-sdk-sess-1'),
+                        update: {
+                          sessionUpdate: 'agent_message_chunk',
+                          content: { type: 'text', text: 'Claude SDK 直连答复' },
+                        },
+                      })
+                      return { stopReason: 'end_turn' } as T
+                    }
+                    return {} as T
+                  },
+                  notify: async () => undefined,
+                  closeSessions: async () => [],
+                  createActivityController: () => ({
+                    touch: () => undefined,
+                    pause: () => () => undefined,
+                    dispose: () => undefined,
+                    signal: new AbortController().signal,
+                  }) as never,
+                },
+                releaseSession: () => undefined,
+                close: () => undefined,
+              }
+            },
+          },
+        }
+      }
       return adapter
     },
   }
@@ -93,6 +199,7 @@ vi.mock('./process-manager', async (original) => {
     ...actual,
     getLiveAcpProcess: () => undefined,
     spawnAcpProcess: (options: { runtime: { id: string }; onExit?: (code: number | null, signal: NodeJS.Signals | null) => void }) => {
+      mocks.spawnSpy(options.runtime.id)
       const stdin = new PassThrough()
       const stdout = new PassThrough()
       const stderr = new PassThrough()
@@ -727,9 +834,63 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
     }
   })
 
+  it('claude-sdk 通过 transport.launch 托管会话，跳过 spawnAcpProcess 并在断开时回收', async () => {
+    const scope = getAcpContext('claude-sdk-test')
+    mocks.spawnSpy.mockClear()
+    mocks.sdkLaunchSpy.mockClear()
+    mocks.sdkKillSpy.mockClear()
+    const tempHome = mkdtempSync(join(tmpdir(), 'montree-claude-sdk-'))
+    const updates: AcpSessionUpdateEvent[] = []
+    const unsub = runInAcpContext(scope, () => onAcpSessionUpdate((event) => updates.push(event)))
+    try {
+      const connected = await runInAcpContext(scope, () =>
+        connectAcp({ runtimeId: 'claude-sdk', cwd: tempHome }),
+      )
+      expect(connected.ok).toBe(true)
+      expect(mocks.spawnSpy).not.toHaveBeenCalled()
+      expect(mocks.sdkLaunchSpy).toHaveBeenCalledWith('claude-sdk', '/fake/bin/claude')
+      expect(runInAcpContext(scope, () => getAcpState().processHandle)).toBeNull()
+      expect(runInAcpContext(scope, () => getAcpState().managedTransportProcess)).not.toBeNull()
+
+      const updated = await runInAcpContext(scope, () =>
+        setAcpConfigOption({ sessionId: 'claude-sdk-sess-1', configId: 'model', value: 'claude-opus-4-6' }),
+      )
+      expect(updated.ok).toBe(true)
+      if (updated.ok) {
+        expect(updated.value.configOptions.find((opt) => opt.configId === 'model')?.currentValue).toBe('claude-opus-4-6')
+      }
+
+      const prompted = await runInAcpContext(scope, () =>
+        promptAcp({ sessionId: 'claude-sdk-sess-1', prompt: [{ type: 'text', text: 'hello' }] }),
+      )
+      expect(prompted).toEqual({ ok: true, value: { stopReason: 'end_turn' } })
+      expect(updates).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            sessionId: 'claude-sdk-sess-1',
+            update: expect.objectContaining({
+              sessionUpdate: 'agent_message_chunk',
+              content: { type: 'text', text: 'Claude SDK 直连答复' },
+            }),
+          }),
+        ]),
+      )
+
+      await runInAcpContext(scope, () => disconnectAcp('done'))
+      expect(mocks.sdkKillSpy).toHaveBeenCalledWith('claude-sdk')
+      expect(runInAcpContext(scope, () => getAcpState().managedTransportProcess)).toBeNull()
+      expect(runInAcpContext(scope, () => getAcpState().transportConn)).toBeNull()
+    } finally {
+      unsub()
+      forgetAcpContext(scope)
+      rmSync(tempHome, { recursive: true, force: true })
+    }
+  })
+
   it('缺少原生 CLI 时返回明确的中文安装引导文案', () => {
-    expect(buildMissingRuntimeCliMessage({ id: 'codex-native', name: 'Codex 原生', command: 'codex' })).toContain('codex login')
+    expect(buildMissingRuntimeCliMessage({ id: 'codex-native', name: 'ChatGPT 原生', command: 'codex' })).toContain('codex login')
     expect(buildMissingRuntimeCliMessage({ id: 'claude-native', name: 'Claude 原生', command: 'claude' })).toContain('claude login')
+    expect(buildMissingRuntimeCliMessage({ id: 'claude-sdk', name: 'Claude', command: 'claude' })).toContain('claude login')
     expect(buildMissingRuntimeCliMessage({ id: 'pi-native', name: 'Pi 原生', command: 'pi' })).toContain('Pi CLI')
   })
 })

@@ -21,7 +21,14 @@ import { AgentAgyInstallBanner } from '@/components/agent/AgentAgyInstallBanner'
 import { AgentHistoryMenu } from '@/components/agent/AgentHistoryMenu'
 import { AgentHeaderOverflowMenu } from '@/components/agent/AgentHeaderOverflowMenu'
 import { AgentResourcesDialog } from '@/components/agent/AgentResourcesDialog'
+import { AgentRuntimeMenuGroups } from '@/components/agent/AgentRuntimeMenuGroups'
 import { AgentQuotaBadge } from '@/components/agent/AgentQuotaBadge'
+import {
+  collectQuotaWindows,
+  formatQuotaResetText,
+  formatQuotaShortGroupPrefix,
+  formatQuotaWindowTitle,
+} from '@/lib/agent/agent-quota-format'
 import { AgentRuntimeStatusBar } from '@/components/agent/AgentRuntimeStatusBar'
 import { CompactConfigMenu } from '@/components/agent/CompactConfigMenu'
 import { AgentMessageList } from '@/components/agent/chat/AgentMessageList'
@@ -53,6 +60,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useAcpRuntimeDiscovery } from '@/hooks/agent/useAcpRuntimeDiscovery'
 import { useAcpSession } from '@/hooks/agent/useAcpSession'
 import { useHighlightTheme } from '@/hooks/preview/useHighlightTheme'
 import { cn } from '@/lib/utils'
@@ -66,12 +74,9 @@ import { isOk } from '@yitom/contracts'
 import type { AcpConfigOption, AcpProviderStatus, AcpProxySettings } from '@yitom/contracts'
 import {
   ANTIGRAVITY_RUNTIME_ID,
-  MONTREE_ACP_RUNTIMES as BUILTIN_ACP_RUNTIMES,
+  CLAUDE_SDK_RUNTIME_ID,
   findMontreeAcpRuntime as findBuiltinAcpRuntime,
-  formatAcpRuntimeTitle,
-  formatAcpSupportTierLabel,
   isCodexRuntimeId,
-  mergeAcpRuntimeMetadata,
 } from '@/lib/agent/acp-runtimes'
 
 interface AgentPanelProps {
@@ -254,18 +259,12 @@ export const AgentPanel = memo(function AgentPanel({
     )
   }, [suffixFast, suffixFastTarget, modelListedValues, modelCurrentValue, modelCatalog])
 
-  const { data: liveRuntimes } = useQuery({
-    queryKey: queryKeys.acpRuntimes,
-    queryFn: async () => {
-      const result = await acpApi.listRuntimes()
-      return isOk(result) ? result.value : []
-    },
-    staleTime: Infinity,
-  })
-  const runtimeOptions = useMemo(
-    () => mergeAcpRuntimeMetadata(BUILTIN_ACP_RUNTIMES, liveRuntimes),
-    [liveRuntimes],
-  )
+  const {
+    catalog,
+    discovery,
+    isDiscoveryFetching,
+    refreshDiscovery,
+  } = useAcpRuntimeDiscovery()
 
   const quotaQueryKey = queryKeys.acpQuota(
     view.selectedRuntimeId,
@@ -300,9 +299,15 @@ export const AgentPanel = memo(function AgentPanel({
     }
   }, [inspectionSessionId, queryClient, quotaQueryKey, view.selectedRuntimeId, view.status])
 
-  // 思考档与 fast 切换只发 listed id：无目标即不发起
+  const selectedDiscoveryEntry = useMemo(
+    () => discovery?.runtimes.find((entry) => entry.id === view.selectedRuntimeId) ?? null,
+    [discovery, view.selectedRuntimeId],
+  )
+
   const runtimeName =
-    findBuiltinAcpRuntime(view.selectedRuntimeId)?.name ?? view.selectedRuntimeId
+    catalog.all.find((rt) => rt.id === view.selectedRuntimeId)?.name ??
+    findBuiltinAcpRuntime(view.selectedRuntimeId)?.name ??
+    view.selectedRuntimeId
 
   /** Codex 专属能力：本机登录提示 / 自定义 API 同时适用于 codex-acp 与 codex-native 运行时 */
   const isCodexRuntime = isCodexRuntimeId(view.selectedRuntimeId)
@@ -310,11 +315,17 @@ export const AgentPanel = memo(function AgentPanel({
   useEffect(() => {
     let cancelled = false
     if (!isCodexRuntime) {
-      // 非 codex 运行时：无本机登录探测/自定义供应商，走中性提示；
-      // 具体认证方式由协议 authMethods 弹窗给出（adapter.probeAuth 回落中性）。
-      // TODO(下游 adapter 未就绪): claude/gemini/copilot/opencode/cursor-cli/deepseek/agy
-      // 专属 probeAuth/getSpawnEnv 落地后，此处按需补各家登录痕迹提示。
       setProviderStatus(null)
+      if (view.selectedRuntimeId === CLAUDE_SDK_RUNTIME_ID && selectedDiscoveryEntry) {
+        if (selectedDiscoveryEntry.availability === 'ready') {
+          setAuthHint('已检测到本机 Claude Code CLI 与登录状态，连接时将通过 Claude Agent SDK 驱动')
+        } else if (selectedDiscoveryEntry.availability === 'not_installed') {
+          setAuthHint('未检测到本机 claude CLI，请先安装 Claude Code 并在终端运行 claude login 后重试')
+        } else {
+          setAuthHint('已检测到本机 claude CLI，请先在终端运行 claude login 或配置 ANTHROPIC_API_KEY')
+        }
+        return
+      }
       setAuthHint(`当前运行时 ${runtimeName}：连接后按 Agent 指引完成认证`)
       return
     }
@@ -349,7 +360,7 @@ export const AgentPanel = memo(function AgentPanel({
     return () => {
       cancelled = true
     }
-  }, [isCodexRuntime, view.selectedRuntimeId, runtimeName])
+  }, [isCodexRuntime, view.selectedRuntimeId, runtimeName, selectedDiscoveryEntry])
 
   // 代理设置：全局一份，spawn Agent 子进程时注入；保存后需重新连接
   const [proxySettings, setProxySettings] = useState<AcpProxySettings | null>(null)
@@ -519,38 +530,14 @@ export const AgentPanel = memo(function AgentPanel({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-60">
-                <DropdownMenuLabel className="text-[10px] text-muted-foreground">
-                  切换 Agent 运行时
-                </DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={view.selectedRuntimeId}
-                  onValueChange={(val) => void switchRuntime(val)}
-                >
-                  {/* 运行时切换器：全量读 runtimeOptions（10 项合入 SDK tier 与版本元数据） */}
-                  {runtimeOptions.map((rt) => {
-                    const tierLabel = formatAcpSupportTierLabel(rt.supportTier)
-                    return (
-                      <DropdownMenuRadioItem
-                        key={rt.id}
-                        value={rt.id}
-                        title={formatAcpRuntimeTitle(rt)}
-                        className="text-xs flex items-center justify-between gap-2"
-                      >
-                        <span className="truncate">{rt.name}</span>
-                        <span className="ml-auto flex items-center gap-1.5 shrink-0">
-                          {tierLabel ? (
-                            <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
-                              {tierLabel}
-                            </span>
-                          ) : null}
-                          {rt.id === view.selectedRuntimeId && view.status === 'connected' ? (
-                            <span className="size-1.5 rounded-full bg-emerald-500" />
-                          ) : null}
-                        </span>
-                      </DropdownMenuRadioItem>
-                    )
-                  })}
-                </DropdownMenuRadioGroup>
+                <AgentRuntimeMenuGroups
+                  catalog={catalog}
+                  selectedRuntimeId={view.selectedRuntimeId}
+                  connected={view.status === 'connected'}
+                  refreshing={isDiscoveryFetching}
+                  onRefresh={() => void refreshDiscovery()}
+                  onSelect={(val) => void switchRuntime(val)}
+                />
 
                 {isCodexRuntime ? (
                   <>
@@ -572,7 +559,12 @@ export const AgentPanel = memo(function AgentPanel({
                   </>
                 ) : null}
 
-                {quotaData && (quotaData.account || quotaData.primaryWindow || quotaData.credits || quotaData.message) ? (
+                {quotaData &&
+                quotaData.status !== 'unavailable' &&
+                (quotaData.account ||
+                  quotaData.primaryWindow ||
+                  quotaData.credits ||
+                  quotaData.message) ? (
                   <>
                     <DropdownMenuSeparator />
                     <div className="px-2 py-1.5 text-[10.5px] text-muted-foreground">
@@ -595,17 +587,17 @@ export const AgentPanel = memo(function AgentPanel({
                           <RefreshCw className={cn('size-3', quotaRefreshing && 'animate-spin')} />
                         </button>
                       </div>
-                      {quotaData.primaryWindow ? (
-                        <p className="mt-1 truncate">
-                          {quotaData.primaryWindow.label}：剩余 {Math.round(quotaData.primaryWindow.percentLeft)}%
-                          {quotaData.primaryWindow.resetsAt ? `（重置 ${quotaData.primaryWindow.resetsAt}）` : ''}
-                        </p>
-                      ) : null}
-                      {quotaData.secondaryWindow ? (
-                        <p className="truncate">
-                          {quotaData.secondaryWindow.label}：剩余 {Math.round(quotaData.secondaryWindow.percentLeft)}%
-                        </p>
-                      ) : null}
+                      {collectQuotaWindows(quotaData).map((win, idx) => {
+                        const groupPrefix = win.group ? `${formatQuotaShortGroupPrefix(win.group)} · ` : ''
+                        const resetText = formatQuotaResetText(win.resetsAt)
+                        return (
+                          <p key={`${win.group ?? ''}-${win.label}-${idx}`} className="mt-0.5 truncate">
+                            {groupPrefix}
+                            {formatQuotaWindowTitle(win)}：剩余 {Math.round(win.percentLeft)}%
+                            {resetText ? `（${resetText}）` : ''}
+                          </p>
+                        )
+                      })}
                       {quotaData.credits ? (
                         <p className="truncate">
                           余额：{quotaData.credits.unlimited ? '无限' : `${quotaData.credits.balance ?? ''}${quotaData.credits.currency ? ` ${quotaData.credits.currency}` : ''}`}
@@ -898,33 +890,15 @@ export const AgentPanel = memo(function AgentPanel({
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-56">
-                  <DropdownMenuLabel className="text-[10px] text-muted-foreground">
-                    运行时
-                  </DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    value={view.selectedRuntimeId}
-                    onValueChange={(val) => void switchRuntime(val)}
-                  >
-                    {/* 底部设置内同源切换器：同样全量读 runtimeOptions */}
-                    {runtimeOptions.map((rt) => {
-                      const tierLabel = formatAcpSupportTierLabel(rt.supportTier)
-                      return (
-                        <DropdownMenuRadioItem
-                          key={rt.id}
-                          value={rt.id}
-                          title={formatAcpRuntimeTitle(rt)}
-                          className="text-xs flex items-center justify-between gap-2"
-                        >
-                          <span className="truncate">{rt.name}</span>
-                          {tierLabel ? (
-                            <span className="ml-auto rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
-                              {tierLabel}
-                            </span>
-                          ) : null}
-                        </DropdownMenuRadioItem>
-                      )
-                    })}
-                  </DropdownMenuRadioGroup>
+                  <AgentRuntimeMenuGroups
+                    catalog={catalog}
+                    selectedRuntimeId={view.selectedRuntimeId}
+                    connected={view.status === 'connected'}
+                    refreshing={isDiscoveryFetching}
+                    headerLabel="运行时（本机可用）"
+                    onRefresh={() => void refreshDiscovery()}
+                    onSelect={(val) => void switchRuntime(val)}
+                  />
 
                   <DropdownMenuSeparator />
                   {isCodexRuntime ? (
@@ -1140,12 +1114,18 @@ export const AgentPanel = memo(function AgentPanel({
         />
 
         {view.statusErrorCode === 'BUN_NOT_INSTALLED' ? (
-          <AgentBunInstallBanner onInstalled={() => void connect()} />
+          <AgentBunInstallBanner onInstalled={() => {
+            void refreshDiscovery()
+            void connect()
+          }} />
         ) : (view.selectedRuntimeId === ANTIGRAVITY_RUNTIME_ID || view.selectedRuntimeId === 'agy') &&
           (view.statusError?.includes('Antigravity CLI') ||
             view.statusError?.includes('未安装') ||
             view.statusError?.includes('agy')) ? (
-          <AgentAgyInstallBanner onInstalled={() => void connect()} />
+          <AgentAgyInstallBanner onInstalled={() => {
+            void refreshDiscovery()
+            void connect()
+          }} />
         ) : view.statusError ? (
           <p className="px-3 pb-2 text-[10px] text-destructive">{view.statusError}</p>
         ) : null}
@@ -1169,6 +1149,7 @@ export const AgentPanel = memo(function AgentPanel({
         onOpenChange={setProviderDialogOpen}
         onChanged={(status) => {
           setProviderStatus(status)
+          void refreshDiscovery()
           if (status.configured) {
             setAuthHint(
               `已启用自定义 API（${status.name ?? '自定义'} · ${status.model ?? ''}），连接时使用该 Key 认证`,

@@ -7,9 +7,11 @@ interface MockWebContentsInstance {
   emit: (event: string, ...args: unknown[]) => boolean
   isDestroyed: () => boolean
   close: () => void
+  stop: () => void
   loadURL: (url: string) => Promise<void>
   send: (channel: string, ...args: unknown[]) => void
   setWindowOpenHandler: (fn: unknown) => void
+  isLoadingMainFrame: () => boolean
   getZoomFactor: () => number
   setZoomFactor: (factor: number) => void
   getURL: () => string
@@ -60,9 +62,11 @@ const hoisted = vi.hoisted(() => {
       close: () => {
         destroyed = true
       },
+      stop: vi.fn(),
       loadURL: vi.fn().mockResolvedValue(undefined),
       send: vi.fn(),
       setWindowOpenHandler: vi.fn(),
+      isLoadingMainFrame: () => false,
       getZoomFactor: () => zoomFactor,
       setZoomFactor: vi.fn((factor: number) => {
         zoomFactor = factor
@@ -80,11 +84,21 @@ const hoisted = vi.hoisted(() => {
     }
   }
 
-  return { createdViews, makeEmitter, createMockWebContents }
+  const sessionMocks = {
+    permissionRequestHandlers: new Map<string, (wc: unknown, perm: string, cb: (ok: boolean) => void, details?: unknown) => void>(),
+    permissionCheckHandlers: new Map<string, (wc: unknown, perm: string, origin: string) => boolean>(),
+    devicePermissionHandlers: new Map<string, () => boolean>(),
+    partitions: new Map<string, Record<string, unknown>>(),
+  }
+
+  return { createdViews, makeEmitter, createMockWebContents, sessionMocks }
 })
 
 vi.mock('electron', () => {
   class MockBrowserWindow {
+    static getAllWindows() {
+      return []
+    }
     private destroyed = false
     private readonly events = hoisted.makeEmitter()
     private readonly wc = hoisted.createMockWebContents()
@@ -144,12 +158,30 @@ vi.mock('electron', () => {
       isPackaged: true,
     },
     session: {
-      fromPartition: () => ({
-        setProxy: vi.fn().mockResolvedValue(undefined),
-        listenerCount: () => 1,
-        on: vi.fn(),
-        webRequest: { onBeforeSendHeaders: vi.fn() },
-      }),
+      fromPartition: (partition: string) => {
+        let ses = hoisted.sessionMocks.partitions.get(partition)
+        if (!ses) {
+          ses = {
+            setProxy: vi.fn().mockResolvedValue(undefined),
+            getUserAgent: vi.fn(() => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Montree/1.0.0 Chrome/134.0.0.0 Electron/35.0.0 Safari/537.36'),
+            setUserAgent: vi.fn(),
+            listenerCount: () => 1,
+            on: vi.fn(),
+            webRequest: { onBeforeSendHeaders: vi.fn() },
+            setPermissionRequestHandler: vi.fn((fn) => {
+              if (fn) hoisted.sessionMocks.permissionRequestHandlers.set(partition, fn as never)
+            }),
+            setPermissionCheckHandler: vi.fn((fn) => {
+              if (fn) hoisted.sessionMocks.permissionCheckHandlers.set(partition, fn as never)
+            }),
+            setDevicePermissionHandler: vi.fn((fn) => {
+              if (fn) hoisted.sessionMocks.devicePermissionHandlers.set(partition, fn as never)
+            }),
+          }
+          hoisted.sessionMocks.partitions.set(partition, ses)
+        }
+        return ses
+      },
     },
     shell: {
       openExternal: vi.fn(),
@@ -190,7 +222,13 @@ vi.mock('./resource-slot-store', () => ({
   upsertResourceDownload: vi.fn(),
 }))
 
-import { disposeAllResourceBrowsers, openSlotBrowser } from './resource-browser-manager'
+import {
+  disposeAllResourceBrowsers,
+  executeSlotBrowserCommand,
+  getSlotBrowserState,
+  openSlotBrowser,
+  sanitizeExternalBrowserUserAgent,
+} from './resource-browser-manager'
 
 describe('resource-browser-manager', () => {
   beforeEach(() => {
@@ -203,6 +241,31 @@ describe('resource-browser-manager', () => {
     expect(opened.ok).toBe(true)
 
     expect(() => disposeAllResourceBrowsers()).not.toThrow()
+  })
+
+  it('hardens slot session permissions by denying media/clipboard-read/notifications/geolocation/openExternal', async () => {
+    const opened = await openSlotBrowser('slot-1', '/tmp/workspace')
+    expect(opened.ok).toBe(true)
+
+    const reqHandler = hoisted.sessionMocks.permissionRequestHandlers.get('persist:resource-slot-1')
+    const checkHandler = hoisted.sessionMocks.permissionCheckHandlers.get('persist:resource-slot-1')
+    const deviceHandler = hoisted.sessionMocks.devicePermissionHandlers.get('persist:resource-slot-1')
+    expect(typeof reqHandler).toBe('function')
+    expect(typeof checkHandler).toBe('function')
+    expect(typeof deviceHandler).toBe('function')
+
+    const cb = vi.fn()
+    for (const denied of ['media', 'clipboard-read', 'notifications', 'geolocation', 'openExternal']) {
+      reqHandler!({}, denied, cb, { requestingUrl: 'https://example.com/' })
+      expect(cb).toHaveBeenLastCalledWith(false)
+      expect(checkHandler!({}, denied, 'https://example.com')).toBe(false)
+    }
+    for (const allowed of ['clipboard-sanitized-write', 'fullscreen']) {
+      reqHandler!({}, allowed, cb, { requestingUrl: 'https://example.com/' })
+      expect(cb).toHaveBeenLastCalledWith(true)
+      expect(checkHandler!({}, allowed, 'https://example.com')).toBe(true)
+    }
+    expect(deviceHandler!()).toBe(false)
   })
 
   it('handles Ctrl+= / Ctrl+- / Ctrl+0 zoom on embedded webView within [0.5, 2.0]', async () => {
@@ -245,5 +308,58 @@ describe('resource-browser-manager', () => {
     }
     expect(viewWc.getZoomFactor()).toBe(0.5)
     expect(preventDefault).toHaveBeenCalled()
+  })
+
+  it('sanitizes Electron and Montree tokens from external browser User-Agent', () => {
+    const cleaned = sanitizeExternalBrowserUserAgent(
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Montree/1.0.2 Chrome/134.0.0.0 Electron/35.1.0 Safari/537.36',
+    )
+    expect(cleaned).toBe(
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+    )
+    expect(cleaned).not.toMatch(/Electron|Montree/)
+  })
+
+  it('cancels in-flight load and updates pending currentUrl immediately on home, navigate, and redirect', async () => {
+    const opened = await openSlotBrowser('slot-1', '/tmp/workspace')
+    expect(opened.ok).toBe(true)
+    const viewWc = hoisted.createdViews[0]!
+
+    const ses = hoisted.sessionMocks.partitions.get('persist:resource-slot-1') as {
+      setUserAgent: ReturnType<typeof vi.fn>
+    }
+    expect(ses.setUserAgent).toHaveBeenCalledWith(
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+    )
+
+    const navRes = await executeSlotBrowserCommand('slot-1', {
+      type: 'navigate',
+      url: 'https://z-lib.sk/',
+    })
+    expect(navRes.ok).toBe(true)
+    expect(viewWc.stop).toHaveBeenCalledTimes(1)
+    expect(viewWc.loadURL).toHaveBeenLastCalledWith('https://z-lib.sk/')
+
+    const pendingState = getSlotBrowserState('slot-1')
+    expect(pendingState.ok).toBe(true)
+    if (pendingState.ok) {
+      expect(pendingState.value.currentUrl).toBe('https://z-lib.sk/')
+    }
+
+    viewWc.emit('did-redirect-navigation', {}, 'https://1lib.sk/login', false, true)
+    const redirectedState = getSlotBrowserState('slot-1')
+    expect(redirectedState.ok).toBe(true)
+    if (redirectedState.ok) {
+      expect(redirectedState.value.currentUrl).toBe('https://1lib.sk/login')
+    }
+
+    const homeRes = await executeSlotBrowserCommand('slot-1', { type: 'home' })
+    expect(homeRes.ok).toBe(true)
+    expect(viewWc.stop).toHaveBeenCalledTimes(2)
+    const homePending = getSlotBrowserState('slot-1')
+    expect(homePending.ok).toBe(true)
+    if (homePending.ok) {
+      expect(homePending.value.currentUrl).toBe('https://example.com/')
+    }
   })
 })

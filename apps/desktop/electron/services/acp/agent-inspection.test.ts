@@ -57,6 +57,11 @@ describe('local skill inspection', () => {
       'Claude 用户技能',
       'Claude 工作区技能',
     ])
+    expect(skillRoots('claude-sdk', join(directory, 'workspace'), directory).map((root) => root.source)).toEqual([
+      'Montree 应用技能',
+      'Claude 用户技能',
+      'Claude 工作区技能',
+    ])
   })
 })
 

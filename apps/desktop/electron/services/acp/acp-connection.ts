@@ -819,6 +819,43 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
     proxyResult = buildAcpProxySpawnEnv(proxySettings)
   }
 
+  const permissionHandler = buildPermissionHandler(antigravity, gen)
+  const terminalApproval = getTerminalApprovalPolicy((permSessionId, params) => handlePermissionRequest(permSessionId, params))
+  const buildTransportHandlers = (): AgentTransportHandlers => ({
+    dialect: acpState.dialect ?? undefined,
+    getActiveSessionId: bindAcpContext(() => acpState.sessionId ?? undefined),
+    getWorkspaceRoot: bindAcpContext(() => acpState.workspaceRoot),
+    onPermission: bindAcpContext(permissionHandler),
+    onBeforeTerminalCreate: bindAcpContext(async (req) => {
+      const decision = await terminalApproval.authorize({
+        sessionId: req.sessionId,
+        command: req.command,
+        args: req.args,
+        cwd: req.cwd,
+        workspaceRoot: req.workspaceRoot,
+      })
+      return {
+        allowed: decision.allowed,
+        ...(decision.allowed ? {} : { reason: '用户拒绝运行终端命令' }),
+      }
+    }),
+    onElicitation: bindAcpContext(async ({ params, signal }) =>
+      requestElicitation(params as unknown as CreateElicitationRequest, signal),
+    ),
+    onElicitationComplete: bindAcpContext((params) => {
+      completeElicitation(params.elicitationId)
+    }),
+    onSessionUpdate: bindAcpContext((params) => emitSessionUpdate(params)),
+    onActivity: bindAcpContext((sessionId) => touchAcpSessionActivity(sessionId)),
+    onPauseActivity: bindAcpContext((sessionId) => pauseAcpSessionActivity(sessionId)),
+    hostCapabilities: {
+      readTextFile: true,
+      writeTextFile: true,
+      terminal: true,
+      elicitation: { form: true, url: true },
+    },
+  })
+
   try {
     // 冷启动才做 runtime 级副作用；温进程复用路径跳过，追求毫秒级重连。
     if (!warmHandle && adapter.onColdStart) {
@@ -829,107 +866,32 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
       }
     }
     if (currentAcpContext().closed || gen !== acpState.connectGeneration) throw new Error('Agent 连接已失效')
-    if (warmHandle) {
-      // 温进程复用：跳过 spawn，直接用原子进程 stdio 建新 SDK 连接并走握手
-      acpState.processHandle = warmHandle
-      watchProcessExit(warmHandle, gen)
-    } else {
-    acpState.processHandle = spawnAcpProcess({
-      runtime,
-      cwd,
-      env: {
-        ...customProviderEnv,
-        ...proxyResult.env,
-        // Runtime-specific configuration is prepared by the SDK.
-        ...nativeBinding.resourceEnv,
-      },
-      envRemove: proxyResult.envRemove,
-      profileTag: nativeBinding.profileTag,
-      onExit: () => {
-        if (gen !== acpState.connectGeneration) return
-        // connecting 阶段若直接调 disconnectAcp，会递增 connectGeneration，导致 catch
-        // 误判为“连接已被更新的请求取代”，吞掉 ENOENT / 早退诊断；只关闭 SDK 让握手立刻失败。
-        if (acpState.status === 'connecting') {
-          closeActiveConnectionNow()
-          return
-        }
-        if (acpState.status === 'connected' || acpState.status === 'awaiting_auth') {
-          const handle = acpState.processHandle
-          const reason = handle?.spawnErrorMessage
-            ?? withAcpEarlyExitDetail('Agent 进程已退出', getAcpEarlyExitStderrDetail(handle, Date.now()))
-          void disconnectAcp(reason)
-        }
-      },
-    })
-    }
 
-    if (gen !== acpState.connectGeneration) {
-      acpState.processHandle.kill()
+    if (adapter.transport?.launch) {
+      // SDK 托管传输（如 claude-sdk）：由 adapter.transport.launch 内部管理 CLI 生命周期，跳过 spawnAcpProcess。
       acpState.processHandle = null
-      return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
-    }
-
-    const processHandle = acpState.processHandle
-    const child = processHandle.child
-    if (!child.stdout || !child.stdin) {
-      processHandle.kill()
-      acpState.processHandle = null
-      setStatus('error', '子进程 stdio 不可用')
-      return err({ code: 'ACP_SPAWN_ERROR', message: '子进程 stdio 不可用' })
-    }
-
-    const permissionHandler = buildPermissionHandler(antigravity, gen)
-    const terminalApproval = getTerminalApprovalPolicy((permSessionId, params) => handlePermissionRequest(permSessionId, params))
-
-    if (adapter.transport) {
-      const managedProcess: ManagedAgentProcess = {
-        id: `${currentAcpContext().id}:${runtime.id}:${processHandle.spawnedAt}`,
-        runtimeId: runtime.id,
-        pid: child.pid,
-        executionContext: processHandle.executionContext,
-        profileTag: processHandle.profileTag,
-        bridgeVersion: processHandle.bridgeVersion,
-        isAlive: () => isSpawnedAcpProcessAlive(processHandle),
-        kill: () => processHandle.kill(),
-        rawHandle: child,
-      }
-      const handlers: AgentTransportHandlers = {
-        dialect: acpState.dialect ?? undefined,
-        getActiveSessionId: bindAcpContext(() => acpState.sessionId ?? undefined),
-        getWorkspaceRoot: bindAcpContext(() => acpState.workspaceRoot),
-        onPermission: bindAcpContext(permissionHandler),
-        onBeforeTerminalCreate: bindAcpContext(async (req) => {
-          const decision = await terminalApproval.authorize({
-            sessionId: req.sessionId,
-            command: req.command,
-            args: req.args,
-            cwd: req.cwd,
-            workspaceRoot: req.workspaceRoot,
-          })
-          return {
-            allowed: decision.allowed,
-            ...(decision.allowed ? {} : { reason: '用户拒绝运行终端命令' }),
-          }
-        }),
-        onElicitation: bindAcpContext(async ({ params, signal }) =>
-          requestElicitation(params as unknown as CreateElicitationRequest, signal),
-        ),
-        onElicitationComplete: bindAcpContext((params) => {
-          completeElicitation(params.elicitationId)
-        }),
-        onSessionUpdate: bindAcpContext((params) => emitSessionUpdate(params)),
-        onActivity: bindAcpContext((sessionId) => touchAcpSessionActivity(sessionId)),
-        onPauseActivity: bindAcpContext((sessionId) => pauseAcpSessionActivity(sessionId)),
-        hostCapabilities: {
-          readTextFile: true,
-          writeTextFile: true,
-          terminal: true,
-          elicitation: { form: true, url: true },
+      const managedProcess = adapter.transport.launch({
+        runtime,
+        cwd,
+        env: {
+          ...augmentEnvWithUserBinDirs(process.env),
+          ...customProviderEnv,
+          ...proxyResult.env,
+          ...nativeBinding.resourceEnv,
         },
+        envRemove: proxyResult.envRemove,
+        executionContext: payload.cwd && isWslPath(payload.cwd) ? 'wsl' : 'native',
+        profileTag: nativeBinding.profileTag,
+      })
+      acpState.managedTransportProcess = managedProcess
+      if (gen !== acpState.connectGeneration) {
+        managedProcess.kill()
+        acpState.managedTransportProcess = null
+        return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
       }
       acpState.transportConn = adapter.transport.connect({
         process: managedProcess,
-        handlers,
+        handlers: buildTransportHandlers(),
         runtimeId: runtime.id,
         clientInfo: { name: 'montree', version: app.getVersion() },
       })
@@ -937,32 +899,104 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
       acpState.sdkConn = null
       acpState.sdkStream = null
     } else {
-      // SDK 长驻连接：client({ name: 'montree' }).connect()，持有 ClientConnection。
-      // 回调经 onRequest/onNotification 注册；stdio 经 toWeb→ndJsonStream 桥接。
-      // SDK 调用沿用直迁形态，仅增参 runtimeId 供日志/隔离（sdk-client 签名向后兼容）。
-      const created = connectSdkClient(
-        child,
-        (sdk) => {
-          registerAcpClientHandlers(sdk, {
-            getWorkspaceRoot: () => acpState.workspaceRoot,
-            terminals: acpState.terminalManager,
-            getTerminalSessionSignal,
-            terminalApproval,
-            readSnapshot: handleSnapshotRequest,
-            dialect: acpState.dialect,
-            getActiveSessionId: () => acpState.sessionId,
-            onPermission: permissionHandler,
-            onSessionUpdate: (params) => emitSessionUpdate(params),
-            onActivity: touchAcpSessionActivity,
-            onPauseActivity: pauseAcpSessionActivity,
-          })
-        },
-        runtime.id,
-      )
-      acpState.transportConn = null
-      acpState.sdkApp = created.app
-      acpState.sdkConn = created.connection
-      acpState.sdkStream = created.streamHandle
+      if (warmHandle) {
+        // 温进程复用：跳过 spawn，直接用原子进程 stdio 建新 SDK 连接并走握手
+        acpState.processHandle = warmHandle
+        watchProcessExit(warmHandle, gen)
+      } else {
+        acpState.processHandle = spawnAcpProcess({
+          runtime,
+          cwd,
+          env: {
+            ...customProviderEnv,
+            ...proxyResult.env,
+            // Runtime-specific configuration is prepared by the SDK.
+            ...nativeBinding.resourceEnv,
+          },
+          envRemove: proxyResult.envRemove,
+          profileTag: nativeBinding.profileTag,
+          onExit: () => {
+            if (gen !== acpState.connectGeneration) return
+            // connecting 阶段若直接调 disconnectAcp，会递增 connectGeneration，导致 catch
+            // 误判为“连接已被更新的请求取代”，吞掉 ENOENT / 早退诊断；只关闭 SDK 让握手立刻失败。
+            if (acpState.status === 'connecting') {
+              closeActiveConnectionNow()
+              return
+            }
+            if (acpState.status === 'connected' || acpState.status === 'awaiting_auth') {
+              const handle = acpState.processHandle
+              const reason = handle?.spawnErrorMessage
+                ?? withAcpEarlyExitDetail('Agent 进程已退出', getAcpEarlyExitStderrDetail(handle, Date.now()))
+              void disconnectAcp(reason)
+            }
+          },
+        })
+      }
+
+      if (gen !== acpState.connectGeneration) {
+        acpState.processHandle.kill()
+        acpState.processHandle = null
+        return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
+      }
+
+      const processHandle = acpState.processHandle
+      const child = processHandle.child
+      if (!child.stdout || !child.stdin) {
+        processHandle.kill()
+        acpState.processHandle = null
+        setStatus('error', '子进程 stdio 不可用')
+        return err({ code: 'ACP_SPAWN_ERROR', message: '子进程 stdio 不可用' })
+      }
+
+      if (adapter.transport) {
+        const managedProcess: ManagedAgentProcess = {
+          id: `${currentAcpContext().id}:${runtime.id}:${processHandle.spawnedAt}`,
+          runtimeId: runtime.id,
+          pid: child.pid,
+          executionContext: processHandle.executionContext,
+          profileTag: processHandle.profileTag,
+          bridgeVersion: processHandle.bridgeVersion,
+          isAlive: () => isSpawnedAcpProcessAlive(processHandle),
+          kill: () => processHandle.kill(),
+          rawHandle: child,
+        }
+        acpState.transportConn = adapter.transport.connect({
+          process: managedProcess,
+          handlers: buildTransportHandlers(),
+          runtimeId: runtime.id,
+          clientInfo: { name: 'montree', version: app.getVersion() },
+        })
+        acpState.sdkApp = null
+        acpState.sdkConn = null
+        acpState.sdkStream = null
+      } else {
+        // SDK 长驻连接：client({ name: 'montree' }).connect()，持有 ClientConnection。
+        // 回调经 onRequest/onNotification 注册；stdio 经 toWeb→ndJsonStream 桥接。
+        // SDK 调用沿用直迁形态，仅增参 runtimeId 供日志/隔离（sdk-client 签名向后兼容）。
+        const created = connectSdkClient(
+          child,
+          (sdk) => {
+            registerAcpClientHandlers(sdk, {
+              getWorkspaceRoot: () => acpState.workspaceRoot,
+              terminals: acpState.terminalManager,
+              getTerminalSessionSignal,
+              terminalApproval,
+              readSnapshot: handleSnapshotRequest,
+              dialect: acpState.dialect,
+              getActiveSessionId: () => acpState.sessionId,
+              onPermission: permissionHandler,
+              onSessionUpdate: (params) => emitSessionUpdate(params),
+              onActivity: touchAcpSessionActivity,
+              onPauseActivity: pauseAcpSessionActivity,
+            })
+          },
+          runtime.id,
+        )
+        acpState.transportConn = null
+        acpState.sdkApp = created.app
+        acpState.sdkConn = created.connection
+        acpState.sdkStream = created.streamHandle
+      }
     }
 
     // _meta.parameterizedModelPicker=true（对齐 Zed 1.8.2-pre，根因见 zed-industries/zed#57571）：
@@ -1258,6 +1292,12 @@ export function detachSdkStreamNow(): void {
   }
   acpState.transportConn = null
   try {
+    acpState.managedTransportProcess?.kill()
+  } catch {
+    // 退出/竞态路径：忽略一切
+  }
+  acpState.managedTransportProcess = null
+  try {
     acpState.sdkStream?.dispose()
   } catch {
     // 退出/竞态路径：忽略一切
@@ -1306,6 +1346,15 @@ async function disconnectAcpNow(
 
   // 摘桥接：只吃掉垫层，保住温进程 stdio 给下次复用
   detachSdkStreamNow()
+
+  if (acpState.managedTransportProcess) {
+    try {
+      acpState.managedTransportProcess.kill()
+    } catch {
+      // 忽略清理异常
+    }
+    acpState.managedTransportProcess = null
+  }
 
   if (acpState.processHandle) {
     // 已死句柄与自定义原生传输一律回收；存活温进程默认保温（killProcess=false），下次同 runtime

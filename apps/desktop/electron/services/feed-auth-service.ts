@@ -1,9 +1,11 @@
 import { BrowserWindow, session, shell } from 'electron'
 import { feedAuthPartition, FEED_BROWSER_UA, type FeedAuthStatus, type FeedSourceId } from '../../contracts/feed'
+import { attachExternalPopupGuards, hardenExternalWebSession } from './web-doc/browser-session-security'
 
 function authSession(source: FeedSourceId): Electron.Session {
   const ses = session.fromPartition(feedAuthPartition(source))
   ses.setUserAgent(FEED_BROWSER_UA)
+  hardenExternalWebSession(ses)
   return ses
 }
 
@@ -150,6 +152,13 @@ export async function loginFeed(
   }
   win.webContents.on('will-navigate', guardNavigation)
   win.webContents.on('will-redirect', guardNavigation)
+  win.webContents.on('did-create-window', (childWindow) => {
+    attachExternalPopupGuards(childWindow, {
+      partition,
+      isAllowedNavigation: (u) => isAllowedOrigin(u, config.origins),
+      isAllowedPopup: (u) => /^https:\/\//i.test(u) && isAllowedOrigin(u, config.origins),
+    })
+  })
 
   let timer: ReturnType<typeof setInterval> | undefined
   let settled = false

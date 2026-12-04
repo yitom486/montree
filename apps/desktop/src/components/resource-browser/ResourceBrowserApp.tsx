@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   Download,
   Eraser,
   FolderOpen,
@@ -15,12 +16,10 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import { isOk } from '@yitom/contracts'
 import { resourceSlotsApi } from '@/api/resource-slots-api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Toaster } from '@/components/ui/sonner'
 import { cn } from '@/lib/utils'
 import type {
   ResourceBrowserState,
@@ -49,6 +48,36 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
   const [overlay, setOverlay] = useState<ActiveOverlay>(null)
   const [downloads, setDownloads] = useState<ResourceDownloadItem[]>([])
   const [bannerItem, setBannerItem] = useState<ResourceDownloadItem | null>(null)
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearNotice = useCallback(() => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current)
+      noticeTimerRef.current = null
+    }
+    setNotice(null)
+  }, [])
+
+  const showNotice = useCallback((kind: 'success' | 'error', text: string) => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current)
+      noticeTimerRef.current = null
+    }
+    setNotice({ kind, text })
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null
+      setNotice(null)
+    }, 4000)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current)
+      }
+    }
+  }, [])
 
   // 可编辑槽位表单（用于设置浮层与加载失败恢复卡）
   const [editName, setEditName] = useState('')
@@ -117,15 +146,16 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
   }, [addressEditing, slotId, syncEditableFields])
 
   const showBottomBar = Boolean(bannerItem && !overlay && !browserState?.loadError)
+  const showNoticeBar = Boolean(notice && !overlay && !browserState?.loadError)
 
   useEffect(() => {
     void resourceSlotsApi.browserCommand(slotId, {
       type: 'set-chrome-layout',
       overlayVisible: overlay !== null,
-      topInset: 48,
+      topInset: 48 + (showNoticeBar ? 32 : 0),
       bottomInset: showBottomBar ? 44 : 0,
     })
-  }, [overlay, showBottomBar, slotId])
+  }, [overlay, showBottomBar, showNoticeBar, slotId])
 
   const slotDownloads = useMemo(
     () => downloads.filter((item) => item.slotId === slotId),
@@ -140,7 +170,7 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
       url: addressInput,
     })
     if (!isOk(res)) {
-      toast.error(res.error.message)
+      showNotice('error', res.error.message)
     }
   }
 
@@ -160,12 +190,13 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
         customDownloadDir: editCustomDir,
       })
       if (!isOk(updated)) {
-        toast.error(updated.error.message)
+        showNotice('error', updated.error.message)
         return
       }
-      toast.success('已更新槽位配置（原会话容器与 Cookie 保留）')
+      showNotice('success', '已更新槽位配置（原会话容器与 Cookie 保留）')
       setOverlay(null)
       if (reloadToEntry) {
+        setAddressInput(updated.value.entryUrl)
         await resourceSlotsApi.browserCommand(slotId, { type: 'home' })
       }
     } finally {
@@ -176,26 +207,26 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
   const handleClearSession = async () => {
     const res = await resourceSlotsApi.clearSession(slotId)
     if (!isOk(res)) {
-      toast.error(res.error.message)
+      showNotice('error', res.error.message)
       return
     }
-    toast.success('已清除此槽位登录数据并刷新')
+    showNotice('success', '已清除此槽位登录数据并刷新')
   }
 
   const handleResetSlot = async () => {
     const res = await resourceSlotsApi.resetSlot(slotId)
     if (!isOk(res)) {
-      toast.error(res.error.message)
+      showNotice('error', res.error.message)
       return
     }
     setOverlay(null)
-    toast.success('已重置槽位并回到入口地址')
+    showNotice('success', '已重置槽位并回到入口地址')
   }
 
   const handleOpenDownloaded = async (filePath: string) => {
     const res = await resourceSlotsApi.openDownloadedFile({ filePath, slotId })
     if (!isOk(res)) {
-      toast.error(res.error.message)
+      showNotice('error', res.error.message)
     }
   }
 
@@ -203,10 +234,13 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground select-none">
-      <Toaster richColors closeButton position="top-right" />
-
       {/* 顶部受信任浏览器控制栏（48px，对应主进程 topInset=48） */}
-      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border/70 bg-sidebar px-2.5">
+      <header className="relative flex h-12 shrink-0 items-center gap-1.5 border-b border-border/70 bg-sidebar px-2.5">
+        {browserState?.loading ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-primary/20">
+            <div className="h-full w-1/3 animate-pulse bg-primary" />
+          </div>
+        ) : null}
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
             type="button"
@@ -324,6 +358,37 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
           </Button>
         </div>
       </header>
+
+      {/* 原生通知条（避免浮层 toast 被原生 WebContentsView 合成层裁切） */}
+      {notice && (
+        <div
+          data-testid="resource-browser-notice"
+          role="status"
+          className={cn(
+            'flex h-8 shrink-0 items-center justify-between gap-2 border-b px-3 text-xs',
+            notice.kind === 'error'
+              ? 'border-destructive/30 bg-destructive/15 text-destructive'
+              : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            {notice.kind === 'error' ? (
+              <AlertTriangle className="size-3.5 shrink-0" />
+            ) : (
+              <CheckCircle2 className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">{notice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearNotice}
+            aria-label="关闭提示"
+            className="rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 主区域：默认透明交给原生 WebContentsView 绘制；打开设置/下载或加载失败时由主进程隐藏 WebContentsView 并显示对应面板 */}
       <main className="relative min-h-0 flex-1 overflow-y-auto">

@@ -550,6 +550,7 @@ const acpElicitationAPI: AcpElicitationAPI = {
 }
 contextBridge.exposeInMainWorld('montreeAcpElicitation', acpElicitationAPI)
 const acpV1API: AcpV1API = {
+  discoverRuntimes: () => ipcRenderer.invoke(ACP_V1_IPC.discoverRuntimes),
   getCapabilities: () => ipcRenderer.invoke(ACP_V1_IPC.getCapabilities),
   logout: () => ipcRenderer.invoke(ACP_V1_IPC.logout),
   setSessionMode: payload => ipcRenderer.invoke(ACP_V1_IPC.setMode, payload),

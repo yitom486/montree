@@ -116,6 +116,10 @@ export interface AcpUiStore {
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
   mcpCodeMode: MontreeMcpCodeMode
   antigravityTrustMontreeMcp: boolean
+  /** 兼容模式：即使本机已安装 codex CLI，也使用 bunx codex-acp 桥接。 */
+  preferCodexAcpBridge: boolean
+  /** 用户是否已显式选择过运行时；未显式选过时可在首次探测到本机 codex 后自动切往 codex-native。 */
+  runtimeSelectionExplicit: boolean
   /**
    * Cursor 横杠 canonical 模型目录（内存态，不持久化）：
    * connect 成功写入，disconnect/切换清空。见 session-slice。
@@ -185,6 +189,8 @@ export interface AcpUiStore {
   insertComposerSelectionMarker: () => void
   setHistoryOpen: (open: boolean) => void
   setSelectedRuntimeId: (id: string) => void
+  setPreferCodexAcpBridge: (enabled: boolean) => void
+  adoptDetectedDefaultRuntime: (id: string) => void
   setStatus: (status: AcpConnectionStatus, errorMessage?: string, errorCode?: AppErrorCode) => void
   setSession: (sessionId: string | null, configOptions?: AcpConfigOption[]) => void
   setPromptMode: (mode: AcpPromptMode, reason?: string) => void
@@ -261,21 +267,39 @@ export interface AcpUiStore {
 }
 
 /**
- * 旧版持久化迁移：`agentSessionId`（单值）→ `agentSessionIds`（按运行时分桶）。
+ * 旧版持久化迁移：
+ * 1. `agentSessionId`（单值）→ `agentSessionIds`（按运行时分桶）；
+ * 2. 将 `'agy'` / `'claude'` / `'claude-native'` 迁移为当前规范化运行时与 sessionId 桶。
  */
 export function migrateLegacyThreadSessions(
   thread: AcpChatThread & { agentSessionId?: unknown },
 ): AcpChatThread {
   const legacy = thread.agentSessionId
-  const runtimeId = thread.runtimeId || DEFAULT_ACP_RUNTIME_ID
+  const rawRuntimeId = thread.runtimeId || DEFAULT_ACP_RUNTIME_ID
+  const trimmedRuntime = rawRuntimeId.trim()
+  const runtimeId =
+    trimmedRuntime === 'agy'
+      ? 'antigravity-cli'
+      : trimmedRuntime === 'claude' || trimmedRuntime === 'claude-native'
+        ? 'claude-sdk'
+        : trimmedRuntime || DEFAULT_ACP_RUNTIME_ID
+  const nextAgentSessionIds = {
+    ...(thread.agentSessionIds ??
+      (typeof legacy === 'string' && legacy.trim()
+        ? { [DEFAULT_ACP_RUNTIME_ID]: legacy }
+        : {})),
+  }
+  if (!nextAgentSessionIds['claude-sdk']) {
+    const legacyClaudeSession =
+      nextAgentSessionIds['claude-native']?.trim() || nextAgentSessionIds['claude']?.trim()
+    if (legacyClaudeSession) {
+      nextAgentSessionIds['claude-sdk'] = legacyClaudeSession
+    }
+  }
   const migrated: AcpChatThread = {
     ...thread,
     runtimeId,
-    agentSessionIds:
-      thread.agentSessionIds ??
-      (typeof legacy === 'string' && legacy.trim()
-        ? { [DEFAULT_ACP_RUNTIME_ID]: legacy }
-        : {}),
+    agentSessionIds: nextAgentSessionIds,
   }
   delete (migrated as unknown as Record<string, unknown>).agentSessionId
   return migrated
@@ -310,13 +334,21 @@ export function selectActiveThreadHasSubstantiveMessages(
   return thread.messages.some((m) => m.role !== 'system')
 }
 
+function canonicalRuntimeKey(runtimeId: string | undefined): string {
+  const trimmed = (runtimeId || DEFAULT_ACP_RUNTIME_ID).trim()
+  if (trimmed === 'agy') return 'antigravity-cli'
+  if (trimmed === 'claude' || trimmed === 'claude-native') return 'claude-sdk'
+  return trimmed || DEFAULT_ACP_RUNTIME_ID
+}
+
 /** 仅获取指定 Agent 运行时名下的会话线程列表（按更新时间降序） */
 export function selectThreadsForRuntime(
   threads: AcpChatThread[],
   runtimeId: string,
 ): AcpChatThread[] {
+  const target = canonicalRuntimeKey(runtimeId)
   return threads
-    .filter((t) => (t.runtimeId || DEFAULT_ACP_RUNTIME_ID) === runtimeId)
+    .filter((t) => canonicalRuntimeKey(t.runtimeId) === target)
     .sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
@@ -329,10 +361,11 @@ export function selectThreadsForWorkspaceAndRuntime(
   workspaceRoot: string | undefined,
   runtimeId: string,
 ): AcpChatThread[] {
+  const target = canonicalRuntimeKey(runtimeId)
   return threads
     .filter(
       (t) =>
-        (t.runtimeId || DEFAULT_ACP_RUNTIME_ID) === runtimeId &&
+        canonicalRuntimeKey(t.runtimeId) === target &&
         isSameWorkspace(t.workspaceRoot, workspaceRoot),
     )
     .sort((a, b) => b.updatedAt - a.updatedAt)

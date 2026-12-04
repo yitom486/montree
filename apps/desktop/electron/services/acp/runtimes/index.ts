@@ -7,22 +7,31 @@
  */
 import type { AcpAuthMethod, AcpProxySettings, CodexAuthPreflight } from '@yitom/contracts'
 import {
+  discoverLocalRuntimes,
   emptyAcpAuthPreflight,
   type AcpAgentCapabilities,
   type AcpAgentQuota,
   type AcpAuthPreflight,
   type AcpRuntimePlugin,
   type AppResourcePrep,
+  type LocalRuntimeProbeEntry,
 } from '@yitom/acp-client'
 import {
+  createClaudeSdkPlugin,
   getRuntimePlugin,
   type AgentTransportPort,
   type RuntimeDialectCapability,
   type RuntimeQuotaProbeOptions,
 } from '@yitom/acp-client/plugin'
-import { codexAdapter as localCodexAdapter } from './codex'
-import { resolveAgySpawnCommand } from './agy'
-import { deepseekAdapter as localDeepseekAdapter } from './deepseek'
+import type { AcpRuntimeDiscoveryEntry, AcpRuntimeDiscoverySnapshot } from '../../../../contracts/acp'
+import { augmentEnvWithUserBinDirs } from '../../bun-runtime'
+import { codexAdapter as localCodexAdapter, getAcpProviderStatus } from './codex'
+import { resolveAgyCliBin, resolveAgySpawnCommand } from './agy'
+import {
+  deepseekAdapter as localDeepseekAdapter,
+  probeDeepseekAuth,
+  resolveDeepseekSpawnBlocker,
+} from './deepseek'
 
 export interface GenericRuntimeAdapter {
   id: string
@@ -110,6 +119,9 @@ function withCodexCustomProvider(plugin: AcpRuntimePlugin): AcpRuntimeAdapter {
 
 const codexAdapter: AcpRuntimeAdapter = withCodexCustomProvider(getRuntimePlugin('codex-acp'))
 const codexNativeAdapter: AcpRuntimeAdapter = withCodexCustomProvider(getRuntimePlugin('codex-native'))
+const claudeSdkAdapter: AcpRuntimeAdapter = fromRuntimePlugin(
+  createClaudeSdkPlugin({ requireLocalCli: true }),
+)
 
 const antigravityCliAdapter: AcpRuntimeAdapter = {
   ...fromRuntimePlugin(getRuntimePlugin('antigravity-cli')),
@@ -124,14 +136,91 @@ const deepseekAdapter: AcpRuntimeAdapter = {
   ...localDeepseekAdapter,
 }
 
-/** Resolve host-owned overrides (Codex and DeepSeek credentials, Antigravity CLI path probing); all other ids delegate to the SDK plugin registry. */
+/** Resolve host-owned overrides (Codex and DeepSeek credentials, Antigravity CLI path probing, local-CLI-only Claude SDK); all other ids delegate to the SDK plugin registry. */
 export function getAcpRuntimeAdapter(runtimeId: string): AcpRuntimeAdapter {
   const normalized = runtimeId?.trim() ?? ''
   if (normalized === 'codex-acp') return codexAdapter
   if (normalized === 'codex-native') return codexNativeAdapter
+  if (normalized === 'claude-sdk') return claudeSdkAdapter
   if (normalized === 'deepseek') return deepseekAdapter
   if (normalized === 'antigravity-cli' || normalized === 'agy') return antigravityCliAdapter
   return fromRuntimePlugin(getRuntimePlugin(normalized))
+}
+
+function toDiscoveryEntry(
+  entry: LocalRuntimeProbeEntry,
+  env: NodeJS.ProcessEnv,
+): AcpRuntimeDiscoveryEntry {
+  let availability = entry.availability
+  let blocker = entry.blocker
+  let looksLoggedIn = entry.auth.looksLoggedIn
+  let hasAuthFile = entry.auth.hasAuthFile
+  let hasApiKeyEnv = entry.auth.hasApiKeyEnv
+
+  if (entry.id === 'deepseek') {
+    const deepseekAuth = probeDeepseekAuth()
+    hasAuthFile = deepseekAuth.hasAuthFile
+    hasApiKeyEnv = deepseekAuth.hasApiKeyEnv
+    looksLoggedIn = deepseekAuth.looksLoggedIn
+    const hostBlocker = resolveDeepseekSpawnBlocker(env)
+    blocker = hostBlocker ?? undefined
+    availability = blocker
+      ? 'blocked'
+      : entry.installed
+        ? 'bridge_fallback'
+        : 'not_installed'
+  }
+
+  return {
+    id: entry.id,
+    name: entry.name,
+    description: entry.description,
+    ...(entry.authHint ? { authHint: entry.authHint } : {}),
+    ...(entry.supportTier ? { supportTier: entry.supportTier } : {}),
+    ...(entry.verifiedVersions ? { verifiedVersions: entry.verifiedVersions } : {}),
+    launchKind: entry.launchKind,
+    availability,
+    installed: entry.installed,
+    ...(entry.commandPath ? { commandPath: entry.commandPath } : {}),
+    ...(entry.sdkInstalled !== undefined ? { sdkInstalled: entry.sdkInstalled } : {}),
+    looksLoggedIn,
+    hasAuthFile,
+    hasApiKeyEnv,
+    ...(blocker ? { blocker } : {}),
+  }
+}
+
+export async function discoverMontreeLocalRuntimes(): Promise<AcpRuntimeDiscoverySnapshot> {
+  const env = augmentEnvWithUserBinDirs(process.env)
+  const providerStatus = await getAcpProviderStatus().catch(() => ({ configured: false }))
+
+  const authOverrides: Record<string, () => AcpAuthPreflight> = {}
+  if (providerStatus.configured) {
+    const withCustomProvider = (runtimeId: string) => () => {
+      const base = getRuntimePlugin(runtimeId).auth?.probeAuth?.() ?? emptyAcpAuthPreflight()
+      return {
+        ...base,
+        hasApiKeyEnv: true,
+        looksLoggedIn: true,
+      }
+    }
+    authOverrides['codex-acp'] = withCustomProvider('codex-acp')
+    authOverrides['codex-native'] = withCustomProvider('codex-native')
+  }
+
+  const snapshot = discoverLocalRuntimes({
+    env,
+    customResolvers: {
+      'claude-sdk': () => claudeSdkAdapter.resolveSpawnCommand?.()?.command ?? null,
+      'antigravity-cli': () => resolveAgyCliBin({ env }),
+    },
+    authOverrides,
+  })
+
+  return {
+    checkedAt: snapshot.checkedAt,
+    runtimes: snapshot.runtimes.map((entry) => toDiscoveryEntry(entry, env)),
+  }
 }
 
 export {

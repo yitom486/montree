@@ -6,6 +6,7 @@ import type {
   AcpAvailableCommandItem,
   AcpForkMode,
   AcpForkSessionResult,
+  AcpRuntimeDiscoverySnapshot,
   AcpSessionModesState,
   AcpSessionPage,
   AcpSnapshotCancelEvent,
@@ -307,6 +308,13 @@ export const acpApi = {
       })
     }
     return api.value.installAgyCli()
+  },
+
+  async discoverRuntimes(): Promise<Result<AcpRuntimeDiscoverySnapshot, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.discoverRuntimes !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP 运行时探测接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.discoverRuntimes()
   },
 
   async getV1Capabilities(): Promise<Result<AcpV1Capabilities, AppError>> {

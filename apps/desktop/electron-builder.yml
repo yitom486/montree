@@ -51,6 +51,10 @@ files:
   - node_modules/@yitom/acp-client/**/*
   - node_modules/@agentclientprotocol/sdk/**/*
   - node_modules/zod/**/*
+  # Claude Agent SDK 纯 JS 控制外壳（约 5 MB）；刻意不收录 360–406 MB 平台内置二进制
+  # optionalDependencies，运行时通过 createClaudeSdkPlugin({ requireLocalCli: true }) 复用本机 claude CLI
+  - node_modules/@anthropic-ai/claude-agent-sdk/**/*
+  - '!node_modules/@anthropic-ai/claude-agent-sdk/**/*.map'
   # 官方 MCP SDK 与诊断端点使用的 Node HTTP 适配器
   - node_modules/@modelcontextprotocol/server/**/*
   - node_modules/@modelcontextprotocol/core/**/*

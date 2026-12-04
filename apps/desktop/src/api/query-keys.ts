@@ -16,6 +16,7 @@ export const queryKeys = {
   agentSkill: (threadId: string, sessionId: string | null, runtimeId: string, skillId: string | null) =>
     ['agent-skill', threadId, sessionId, runtimeId, skillId] as const,
   acpRuntimes: ['acp', 'runtimes'] as const,
+  acpRuntimeDiscovery: ['acp', 'runtime-discovery'] as const,
   acpQuota: (runtimeId: string, sessionId: string | null) =>
     ['acp', 'quota', runtimeId, sessionId ?? 'offline'] as const,
   appMeta: ['app', 'meta'] as const,

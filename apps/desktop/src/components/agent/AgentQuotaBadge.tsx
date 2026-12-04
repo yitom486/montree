@@ -83,37 +83,51 @@ export function AgentQuotaBadge({
 
         {summary.windows.length > 0 ? (
           <div className="mt-2.5 space-y-2.5">
-            {summary.windows.map((win, index) => {
-              const pct = Math.max(0, Math.min(100, Math.round(win.percentLeft)))
-              const resetText = formatQuotaResetText(win.resetsAt)
-              const barColor =
-                pct <= 5
-                  ? 'bg-destructive'
-                  : pct <= 20
-                    ? 'bg-amber-500'
-                    : 'bg-primary'
-              return (
-                <div key={`${win.label}-${index}`} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="truncate font-medium text-foreground/90">
-                      {formatQuotaWindowTitle(win)}
-                    </span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">
-                      剩余 {pct}%
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                    <div
-                      className={cn('h-full rounded-full transition-all', barColor)}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  {resetText ? (
-                    <p className="text-[10px] text-muted-foreground">{resetText}</p>
-                  ) : null}
-                </div>
+            {(() => {
+              const distinctGroups = new Set(
+                summary.windows.map((w) => w.group?.trim()).filter(Boolean),
               )
-            })}
+              const showGroupHeaders = distinctGroups.size > 1
+              return summary.windows.map((win, index) => {
+                const prevGroup = index > 0 ? summary.windows[index - 1]?.group?.trim() : undefined
+                const currGroup = win.group?.trim()
+                const renderGroupHeader = showGroupHeaders && Boolean(currGroup) && currGroup !== prevGroup
+                const pct = Math.max(0, Math.min(100, Math.round(win.percentLeft)))
+                const resetText = formatQuotaResetText(win.resetsAt)
+                const barColor =
+                  pct <= 5
+                    ? 'bg-destructive'
+                    : pct <= 20
+                      ? 'bg-amber-500'
+                      : 'bg-primary'
+                return (
+                  <div key={`${currGroup ?? ''}-${win.label}-${index}`} className="space-y-1">
+                    {renderGroupHeader ? (
+                      <p className="pt-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/80">
+                        {currGroup}
+                      </p>
+                    ) : null}
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate font-medium text-foreground/90">
+                        {formatQuotaWindowTitle(win)}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        剩余 {pct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={cn('h-full rounded-full transition-all', barColor)}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    {resetText ? (
+                      <p className="text-[10px] text-muted-foreground">{resetText}</p>
+                    ) : null}
+                  </div>
+                )
+              })
+            })()}
           </div>
         ) : null}
 
@@ -127,7 +141,14 @@ export function AgentQuotaBadge({
         ) : null}
 
         {quota.message ? (
-          <p className="mt-2 rounded-md bg-amber-500/10 px-2 py-1 text-[10.5px] leading-relaxed text-amber-700 dark:text-amber-400">
+          <p
+            className={cn(
+              'mt-2 rounded-md px-2 py-1 text-[10.5px] leading-relaxed',
+              quota.status === 'unavailable'
+                ? 'bg-muted text-muted-foreground'
+                : 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+            )}
+          >
             {quota.message}
           </p>
         ) : null}

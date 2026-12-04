@@ -111,7 +111,7 @@ test.describe('Codex 原生传输与 Wave 3 控制面 E2E', () => {
       await expect(panel).toBeVisible({ timeout: 15_000 })
 
       const runtimeTrigger = panel.locator('button[title*="点击切换 Agent 运行时"]')
-      await expect(runtimeTrigger).toContainText('Codex 原生')
+      await expect(runtimeTrigger).toContainText('ChatGPT 原生')
 
       // a. 连接 codex-native（通过 PATH shim 命中 mock-codex-app-server）
       await panel.locator('button[title="连接"]').click()
@@ -122,14 +122,14 @@ test.describe('Codex 原生传输与 Wave 3 控制面 E2E', () => {
       // b. 实时配额读取、手动刷新与低配额告警图标
       await runtimeTrigger.click()
       await expect(page.getByText('ChatGPT plus')).toBeVisible()
-      await expect(page.getByText(/5h limit：剩余 88%/)).toBeVisible()
-      await expect(page.getByText(/Weekly limit：剩余 75%/)).toBeVisible()
+      await expect(page.getByText(/5 小时额度：剩余 88%/)).toBeVisible()
+      await expect(page.getByText(/周额度：剩余 75%/)).toBeVisible()
       await page.waitForTimeout(250)
       await saveShot(page, info.outputPath('native-quota-dropdown.png'), 'native-quota-dropdown.png')
 
       await page.getByRole('button', { name: '刷新配额', exact: true }).click()
-      await expect(page.getByText(/5h limit：剩余 8%/)).toBeVisible()
-      await expect(page.getByText(/Weekly limit：剩余 40%/)).toBeVisible()
+      await expect(page.getByText(/5 小时额度：剩余 8%/)).toBeVisible()
+      await expect(page.getByText(/周额度：剩余 40%/)).toBeVisible()
 
       await page.keyboard.press('Escape')
       const quotaAlertIcon = panel.getByLabel('配额告警')
