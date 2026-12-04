@@ -8,6 +8,18 @@
 
 ---
 
+## [0.5.4-rc.1] - 2026-12-05
+
+- **双轨 Generative UI 升级（`@yitom/chat*@0.2.0`）**：
+  - **轨道 A — 零摩擦声明式交互 UI（`montree_render_ui`）**：新增文档无关的顶层只读 MCP 工具 `montree_render_ui`（含扁平零 `$ref` Schema、黄金 One-Shot 示例、自愈式纠错提示与 If-Then 正向触发策略），在聊天内直接渲染 19 类主题原生组件（`Stack`/`Grid`/`Card`/`Tabs`/`Metric`/`Table(可排序)`/`Chart`/`Timeline`/`CodeBlock`/`Select`/`Slider`/`Input`/`Checklist`/`Button` 等）与零依赖响应式 SVG 图表（`bar`/`line`/`area`/`pie`/`donut`），支持放大查看与结构化交互回传。
+  - **轨道 B — MCP Apps Host（SEP-1865）与升级版 React Artifact**：新增标准 `ui://` 沙箱宿主卡片（`McpAppCardLazy`，严格 `sandbox="allow-scripts"` + CSP 隔离 + 完整 JSON-RPC 2.0 握手、`tool-input`/`tool-result` 推送、实时主题同步、安全外链直通内置网页与人工确认回传）；`react-artifact` 运行时内置高频 `lucide-react` 图标（冷门图标自动容错降级）与浅色/深色/护眼三主题 CSS 变量令牌。
+- **聊天流式渲染提速与 SDK 解耦（`@yitom/*@0.2.0`）**：
+  - 彻底将 Montree 专属阅读器核心、标注与业务卡片迁回本仓本地工作区包（`@montree/contracts`、`@montree/reader-core`、`@montree/annotations`），`@yitom/chat*` 收敛为通用聊天 SDK 与扩展槽；
+  - `ChatMarkdown` 新增顶层段落前缀增量归一化缓存、按内容按需启用 Streamdown 插件子集（长文 120 帧流式渲染提速 ~2.4 倍）、未闭合围栏公式保护以及 Mermaid 生成中状态卡与语法失败源码兜底。
+- **应用内网页链接统一路由**：聊天回复、Markdown 预览、文档阅读区内的普通点击统一留在 Montree 原网页模式打开，按住 `Ctrl`/`Cmd` 点击交由系统默认浏览器打开，并持续拦截危险协议与主框架劫持。
+
+---
+
 ## [0.5.3] - 2026-12-04
 
 - **Agent 动态运行时探测、轻量 Claude SDK 与统一配额升级（`@yitom/acp-client@0.4.4`）**：
