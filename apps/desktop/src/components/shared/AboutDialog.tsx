@@ -1,12 +1,13 @@
 import {
   AlertCircle,
   ArrowDownToLine,
+  BookOpen,
   CheckCircle2,
   ExternalLink,
+  FileText,
   Loader2,
   RefreshCw,
   Rocket,
-  Sparkles,
 } from 'lucide-react'
 import {
   Dialog,
@@ -48,7 +49,7 @@ export function AboutDialog({
 
         <div className="space-y-4 text-sm">
           <p className="text-muted-foreground leading-relaxed">
-            本地优先的桌面知识工作区：在同一窗口里撰写 Markdown、深度阅读各类电子书（PDF / EPUB / MOBI / AZW3）与在线文档，并借助 Agent 感知阅读上下文、高效沉淀高亮与批注。
+            本地优先的桌面深度阅读与写作工作台：在同一窗口内阅读电子书（PDF / EPUB / MOBI / AZW3）与在线文档（阅读 / 原网页双模态），支持主副双屏对照写作（Markdown / Typst / Office），并可零配置复用本机 Codex、Claude Code 等订阅进行上下文 AI 伴读。
           </p>
 
           <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
@@ -233,6 +234,26 @@ export function AboutDialog({
               size="xs"
               variant="outline"
               className="gap-1.5"
+              onClick={() => void appApi.openExternal(`${APP_GITHUB_REPO}/tree/master/docs/user-guide`)}
+            >
+              <BookOpen className="size-3.5" />
+              用户指南
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => void appApi.openExternal(`${APP_GITHUB_REPO}/blob/master/CHANGELOG.md`)}
+            >
+              <FileText className="size-3.5" />
+              更新日志
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="gap-1.5"
               onClick={() => void appApi.openExternal(APP_GITHUB_REPO)}
             >
               <ExternalLink className="size-3.5" />
@@ -241,7 +262,7 @@ export function AboutDialog({
           </div>
 
           <p className="text-xs text-muted-foreground">
-            基于 Electron · React 19 · TypeScript · CodeMirror 6 · ACP 协议构建。
+            基于 Electron · React 19 · TypeScript · CodeMirror 6 · MCP 2.0 & ACP 构建。
           </p>
         </div>
       </DialogContent>
