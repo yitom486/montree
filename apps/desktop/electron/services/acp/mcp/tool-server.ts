@@ -181,6 +181,7 @@ export function createToolServerFactory(
         ...(tool.title ? { title: tool.title } : {}),
         inputSchema: tool.inputSchema as Tool['inputSchema'],
         ...(tool.outputSchema ? { outputSchema: tool.outputSchema as Tool['outputSchema'] } : {}),
+        ...(tool._meta ? { _meta: tool._meta } : {}),
       }))
       return {
         listedTools: cachedListedTools,

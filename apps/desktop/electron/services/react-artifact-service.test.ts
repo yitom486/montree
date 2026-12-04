@@ -1,16 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { transpileReactArtifact } from './react-artifact-service'
+import { buildReactWrapper, transpileReactArtifact } from './react-artifact-service'
 
 describe('React artifact 离线编译', () => {
-  it('转换 JSX/TSX，不执行源码，拒绝缺省依赖和越界输入', async () => {
+  it('转换 JSX/TSX（含 lucide-react），不执行源码，拒绝未授权依赖和越界输入', async () => {
     const importReact = ['import {useState}', 'from', JSON.stringify('react')].join(' ')
-    const code = await transpileReactArtifact(`${importReact}; export default function App(){const [n,setN]=useState<number>(0);return <button onClick={()=>setN(n+1)}>{n}</button>}`)
+    const importLucide = ['import {Check, Sparkles}', 'from', JSON.stringify('lucide-react')].join(' ')
+    const code = await transpileReactArtifact(`${importReact}; ${importLucide}; export default function App(){const [n,setN]=useState<number>(0);return <button onClick={()=>setN(n+1)}><Check /><Sparkles />{n}</button>}`)
     expect(code).toContain('react/jsx-runtime')
+    expect(code).toContain('lucide-react')
     expect(code).toContain('exports.default')
     expect(code).not.toContain('useState<number>')
     await expect(transpileReactArtifact('import x from "node:fs"; export default ()=>x')).rejects.toThrow(/不支持依赖/)
     await expect(transpileReactArtifact('export default function(')).rejects.toThrow()
     await expect(transpileReactArtifact('x'.repeat(96 * 1024 + 1))).rejects.toThrow(/96KiB/)
     await expect(transpileReactArtifact('throw new Error("不能在宿主执行"); export default ()=>null')).resolves.toBeTruthy()
+  })
+
+  it('buildReactWrapper 注入 light/dark/sepia 主题 CSS 变量令牌', () => {
+    const html = buildReactWrapper({ runtime: '', compiled: 'exports.default=()=>null', css: '' })
+    expect(html).toContain('[data-theme="dark"]')
+    expect(html).toContain('[data-theme="sepia"]')
+    expect(html).toContain('--primary')
+    expect(html).toContain('--chart-1')
   })
 })

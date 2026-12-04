@@ -28,6 +28,8 @@ import { ChapterComparisonCard } from './ChapterComparisonCard'
 import {
   HtmlArtifactCard,
   ComponentUiCardLazy,
+  GenUiCardLazy,
+  McpAppCardLazy,
   sanitizeArtifactFileName,
   type GenerativeSubmitPayload,
 } from '@yitom/chat-ui'
@@ -213,10 +215,27 @@ function parsePresentPayload(
   title?: string,
   enriched?: MontreePresentResult,
 ): MontreePresentResult | null {
-  if (enriched && (enriched.kind === 'chapter-comparison' || enriched.kind === 'html-artifact' || enriched.kind === 'component-ui' || enriched.kind === 'react-artifact')) {
+  if (
+    enriched &&
+    (enriched.kind === 'chapter-comparison' ||
+      enriched.kind === 'html-artifact' ||
+      enriched.kind === 'component-ui' ||
+      enriched.kind === 'react-artifact' ||
+      enriched.kind === 'gen-ui' ||
+      enriched.kind === 'mcp-app')
+  ) {
     return enriched
   }
-  if (!detail || (!detail.includes('chapter-comparison') && !detail.includes('html-artifact') && !detail.includes('component-ui') && !detail.includes('react-artifact') && !title?.includes('montree_present'))) {
+  if (
+    !detail ||
+    (!detail.includes('chapter-comparison') &&
+      !detail.includes('html-artifact') &&
+      !detail.includes('component-ui') &&
+      !detail.includes('react-artifact') &&
+      !detail.includes('gen-ui') &&
+      !detail.includes('mcp-app') &&
+      !isPresentToolTitle(title))
+  ) {
     return null
   }
   try {
@@ -526,7 +545,35 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
           )}
         </div>
       ) : null}
-      {presentPayload?.kind === 'react-artifact' ? <Suspense fallback={<p role="status">正在加载交互界面…</p>}><ReactArtifactCardLazy key={presentPayload.id} result={presentPayload} toolStreaming={message.streaming} toolStatus={message.toolStatus} threadId={threadId} prompting={prompting} onSubmit={onGenerativeSubmit} onCompile={compileReactArtifact} onExport={(html, title) => void handleArtifactExport(html, title)} /></Suspense> : null}
+      {presentPayload?.kind === 'react-artifact' ? <Suspense fallback={<p role="status">正在加载交互界面…</p>}><ReactArtifactCardLazy key={presentPayload.id} result={presentPayload} toolStreaming={message.streaming} toolStatus={message.toolStatus} threadId={threadId} prompting={prompting} colorScheme={colorScheme} onSubmit={onGenerativeSubmit} onCompile={compileReactArtifact} onExport={(html, title) => void handleArtifactExport(html, title)} /></Suspense> : null}
+      {presentPayload?.kind === 'gen-ui' ? (
+        <div className="mt-1">
+          <GenUiCardLazy
+            key={presentPayload.id}
+            result={presentPayload}
+            threadId={threadId ?? ''}
+            prompting={prompting}
+            onSubmit={onGenerativeSubmit}
+          />
+        </div>
+      ) : null}
+      {presentPayload?.kind === 'mcp-app' ? (
+        <div className="mt-1">
+          <McpAppCardLazy
+            key={presentPayload.id}
+            result={presentPayload}
+            threadId={threadId ?? ''}
+            prompting={prompting}
+            colorScheme={colorScheme}
+            onSubmit={onGenerativeSubmit}
+            onOpenLink={(url) => {
+              useWebDocStore.getState().openPage(url)
+              useAppSettingsStore.getState().setLastWebDocUrl(url)
+              useActiveDocumentStore.getState().setActiveFilePath(null)
+            }}
+          />
+        </div>
+      ) : null}
       {presentPayload?.kind === 'component-ui' ? (
         <div className="mt-1">
           <ComponentUiCardLazy

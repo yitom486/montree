@@ -21,6 +21,7 @@ export const MONTREE_CODEMODE_TOOL_NAME = 'montree_codemode'
 const DIRECT_ONLY_UI_TOOLS = new Set([
   MONTREE_CODEMODE_TOOL_NAME,
   'montree_present',
+  'montree_render_ui',
   'montree_generate_diagram',
   'montree_propose_mark',
   'montree_suggest_chapters',

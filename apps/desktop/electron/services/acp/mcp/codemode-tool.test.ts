@@ -71,6 +71,7 @@ describe('montree_codemode tool filtering and annotations', () => {
     expect(selected).not.toContain('montree_create_bookmark')
     // Direct UI card / proposal tools excluded
     expect(selected).not.toContain('montree_present')
+    expect(selected).not.toContain('montree_render_ui')
     expect(selected).not.toContain('montree_generate_diagram')
     expect(selected).not.toContain('montree_propose_mark')
     expect(selected).not.toContain('montree_suggest_chapters')
@@ -114,7 +115,7 @@ describe('montree_codemode tool filtering and annotations', () => {
 
     const reader = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'reader').tools.map(t => t.name)
     expect(reader).toEqual(expect.arrayContaining([
-      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', MONTREE_CODEMODE_TOOL_NAME,
+      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', 'montree_render_ui', MONTREE_CODEMODE_TOOL_NAME,
     ]))
     expect(reader).not.toContain('montree_ppt_edit')
     expect(reader).not.toContain('montree_table_edit')
@@ -355,6 +356,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
         'montree_present',
         'montree_propose_mark',
         'montree_read',
+        'montree_render_ui',
         'montree_suggest_chapters',
         'montree_text_propose',
       ])
@@ -430,4 +432,51 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       })
     })
   }, 20_000)
+
+  it('executes montree_render_ui directly at top level without touching renderer readSnapshot', async () => {
+    const readSnapshot = vi.fn(async () => {
+      throw new Error('should not call readSnapshot')
+    })
+    await withCodemodeServer('read-only', readSnapshot, async (client) => {
+      const listed = await client.listTools()
+      expect(listed.tools.map((t) => t.name)).toContain('montree_render_ui')
+
+      const ok = await client.callTool({
+        name: 'montree_render_ui',
+        arguments: {
+          title: '性能趋势',
+          root: 'root',
+          elements: {
+            root: { type: 'Stack', children: ['c1'] },
+            c1: {
+              type: 'Chart',
+              props: {
+                chartType: 'bar',
+                xKey: 'label',
+                data: [{ label: 'v1', ms: 120 }, { label: 'v2', ms: 18 }],
+              },
+            },
+          },
+        },
+      })
+      expect(ok.isError).toBeUndefined()
+      expect(readSnapshot).not.toHaveBeenCalled()
+      const parsed = JSON.parse((ok.content[0] as { text: string }).text)
+      expect(parsed.schemaVersion).toBe(1)
+      expect(parsed.kind).toBe('gen-ui')
+      expect(parsed.id).toMatch(/^present-gen-ui-/)
+      expect(parsed.spec.root).toBe('root')
+
+      const invalid = await client.callTool({
+        name: 'montree_render_ui',
+        arguments: {
+          title: '缺少根节点',
+          root: 'missing',
+          elements: { other: { type: 'Text', props: { content: 'hi' } } },
+        },
+      })
+      expect(invalid.isError).toBe(true)
+      expect((invalid.content[0] as { text: string }).text).toContain('missing')
+    })
+  })
 })

@@ -21,6 +21,8 @@ export interface InkdownMcpToolDefinition {
   outputSchema?: Record<string, unknown>
   /** MCP tool annotations consumed by capable agents for safety/parallelism hints. */
   annotations?: InkdownMcpToolAnnotations
+  /** MCP 2.0 / SEP-1865 工具元数据（如 `_meta.ui.resourceUri`） */
+  _meta?: Record<string, unknown>
 }
 
 /** MCP ToolAnnotations (hints, not an authorization mechanism). */

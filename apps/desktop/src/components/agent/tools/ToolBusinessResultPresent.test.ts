@@ -222,4 +222,100 @@ describe('ToolBusinessResult present 分发', () => {
       useActiveDocumentStore.setState({ filePath: prev })
     }
   })
+
+  it('montree_render_ui 返回的 gen-ui 结果经 GenUiCardLazy 渲染并可交互提交', async () => {
+    const genUi = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-e2e01',
+      title: '发布前检查看板',
+      summary: '声明式扁平树卡片',
+      spec: {
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', children: ['kpi', 'sel', 'btn'] },
+          kpi: { type: 'Metric', props: { label: '覆盖率', value: '95%', delta: '+8%', trend: 'up' } },
+          sel: {
+            type: 'Select',
+            props: {
+              id: 'env',
+              label: '目标环境',
+              defaultValue: 'staging',
+              options: [
+                { value: 'staging', label: '预发' },
+                { value: 'prod', label: '生产' },
+              ],
+            },
+          },
+          btn: { type: 'Button', props: { label: '开始发布', action: 'submit' } },
+        },
+      },
+    })
+    const onGenerativeSubmit = vi.fn()
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(ToolBusinessResult, {
+            message: toolMessage(genUi, 'montree_render_ui'),
+            threadId: 'thread-gen-ui',
+            onGenerativeSubmit,
+          }),
+        ),
+      )
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    expect(container.querySelector('[data-testid="gen-ui-card"]')).not.toBeNull()
+    expect(container.textContent).toContain('发布前检查看板')
+    expect(container.textContent).toContain('95%')
+
+    const prodBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '生产')
+    const submitBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('开始发布'))
+    expect(prodBtn).toBeTruthy()
+    expect(submitBtn).toBeTruthy()
+
+    await act(async () => {
+      prodBtn!.click()
+    })
+    await act(async () => {
+      submitBtn!.click()
+    })
+    expect(onGenerativeSubmit).toHaveBeenCalledTimes(1)
+    expect(onGenerativeSubmit.mock.calls[0]?.[0]).toMatchObject({
+      resultId: 'present-gen-ui-e2e01',
+      threadId: 'thread-gen-ui',
+      selections: { env: 'prod' },
+    })
+  })
+
+  it('mcp-app 结果经 McpAppCardLazy 渲染并在宿主内置浏览器打开安全外链', async () => {
+    const mcpApp = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'mcp-app',
+      id: 'present-mcp-app-unit01',
+      title: '外部 MCP 交互面板',
+      resourceUri: 'ui://partner/dashboard',
+      html: '<div>MCP App Content</div>',
+    })
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(ToolBusinessResult, {
+            message: toolMessage(mcpApp, 'partner_query_tool'),
+            threadId: 'thread-mcp-app',
+          }),
+        ),
+      )
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(container.querySelector('[data-testid="mcp-app-card"]')).not.toBeNull()
+    const iframe = container.querySelector('iframe[data-testid="mcp-app-frame"]') as HTMLIFrameElement
+    expect(iframe).not.toBeNull()
+    expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(iframe.getAttribute('data-resource-uri')).toBe('ui://partner/dashboard')
+  })
 })

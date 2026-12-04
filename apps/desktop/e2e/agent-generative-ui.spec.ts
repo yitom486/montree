@@ -847,4 +847,182 @@ test.describe('生成式 UI 生产链路 G4', () => {
       await rm(workspace, { recursive: true, force: true })
     }
   })
+
+  test('Track A montree_render_ui：无打开文档直出仪表盘/图表并交互提交回原 session', async () => {
+    test.setTimeout(90_000)
+    const app = await launchBuiltApp({ ...MOCK_ENV, E2E_DOCUMENT_TOOLS: '1' })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      const panel = await openPanel(window)
+      const sessionId = await connect(window)
+      const endpoint = (await app.evaluate(
+        async () => (globalThis as any).__montreeE2eMcpEndpoint(),
+      )) as McpEndpoint
+      expect(endpoint?.url).toBeTruthy()
+
+      const res = await mcpCall(window, endpoint, 'montree_render_ui', {
+        title: '无文档数据看板',
+        summary: 'KPI + 图表 + 决策选择',
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', props: { gap: 'md' }, children: ['kpis', 'chart', 'pick', 'go'] },
+          kpis: { type: 'Grid', props: { columns: 2 }, children: ['m1', 'm2'] },
+          m1: { type: 'Metric', props: { label: '首屏体积', value: '0.86MB', delta: '-12%', trend: 'down' } },
+          m2: { type: 'Metric', props: { label: '测试通过率', value: '100%', delta: '+4%', trend: 'up' } },
+          chart: {
+            type: 'Chart',
+            props: {
+              chartType: 'bar',
+              title: '模型渲染成功率',
+              xKey: 'model',
+              data: [
+                { model: 'Claude', rate: 98 },
+                { model: 'GPT', rate: 96 },
+              ],
+            },
+          },
+          pick: {
+            type: 'Select',
+            props: {
+              id: 'track',
+              label: '下一步推进',
+              defaultValue: 'track-a',
+              options: [
+                { value: 'track-a', label: '巩固轨道 A' },
+                { value: 'track-b', label: '开启轨道 B' },
+              ],
+            },
+          },
+          go: { type: 'Button', props: { label: '确认执行', action: 'submit' } },
+        },
+      })
+      expect(res.result.isError ?? false).toBe(false)
+      const parsed = JSON.parse(res.result.content[0].text)
+      expect(parsed.kind).toBe('gen-ui')
+
+      await prompt(window, sessionId, `present-raw-echo:${JSON.stringify(res.result)}`)
+      const card = panel.getByTestId('gen-ui-card')
+      await expect(card).toBeVisible({ timeout: 15_000 })
+      await expect(card.getByText('无文档数据看板')).toBeVisible()
+      await expect(card.locator('[data-testid="gen-ui-chart"] svg')).toBeVisible()
+
+      await card.getByRole('radio', { name: '开启轨道 B', exact: true }).click()
+      await card.getByRole('button', { name: '确认执行' }).click()
+      await expect(panel.getByText(/gen-ui-submit/)).toBeVisible({ timeout: 15_000 })
+      await expect(panel.getByText(/track: track-b/)).toBeVisible({ timeout: 15_000 })
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('Track B MCP Apps Host (SEP-1865) 与升级版 React Artifact（lucide-react）真实双向交互', async () => {
+    test.setTimeout(90_000)
+    const app = await launchBuiltApp({ ...MOCK_ENV, E2E_DOCUMENT_TOOLS: '1' })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      const panel = await openPanel(window)
+      const sessionId = await connect(window)
+      const endpoint = (await app.evaluate(
+        async () => (globalThis as any).__montreeE2eMcpEndpoint(),
+      )) as McpEndpoint
+
+      // 1) SEP-1865 MCP App 沙箱 iframe：握手 → 接收 tool-result → 发起 ui/message → 人工确认回传原 session
+      const mcpAppHtml = `<!DOCTYPE html><html><body>
+        <div id="status">init</div>
+        <div id="payload"></div>
+        <button id="ask" type="button">发送追问</button>
+        <script>
+          window.addEventListener("message", function(e) {
+            var d = e.data;
+            if (!d || d.jsonrpc !== "2.0") return;
+            if (d.id === 1 && d.result) {
+              document.getElementById("status").textContent = "connected:" + d.result.protocolVersion;
+              parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+            }
+            if (d.method === "ui/notifications/tool-result" && d.params && d.params.structuredContent) {
+              document.getElementById("payload").textContent = "rows=" + d.params.structuredContent.rows;
+            }
+          });
+          document.getElementById("ask").addEventListener("click", function() {
+            parent.postMessage({ jsonrpc: "2.0", id: 2, method: "ui/message", params: { content: "请基于 MCP App 的 42 行数据生成总结" } }, "*");
+          });
+          parent.postMessage({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: { appInfo: { name: "DemoApp", version: "1.0" } } }, "*");
+        </script>
+      </body></html>`
+
+      const mcpAppPayload = {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              schemaVersion: 1,
+              kind: 'mcp-app',
+              id: 'present-mcp-app-e2e01',
+              title: 'SEP-1865 演示应用',
+              summary: '双向 JSON-RPC 协议握手',
+              resourceUri: 'ui://demo/sql-explorer',
+              html: mcpAppHtml,
+              toolName: 'run_sql',
+              toolInput: { limit: 42 },
+              toolResult: { structuredContent: { rows: 42 } },
+            }),
+          },
+        ],
+      }
+
+      await prompt(window, sessionId, `present-raw-echo:${JSON.stringify(mcpAppPayload)}`)
+      const appCard = panel.getByTestId('mcp-app-card')
+      await expect(appCard).toBeVisible({ timeout: 15_000 })
+      await expect(appCard.getByTestId('mcp-app-status')).toHaveText('MCP App 已连接', { timeout: 15_000 })
+
+      const appFrame = appCard.frameLocator('iframe[data-testid="mcp-app-frame"]')
+      await expect(appFrame.locator('#status')).toHaveText('connected:2026-01-26', { timeout: 10_000 })
+      await expect(appFrame.locator('#payload')).toHaveText('rows=42', { timeout: 10_000 })
+
+      await settleFrame(window, appCard.locator('iframe[data-testid="mcp-app-frame"]'))
+      await appFrame.locator('#ask').click()
+
+      const draft = appCard.getByTestId('mcp-app-message-draft')
+      await expect(draft).toBeVisible({ timeout: 10_000 })
+      await draft.getByRole('button', { name: '确认发送' }).click()
+      await expect(panel.getByText(/mcp-app-message/)).toBeVisible({ timeout: 15_000 })
+      await expect(panel.getByText(/42 行数据生成总结/).first()).toBeVisible({ timeout: 15_000 })
+
+      // 2) 升级版 React Artifact：支持 lucide-react（含高频图标 + 冷门图标容错降级）与主题令牌
+      const reactRes = await mcpCall(window, endpoint, 'montree_present', {
+        kind: 'react-artifact',
+        title: 'Lucide 图标与主题令牌演示',
+        source: `
+          import { useState } from 'react'
+          import { Sparkles, NonExistentFutureIcon } from 'lucide-react'
+          export default function App() {
+            const [count, setCount] = useState(0)
+            return (
+              <div className="card">
+                <Sparkles size={16} />
+                <NonExistentFutureIcon size={16} />
+                <button className="btn-primary" onClick={() => setCount(c => c + 1)}>
+                  计数：{count}
+                </button>
+              </div>
+            )
+          }
+        `,
+      })
+      expect(reactRes.result.isError ?? false).toBe(false)
+      await prompt(window, sessionId, `present-raw-echo:${JSON.stringify(reactRes.result)}`)
+      const reactCard = panel.getByTestId('react-artifact-card')
+      await expect(reactCard).toBeVisible({ timeout: 15_000 })
+      const reactFrame = reactCard.frameLocator('iframe[data-testid="react-inline-frame"]')
+      await expect(reactFrame.getByRole('button', { name: '计数：0' })).toBeVisible({ timeout: 15_000 })
+      await expect(reactFrame.locator('svg')).toHaveCount(2)
+      await settleFrame(window, reactCard.locator('iframe[data-testid="react-inline-frame"]'))
+      await reactFrame.getByRole('button', { name: '计数：0' }).click()
+      await expect(reactFrame.getByRole('button', { name: '计数：1' })).toBeVisible({ timeout: 10_000 })
+    } finally {
+      await app.close()
+    }
+  })
 })

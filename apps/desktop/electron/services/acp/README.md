@@ -50,7 +50,7 @@ Code Mode 默认将文本输出限制为 12,000 字符，通过 `max_output_toke
 
 标记提议模型 `mark-proposal`（单条·批量）与章级建议 `chapter-mark-plan` 归本地 `@montree/annotations`（与渲染 `ChapterMarkPlanCard` / `ProposeMarkCard` 对接），不在本包。
 
-`mcp/document-tools.ts` 为宿主文档编辑扩展：`montree_markdown_guide`、`montree_diagram_guide`、`montree_present_guide`、`montree_table_read/edit`、`montree_ppt_read/edit/edit_text/delete/chart_edit/design_edit/animation_edit`、`montree_docx_read/edit_text`、`montree_document_undo/save`，通过快照桥接操作当前内存模型；工具使用文档路径、revision、选区 ID 和匹配数量校验，不自行解析用户文件。`edit_text` 支持段落、片段与 UTF-16 字符范围及组合内部，替换前核对原文，保留范围外样式。高级查询先返回能力/影响范围/样式/效果 ID；图表与内嵌 XLSX 同步，设计工具核对共享影响页，动画工具核对旧列表，复杂内容保留并拒绝覆盖。`montree_present` 声明展示卡与离线小应用，完整规范通过 `montree_present_guide` 或 `montree://guides/present` 按需读取。
+`mcp/document-tools.ts` 为宿主文档编辑扩展：`montree_markdown_guide`、`montree_diagram_guide`、`montree_present_guide`、`montree_render_ui`、`montree_table_read/edit`、`montree_ppt_read/edit/edit_text/delete/chart_edit/design_edit/animation_edit`、`montree_docx_read/edit_text`、`montree_document_undo/save`，通过快照桥接操作当前内存模型（`montree_render_ui` 为文档无关的声明式扁平树 Generative UI 顶层只读工具，在主进程直接校验并返回 `PresentGenUi`，不走渲染快照回路）；工具使用文档路径、revision、选区 ID 和匹配数量校验，不自行解析用户文件。`edit_text` 支持段落、片段与 UTF-16 字符范围及组合内部，替换前核对原文，保留范围外样式。高级查询先返回能力/影响范围/样式/效果 ID；图表与内嵌 XLSX 同步，设计工具核对共享影响页，动画工具核对旧列表，复杂内容保留并拒绝覆盖。`montree_present` 声明展示卡与离线小应用，完整规范通过 `montree_present_guide` 或 `montree://guides/present` 按需读取。
 
 montree_markdown_guide 按需返回 Markdown 文档图解/本地交互组件格式及静态降级规则；模型须走当前正文 revision 与 text-edit 插入，不以聊天 present 代替写入。
 
