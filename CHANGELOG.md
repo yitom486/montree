@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.3] - 2026-12-04
+
 - **Agent 动态运行时探测、轻量 Claude SDK 与统一配额升级（`@yitom/acp-client@0.4.4`）**：
   - 升级 `@yitom/acp-client` 至 `0.4.4` 并接入轻量级 `@anthropic-ai/claude-agent-sdk`（复用宿主探测的本机 `claude` CLI）；新增零子进程本地运行时探测（`discoverLocalRuntimes`），运行时切换菜单与设置页按可用状态分组展示，优先使用 **ChatGPT 原生** 与 **Claude SDK**；
   - 统一配额探测透传代理设置与 `runtimeId`，补齐 **OpenCode 2.x SQLite / OpenCode Go**（5 小时 / 周 / 月三窗口）、**Antigravity CLI**（`Gemini Models` + `Claude and GPT models` 双池分组）与 **Claude OAuth** 用量读取及自定义代理 `BASE_URL` 跳过保护；未登录或按量计费运行时以 `unavailable` 静默隐藏，消除「配额异常」误报，顶栏胶囊与下拉菜单同步中文化并支持多池/月额度展示。
@@ -888,7 +892,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.2...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/yitom486/montree/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/yitom486/montree/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/yitom486/montree/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/yitom486/montree/compare/v0.4.40...v0.5.0
