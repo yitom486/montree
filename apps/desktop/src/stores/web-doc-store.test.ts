@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest'
-import { useWebDocStore } from './web-doc-store'
+import { openWebUrlInAppBrowser, useWebDocStore } from './web-doc-store'
 
 describe('useWebDocStore', () => {
   beforeEach(() => {
@@ -79,5 +79,15 @@ describe('useWebDocStore', () => {
     expect(useWebDocStore.getState().recentUrls).toEqual([
       'https://chatgpt.com/c/8b1112e2?tab=1',
     ])
+  })
+
+  it('opens http(s) links directly in browser mode via openWebUrlInAppBrowser and rejects non-http protocols', () => {
+    expect(openWebUrlInAppBrowser('file:///etc/hosts')).toBe(false)
+    expect(openWebUrlInAppBrowser('javascript:alert(1)')).toBe(false)
+    expect(useWebDocStore.getState().pageUrl).toBeNull()
+
+    expect(openWebUrlInAppBrowser('http://localhost:5173/docs')).toBe(true)
+    expect(useWebDocStore.getState().pageUrl).toBe('http://localhost:5173/docs')
+    expect(useWebDocStore.getState().viewMode).toBe('browser')
   })
 })

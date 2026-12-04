@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { normalizeWebDocInputUrl } from '@montree/web-doc'
 import { sanitizeWebDocHistoryUrl, type WebDocViewMode } from '../../contracts/web-doc'
+import { useAppSettingsStore } from './app-settings-store'
+import { useReaderHudUiStore } from './acp/reader-hud-store'
 
 const MAX_RECENT = 12
 
@@ -28,6 +30,7 @@ function sanitizeHistoryList(raw: unknown): string[] {
 
 interface OpenWebDocOptions {
   preserveViewMode?: boolean
+  initialViewMode?: WebDocViewMode
 }
 
 interface WebDocStore {
@@ -53,7 +56,7 @@ export const useWebDocStore = create<WebDocStore>()(
 
         set((state) => ({
           pageUrl: normalized,
-          viewMode: options?.preserveViewMode ? state.viewMode : 'reader',
+          viewMode: options?.initialViewMode ?? (options?.preserveViewMode ? state.viewMode : 'reader'),
           recentUrls: prependHistoryUrl(state.recentUrls, normalized),
         }))
         return normalized
@@ -95,3 +98,16 @@ export const useWebDocStore = create<WebDocStore>()(
     },
   ),
 )
+
+/**
+ * 统一在 Montree 内部「原网页模式」打开 http(s) 链接（普通点击不跳外部浏览器；Ctrl/Cmd+点击才走系统浏览器）。
+ */
+export function openWebUrlInAppBrowser(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim()
+  if (!/^https?:\/\//i.test(trimmed)) return false
+  const normalized = useWebDocStore.getState().openPage(trimmed, { initialViewMode: 'browser' })
+  if (!normalized) return false
+  useAppSettingsStore.getState().setLastWebDocUrl(normalized)
+  useReaderHudUiStore.getState().setIsLibraryOpen(false)
+  return true
+}

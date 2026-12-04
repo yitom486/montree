@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { BrowserWindow, WebContentsView, app, session, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, app, session, shell, type WebContents } from 'electron'
 import { err, ok, toAppError, type AppError, type Result } from '@yitom/contracts'
 import {
   WEB_DOC_BROWSER_IPC,
@@ -102,6 +102,40 @@ export function isAllowedWebDocBrowserNavigation(url: string, allowedLocalOrigin
   } catch {
     return false
   }
+}
+
+export type WebDocBrowserWindowOpenDecision = 'in-view' | 'external' | 'popup' | 'deny'
+
+/**
+ * 原网页视图内打开链接/新窗的统一路由策略：
+ * - 非法/私网/跨端口目标：一律 `deny`；
+ * - Ctrl/Cmd+点击或中键（`background-tab`）：交系统外部浏览器（`external`）；
+ * - 带窗口尺寸特征的公网 HTTPS 登录/OAuth 弹窗（`new-window` + features）：放行沙盒隔离弹窗（`popup`）；
+ * - 其余普通 `target="_blank"` 与本地回环站点跳转：原地加载在当前原网页视图内（`in-view`），不跳出外部浏览器。
+ */
+export function decideWebDocBrowserWindowOpen(params: {
+  url: string
+  disposition?: string
+  features?: string
+  allowedLocalOrigin?: string
+}): WebDocBrowserWindowOpenDecision {
+  const { url, disposition, features, allowedLocalOrigin } = params
+  if (!isAllowedWebDocBrowserNavigation(url, allowedLocalOrigin)) {
+    return 'deny'
+  }
+  if (disposition === 'background-tab') {
+    return 'external'
+  }
+  const hasPopupFeatures = typeof features === 'string' && features.trim().length > 0
+  if (
+    disposition === 'new-window' &&
+    hasPopupFeatures &&
+    /^https:\/\//i.test(url) &&
+    isAllowedWebDocBrowserNavigation(url, undefined)
+  ) {
+    return 'popup'
+  }
+  return 'in-view'
 }
 
 function shrinkLocalOriginIfNeeded(
@@ -542,17 +576,26 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
     managed.lastRequestedUrl = details.url
   })
 
-  wc.setWindowOpenHandler(({ url, disposition }) => {
-    if (disposition === 'foreground-tab' || disposition === 'background-tab') {
-      if (isAllowedWebDocBrowserNavigation(url, managed.allowedLocalOrigin)) {
-        managed.allowedLocalOrigin = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, url)
-        managed.lastRequestedUrl = url
-        void wc.loadURL(url).catch(() => undefined)
-      }
+  wc.setWindowOpenHandler(({ url, disposition, features }) => {
+    const decision = decideWebDocBrowserWindowOpen({
+      url,
+      disposition,
+      features,
+      allowedLocalOrigin: managed.allowedLocalOrigin,
+    })
+    if (decision === 'external') {
+      void shell.openExternal(url).catch(() => undefined)
       return { action: 'deny' }
     }
-    // 仅放行公网 https 登录 / OAuth 弹窗，严格禁用 preload 与 Node 权限，隔离在同一持久化分区中
-    if (/^https:\/\//i.test(url) && isAllowedWebDocBrowserNavigation(url, undefined)) {
+    if (decision === 'in-view') {
+      const nextLocal = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, url)
+      resetDiagnosticsIfOriginChanged(managed, nextLocal)
+      managed.allowedLocalOrigin = nextLocal
+      managed.lastRequestedUrl = url
+      void wc.loadURL(url).catch(() => undefined)
+      return { action: 'deny' }
+    }
+    if (decision === 'popup') {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {

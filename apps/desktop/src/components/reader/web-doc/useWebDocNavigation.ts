@@ -3,7 +3,7 @@ import { useWebDocPage } from '@/hooks/reader/useWebDocPage'
 import { useWebDocToc } from '@/hooks/reader/useWebDocToc'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useReadingProgressStore } from '@/stores/reading-progress-store'
-import { useWebDocStore } from '@/stores/web-doc-store'
+import { openWebUrlInAppBrowser, useWebDocStore } from '@/stores/web-doc-store'
 import { appApi } from '@/api/app-api'
 import {
   buildWebDocFileFingerprint,
@@ -259,12 +259,14 @@ export function useWebDocNavigation({
   const handleWebDocLink = useCallback(
     (href: string) => {
       logWebDoc('link-click', { href, pageUrl: pageUrlRef.current })
-      if (
-        shouldNavigateWebDocInApp(href, pageUrlRef.current) &&
-        !isWebDocExternalResource(href)
-      ) {
-        navigateToUrl(href)
-        return
+      if (!isWebDocExternalResource(href)) {
+        if (shouldNavigateWebDocInApp(href, pageUrlRef.current)) {
+          navigateToUrl(href)
+          return
+        }
+        if (/^https?:\/\//i.test(href) && openWebUrlInAppBrowser(href)) {
+          return
+        }
       }
       void appApi.openExternal(href)
     },

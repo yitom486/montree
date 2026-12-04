@@ -36,6 +36,7 @@ import { reportRuntimeError } from '@/lib/workspace/error-reporter'
 import { reportAppError } from '@/lib/workspace/report-error'
 import { isNavIntentLocked, useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useReadingProgressStore } from '@/stores/reading-progress-store'
+import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { appApi } from '@/api/app-api'
 import { useEditorUiStore, type AppTheme } from '@/stores/editor-ui-store'
 import type { ReadingMark, AppError } from '@yitom/contracts'
@@ -660,7 +661,9 @@ export function useFoliateBookSession({
       const detail = event.detail as { href?: string; href_?: string }
       event.preventDefault()
       const href = detail.href ?? detail.href_
-      if (href) void appApi.openExternal(href)
+      if (!href) return
+      if (/^https?:\/\//i.test(href) && openWebUrlInAppBrowser(href)) return
+      void appApi.openExternal(href)
     }
 
     const onShowAnnotation = (event: CustomEvent) => {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
 import {
   ChatMessageList,
@@ -15,6 +15,7 @@ import {
 } from '@/stores/acp-ui-store'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
+import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { ToolBusinessResult } from '@/components/agent/tools/ToolBusinessResult'
 import { AgentPlanCard } from '@/components/agent/tools/AgentPlanCard'
 import { AgentMark } from '@/components/agent/AgentMark'
@@ -100,11 +101,33 @@ const ThreadMessageList = memo(function ThreadMessageList({
     })
     toast.success(proposal.kind === 'highlight' || !note.trim() ? '已添加高亮' : '已保存批注')
   }, [])
-  // 聊天正文链接：页内锚点（脚注回链）走默认；http(s)/mailto 交系统浏览器；其他协议一律不打开
+  const linkModifierHeldRef = useRef(false)
+  useEffect(() => {
+    const container = messagesRef.current
+    if (!container) return
+    const captureClick = (event: MouseEvent) => {
+      linkModifierHeldRef.current = event.ctrlKey || event.metaKey
+    }
+    container.addEventListener('click', captureClick, true)
+    return () => container.removeEventListener('click', captureClick, true)
+  }, [messagesRef])
+
+  // 聊天正文链接：页内锚点（脚注回链）走默认；
+  // http(s) 普通点击在 Montree 原网页模式打开，Ctrl/Cmd+点击交系统外部浏览器；
+  // mailto 交系统邮件客户端；其他危险协议一律拦截不打开。
   const handleLinkClick = useCallback((href: string): boolean => {
+    const openExternally = linkModifierHeldRef.current
+    linkModifierHeldRef.current = false
     if (href.startsWith('#')) return false
-    if (/^(https?:|mailto:)/i.test(href)) void appApi.openExternal(href)
-    else console.warn('[chat-link-blocked]', href)
+    if (/^mailto:/i.test(href)) {
+      void appApi.openExternal(href)
+    } else if (/^https?:\/\//i.test(href)) {
+      if (openExternally || !openWebUrlInAppBrowser(href)) {
+        void appApi.openExternal(href)
+      }
+    } else {
+      console.warn('[chat-link-blocked]', href)
+    }
     return true
   }, [])
   const markProposalError = useCallback((cause: unknown, context: { flatIndex?: number }) => {

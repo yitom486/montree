@@ -13,6 +13,7 @@ vi.mock('electron', () => ({
 
 import {
   clampWebDocBrowserZoom,
+  decideWebDocBrowserWindowOpen,
   isAllowedWebDocBrowserNavigation,
   mapConsoleLevel,
   normalizeBrowserBounds,
@@ -130,5 +131,63 @@ describe('web-doc-browser-manager pure helpers', () => {
     expect(
       isAllowedWebDocBrowserNavigation('http://localhost:8080/secret', 'http://localhost:54321'),
     ).toBe(false)
+  })
+
+  it('routes target=_blank and local dev links in-view while letting Ctrl+Click open externally and OAuth popups stay isolated', () => {
+    // 普通 target=_blank（foreground-tab）在原网页内加载，不跳出外部浏览器
+    expect(
+      decideWebDocBrowserWindowOpen({
+        url: 'https://docs.example.com/guide',
+        disposition: 'foreground-tab',
+      }),
+    ).toBe('in-view')
+
+    // 本地网站 target=_blank / new-window（无弹窗尺寸特征）同样留在原网页视图内
+    expect(
+      decideWebDocBrowserWindowOpen({
+        url: 'http://localhost:5173/about',
+        disposition: 'new-window',
+        allowedLocalOrigin: 'http://localhost:5173',
+      }),
+    ).toBe('in-view')
+
+    // Ctrl+Click / Cmd+Click / 中键（background-tab）交外部系统浏览器
+    expect(
+      decideWebDocBrowserWindowOpen({
+        url: 'https://docs.example.com/guide',
+        disposition: 'background-tab',
+      }),
+    ).toBe('external')
+    expect(
+      decideWebDocBrowserWindowOpen({
+        url: 'http://localhost:5173/about',
+        disposition: 'background-tab',
+        allowedLocalOrigin: 'http://localhost:5173',
+      }),
+    ).toBe('external')
+
+    // 带弹窗尺寸特征的公网 HTTPS 登录弹窗保留沙盒弹窗
+    expect(
+      decideWebDocBrowserWindowOpen({
+        url: 'https://accounts.google.com/o/oauth2/auth',
+        disposition: 'new-window',
+        features: 'width=500,height=600',
+      }),
+    ).toBe('popup')
+
+    // 私网与跨端口本地探测一律拒绝
+    expect(
+      decideWebDocBrowserWindowOpen({
+        url: 'http://localhost:8080/secret',
+        disposition: 'background-tab',
+        allowedLocalOrigin: 'http://localhost:5173',
+      }),
+    ).toBe('deny')
+    expect(
+      decideWebDocBrowserWindowOpen({
+        url: 'http://192.168.1.1/admin',
+        disposition: 'foreground-tab',
+      }),
+    ).toBe('deny')
   })
 })

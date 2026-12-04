@@ -4,6 +4,8 @@ import { MarkdownContent } from '@/components/markdown/MarkdownContent'
 import { useCodeBlockCopy } from '@/hooks/preview/useCodeBlockCopy'
 import { useHighlightTheme } from '@/hooks/preview/useHighlightTheme'
 import { applyScrollRatio, collectPreviewHeadingPositions, scrollRatio } from '@/lib/editor/markdown-headings'
+import { appApi } from '@/api/app-api'
+import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import type { AppTheme } from '@/stores/editor-ui-store'
 import { clearLocalAnchor, peekLocalAnchor, resolveLocalLink } from '@/lib/workspace/resolve-local-link'
 import '@/styles/markdown-preview.css'
@@ -169,6 +171,16 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, PreviewPaneProps>(
             const headingId = decodeURIComponent(rawHref.slice(1))
             scrollToHeading(headingId)
             onHeadingActivateRef.current?.(headingId)
+            return
+          }
+
+          if (/^https?:\/\//i.test(rawHref)) {
+            event.preventDefault()
+            if (event.ctrlKey || event.metaKey) {
+              void appApi.openExternal(rawHref)
+            } else {
+              openWebUrlInAppBrowser(rawHref)
+            }
             return
           }
 
