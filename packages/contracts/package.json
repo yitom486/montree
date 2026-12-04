@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "@yitom/contracts": "file:../../../montree-chat/packages/contracts"
+    "@yitom/contracts": "0.2.0"
   },
   "exports": {
     ".": "./src/index.ts",
