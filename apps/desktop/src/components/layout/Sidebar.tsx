@@ -7,6 +7,7 @@ interface SidebarProps {
   workspaceRoot?: string
   fileTree: FileTreeNode[]
   activeFilePath?: string
+  secondaryFilePath?: string | null
   webPageUrl?: string | null
   recentWebUrls?: string[]
   fileTreeExpanded?: boolean
@@ -20,6 +21,7 @@ interface SidebarProps {
   onRescanWorkspace?: () => void
   isRescanningWorkspace?: boolean
   onSelectFile: (path: string) => void
+  onOpenInSecondary?: (path: string) => void
   onHideSidebar?: () => void
   treeActions?: ReturnType<typeof useFileTreeActions>
   /** 只读模式：资源管理器 ⋯ 菜单隐藏文档组 */
@@ -46,6 +48,7 @@ export function Sidebar({
   workspaceRoot,
   fileTree,
   activeFilePath,
+  secondaryFilePath,
   webPageUrl,
   recentWebUrls,
   fileTreeExpanded = true,
@@ -59,6 +62,7 @@ export function Sidebar({
   onRescanWorkspace,
   isRescanningWorkspace,
   onSelectFile,
+  onOpenInSecondary,
   onHideSidebar,
   treeActions,
   readOnly,
@@ -80,6 +84,7 @@ export function Sidebar({
       workspaceRoot={workspaceRoot}
       tree={fileTree}
       activeFilePath={activeFilePath}
+      secondaryFilePath={secondaryFilePath}
       collapsed={collapsed}
       onToggle={onFileTreeToggle}
       webPageUrl={webPageUrl}
@@ -91,6 +96,7 @@ export function Sidebar({
       onRescanWorkspace={onRescanWorkspace}
       isRescanning={isRescanningWorkspace}
       onSelectFile={onSelectFile}
+      onOpenInSecondary={onOpenInSecondary}
       onHideSidebar={onHideSidebar}
       treeActions={treeActions}
       readOnly={readOnly}

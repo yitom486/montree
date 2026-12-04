@@ -87,4 +87,30 @@ describe('AppTitleBar', () => {
     })
     expect(onToggleSidebar).toHaveBeenCalledTimes(1)
   })
+
+  it('顶部双屏图标按钮仅展示图标并在点击时触发 onToggleSecondaryPane', () => {
+    const onToggleSecondaryPane = vi.fn()
+    act(() => {
+      root.render(
+        createElement(AppTitleBar, {
+          secondaryPaneOpen: false,
+          onToggleSecondaryPane,
+        }),
+      )
+    })
+
+    const dualBtn = container.querySelector(
+      '[data-testid="titlebar-dual-pane-toggle"]',
+    ) as HTMLButtonElement | null
+    expect(dualBtn).not.toBeNull()
+    expect(dualBtn?.getAttribute('aria-label')).toBe('双屏')
+    expect(dualBtn?.getAttribute('aria-pressed')).toBe('false')
+    // 按钮内不常驻文字（仅图标，悬停由 Tooltip 显示「双屏」）
+    expect(dualBtn?.textContent?.trim()).toBe('')
+
+    act(() => {
+      dualBtn?.click()
+    })
+    expect(onToggleSecondaryPane).toHaveBeenCalledTimes(1)
+  })
 })

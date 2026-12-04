@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import {
   BookOpen,
+  Columns2,
   FileText,
   Image as ImageIcon,
   Moon,
@@ -27,6 +28,8 @@ interface AppTitleBarProps {
   onQuickOpen?: () => void
   onToggleAgentPanel?: () => void
   agentPanelOpen?: boolean
+  secondaryPaneOpen?: boolean
+  onToggleSecondaryPane?: () => void
   theme?: AppTheme
   onCycleTheme?: () => void
   onOpenSettings?: () => void
@@ -62,6 +65,8 @@ export function AppTitleBar({
   onQuickOpen,
   onToggleAgentPanel,
   agentPanelOpen = false,
+  secondaryPaneOpen = false,
+  onToggleSecondaryPane,
   theme = 'dark',
   onCycleTheme,
   onOpenSettings,
@@ -167,6 +172,29 @@ export function AppTitleBar({
       >
         {/* 全局操作工具组 */}
         <div className="flex items-center gap-0.5 pr-1">
+          {onToggleSecondaryPane && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="titlebar-dual-pane-toggle"
+                  onClick={onToggleSecondaryPane}
+                  className={cn(
+                    'flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
+                    secondaryPaneOpen && 'bg-primary/10 text-primary',
+                  )}
+                  aria-label={secondaryPaneOpen ? '关闭双屏' : '双屏'}
+                  aria-pressed={secondaryPaneOpen}
+                >
+                  <Columns2 className="size-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={6}>
+                {secondaryPaneOpen ? '关闭双屏 (Ctrl+\\)' : '双屏 (Ctrl+\\)'}
+              </TooltipContent>
+            </Tooltip>
+          )}
+
           {onToggleAgentPanel && (
             <Tooltip>
               <TooltipTrigger asChild>

@@ -37,6 +37,7 @@ interface FileExplorerProps {
   workspaceRoot?: string
   tree: FileTreeNode[]
   activeFilePath?: string
+  secondaryFilePath?: string | null
   /** 侧栏折叠模式：仅显示标题栏 */
   collapsed?: boolean
   onToggle?: () => void
@@ -51,6 +52,7 @@ interface FileExplorerProps {
   onRescanWorkspace?: () => void
   isRescanning?: boolean
   onSelectFile: (path: string) => void
+  onOpenInSecondary?: (path: string) => void
   onHideSidebar?: () => void
   treeActions?: TreeActions
   /** 只读模式（阅读器/在线文档）：⋯ 菜单隐藏文档组 */
@@ -212,6 +214,7 @@ const TreeNode = memo(function TreeNode({
   node,
   depth,
   activeFilePath,
+  secondaryFilePath,
   revealPath,
   onSelectFile,
   onContextMenu,
@@ -226,6 +229,7 @@ const TreeNode = memo(function TreeNode({
   node: FileTreeNode
   depth: number
   activeFilePath?: string
+  secondaryFilePath?: string | null
   /** 新建目标父目录：其自身及祖先自动展开（仅展开不折叠） */
   revealPath?: string | null
   onSelectFile: (path: string) => void
@@ -243,6 +247,7 @@ const TreeNode = memo(function TreeNode({
   const directoryRowRef = useRef<HTMLDivElement>(null)
   const isDirectory = node.type === 'directory'
   const isActive = node.path === activeFilePath
+  const isSecondary = !isDirectory && Boolean(secondaryFilePath && node.path === secondaryFilePath)
   const renaming = renamePath === node.path
   const creatingHere = createParentDir === node.path
 
@@ -322,6 +327,7 @@ const TreeNode = memo(function TreeNode({
                 node={child}
                 depth={depth + 1}
                 activeFilePath={activeFilePath}
+                secondaryFilePath={secondaryFilePath}
                 revealPath={revealPath}
                 onSelectFile={onSelectFile}
                 onContextMenu={onContextMenu}
@@ -382,7 +388,18 @@ const TreeNode = memo(function TreeNode({
           onCancel={onInlineCancel}
         />
       ) : (
-        <span className="truncate">{node.name}</span>
+        <>
+          <span className="min-w-0 flex-1 truncate">{node.name}</span>
+          {isSecondary && (
+            <span
+              aria-hidden="true"
+              className="shrink-0 rounded bg-primary/12 px-1 py-0.2 text-[10px] font-medium text-primary"
+              title="已在副屏打开"
+            >
+              副
+            </span>
+          )}
+        </>
       )}
     </div>
   )
@@ -392,6 +409,7 @@ export function FileExplorer({
   workspaceRoot,
   tree,
   activeFilePath,
+  secondaryFilePath,
   collapsed = false,
   onToggle,
   webPageUrl,
@@ -403,6 +421,7 @@ export function FileExplorer({
   onRescanWorkspace,
   isRescanning = false,
   onSelectFile,
+  onOpenInSecondary,
   onHideSidebar,
   treeActions,
   readOnly = false,
@@ -716,6 +735,7 @@ export function FileExplorer({
                   node={node}
                   depth={0}
                   activeFilePath={activeFilePath}
+                  secondaryFilePath={secondaryFilePath}
                   revealPath={pinnedReveal}
                   onSelectFile={handleSelectFile}
                   onContextMenu={openMenu}
@@ -777,6 +797,18 @@ export function FileExplorer({
             </>
           ) : (
             <>
+              {nodeTarget.type === 'file' && onOpenInSecondary ? (
+                <>
+                  <MenuItem
+                    label="在副屏打开"
+                    onClick={() => {
+                      setMenu(null)
+                      onOpenInSecondary(nodeTarget.path)
+                    }}
+                  />
+                  <MenuSeparator />
+                </>
+              ) : null}
               <MenuItem
                 label="新建文件"
                 onClick={() => {

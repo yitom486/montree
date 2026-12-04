@@ -136,8 +136,14 @@ function App() {
     tree: fileTree,
     rescanWorkspace,
     onOpenFile: (path) => void openFileFromTree(path),
-    onPathRemoved: notifyPathDeleted,
-    onPathRenamed: notifyPathRenamed,
+    onPathRemoved: (removedPath) => {
+      notifyPathDeleted(removedPath)
+      useEditorUiStore.getState().syncSecondaryPathRemoved(removedPath)
+    },
+    onPathRenamed: (oldPath, newPath) => {
+      notifyPathRenamed(oldPath, newPath)
+      useEditorUiStore.getState().syncSecondaryPathRenamed(oldPath, newPath)
+    },
   })
 
   useDraftPersistence({

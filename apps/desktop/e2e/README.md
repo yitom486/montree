@@ -53,6 +53,7 @@ bun run test:e2e:web-doc  # 仅在线文档 fixture 冒烟
 | `export-pdf.spec.ts` | Markdown 导出 PDF（`E2E_AUTO_EXPORT_PATH`） |
 | `typst-editor.spec.ts` | 真实随包 Tinymist：中文路径/CRLF 打开、LSP 补全/诊断修复、未保存 SVG 文字标记及同修订 PDF 回读、iframe 无 preload/无浏览器错误、原生缩放、三种视图宽度、撤销/保存重开/端口释放；另验证工作区 A 保持打开时独立文件 B、另存为 C 的各自根目录与相对 include（仅桩原生对话框）；运行前须准备锁定版本 `apps/desktop/resources/typst/tinymist(.exe)`，缺失会失败，不静默跳过 |
 | `quick-open.spec.ts` | 打开文件夹（`E2E_AUTO_OPEN_PATH` 跳过原生对话框）→ Ctrl+P 搜索打开；路径栏定位/窄栏/未保存提示；右键菜单、Shift+F10、禁用项、Escape 与复制路径参数（剪贴板边界桩） |
+| `dual-pane.spec.ts` | 顶栏 VS Code 风格双屏图标开关、文件树右键「在副屏打开」、副屏独立编辑与 `Ctrl+S` 保存、预览切换、主副屏互换及关闭恢复单栏 |
 | `document-tools.spec.ts` | JSON/LOG/HTML/DOCX 通用读取、CSV选区/筛选编辑、XLSX公式保存/外部冲突、PPT元素查询/删改/撤销与保存及原稿段落样式回归（`E2E_DOCUMENT_TOOLS`） |
 | `internal-document-links.spec.ts` | HTML 侧栏相对链接、跨文件/同页锚点与 Markdown 相对内链在应用内切换文档；断言不会把应用入口载入 HTML iframe（preload 缺失页） |
 | `html-preview-isolation.spec.ts` | 本地 HTML 预览独立源：页面访问不到 `parent.electronAPI`/终端接口，localStorage、相对 CSS/JS 正常，工具栏缩放经桥接生效；越界图片不代读、拒绝越界链接、阻止页面改名后自导航/弹窗、外链经宿主确认且目标不可被脚本替换 |

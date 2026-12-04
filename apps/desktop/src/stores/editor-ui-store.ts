@@ -58,6 +58,8 @@ interface EditorUiStore {
   webDocExpanded: boolean
   fileTreeExpanded: boolean
   sidebarVisible: boolean
+  secondaryPaneOpen: boolean
+  secondaryFilePath: string | null
   directoryReveal: { path: string; version: number } | null
   revealDirectory: (path: string) => void
   fileStates: Record<string, FileUiState>
@@ -73,6 +75,11 @@ interface EditorUiStore {
   setFileTreeExpanded: (expanded: boolean) => void
   setSidebarVisible: (visible: boolean) => void
   toggleSidebar: () => void
+  openSecondaryPane: (filePath?: string | null) => void
+  closeSecondaryPane: () => void
+  toggleSecondaryPane: (fallbackFilePath?: string | null) => void
+  syncSecondaryPathRemoved: (removedPath: string) => void
+  syncSecondaryPathRenamed: (oldPath: string, newPath: string) => void
   getFileState: (filePath?: string, workspaceId?: string) => FileUiState
   setViewMode: (filePath: string | undefined, mode: EditorViewMode, workspaceId?: string) => void
   saveScrollState: (
@@ -95,6 +102,8 @@ export const useEditorUiStore = create<EditorUiStore>()(
       webDocExpanded: true,
       fileTreeExpanded: true,
       sidebarVisible: true,
+      secondaryPaneOpen: false,
+      secondaryFilePath: null,
       directoryReveal: null,
       revealDirectory: (path) =>
         set((state) => ({
@@ -149,6 +158,55 @@ export const useEditorUiStore = create<EditorUiStore>()(
       setSidebarVisible: (visible) => set({ sidebarVisible: visible }),
 
       toggleSidebar: () => set((state) => ({ sidebarVisible: !state.sidebarVisible })),
+
+      openSecondaryPane: (filePath) =>
+        set((state) => ({
+          secondaryPaneOpen: true,
+          ...(filePath !== undefined ? { secondaryFilePath: filePath } : {}),
+        })),
+
+      closeSecondaryPane: () => set({ secondaryPaneOpen: false }),
+
+      toggleSecondaryPane: (fallbackFilePath) =>
+        set((state) => {
+          if (state.secondaryPaneOpen) {
+            return { secondaryPaneOpen: false }
+          }
+          return {
+            secondaryPaneOpen: true,
+            secondaryFilePath: state.secondaryFilePath ?? fallbackFilePath ?? null,
+          }
+        }),
+
+      syncSecondaryPathRemoved: (removedPath) =>
+        set((state) => {
+          if (!state.secondaryFilePath) return state
+          const normalizedRemoved = removedPath.replace(/\\/g, '/').replace(/\/+$/, '')
+          const normalizedCurrent = state.secondaryFilePath.replace(/\\/g, '/')
+          if (
+            normalizedCurrent === normalizedRemoved ||
+            normalizedCurrent.startsWith(`${normalizedRemoved}/`)
+          ) {
+            return { secondaryFilePath: null }
+          }
+          return state
+        }),
+
+      syncSecondaryPathRenamed: (oldPath, newPath) =>
+        set((state) => {
+          if (!state.secondaryFilePath) return state
+          const normalizedOld = oldPath.replace(/\\/g, '/').replace(/\/+$/, '')
+          const normalizedCurrent = state.secondaryFilePath.replace(/\\/g, '/')
+          if (normalizedCurrent === normalizedOld) {
+            return { secondaryFilePath: newPath }
+          }
+          if (normalizedCurrent.startsWith(`${normalizedOld}/`)) {
+            const sep = newPath.includes('\\') ? '\\' : '/'
+            const suffix = normalizedCurrent.slice(normalizedOld.length + 1).replace(/\//g, sep)
+            return { secondaryFilePath: `${newPath.replace(/[/\\]+$/, '')}${sep}${suffix}` }
+          }
+          return state
+        }),
 
       getFileState: (filePath, workspaceId) => {
         const key = resolveFileKey(filePath, workspaceId)

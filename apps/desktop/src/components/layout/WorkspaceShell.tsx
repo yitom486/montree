@@ -12,6 +12,14 @@ import { useIsDockedAgentVisible } from '@/components/agent/AgentPanel'
 import { WorkspaceCardRailContext } from './WorkspaceCardRail'
 import { WorkspaceCompanionPanel } from './WorkspaceCompanionPanel'
 import { WorkspaceDocumentOutlineContext } from './WorkspaceDocumentArea'
+import {
+  SecondaryDocumentPane,
+  isSecondaryDirectSupportedPath,
+} from '@/components/layout/main/SecondaryDocumentPane'
+import { fileApi } from '@/api/file-api'
+import { isOk } from '@yitom/contracts'
+import { joinPath } from '@/lib/workspace/file-tree-ops'
+import { toast } from 'sonner'
 import { FloatingAIHud } from '@/components/agent/FloatingAIHud'
 import {
   ResizableHandle,
@@ -141,6 +149,11 @@ export function WorkspaceShell({
   const sidebarVisible = useEditorUiStore((state) => state.sidebarVisible)
   const setSidebarVisible = useEditorUiStore((state) => state.setSidebarVisible)
   const toggleSidebar = useEditorUiStore((state) => state.toggleSidebar)
+  const secondaryPaneOpen = useEditorUiStore((state) => state.secondaryPaneOpen)
+  const secondaryFilePath = useEditorUiStore((state) => state.secondaryFilePath)
+  const openSecondaryPane = useEditorUiStore((state) => state.openSecondaryPane)
+  const closeSecondaryPane = useEditorUiStore((state) => state.closeSecondaryPane)
+  const toggleSecondaryPane = useEditorUiStore((state) => state.toggleSecondaryPane)
   const outlineVisible = useEditorUiStore((state) => state.outlineVisible)
   const setOutlineVisible = useEditorUiStore((state) => state.setOutlineVisible)
   const fileTreeExpanded = useEditorUiStore((state) => state.fileTreeExpanded)
@@ -213,6 +226,57 @@ export function WorkspaceShell({
     })
   }, [dockedAgentVisible, showCards, toggleAgentPanel])
 
+  const handleToggleSecondaryPane = useCallback(() => {
+    runViewTransition('workspace-layout', () => {
+      preserveScrollAnchor(() => {
+        if (isLibraryOpen) setIsLibraryOpen(false)
+        toggleSecondaryPane(null)
+      })
+    })
+  }, [isLibraryOpen, setIsLibraryOpen, toggleSecondaryPane])
+
+  const handleOpenInSecondary = useCallback((targetPath: string) => {
+    runViewTransition('workspace-layout', () => {
+      preserveScrollAnchor(() => {
+        if (isLibraryOpen) setIsLibraryOpen(false)
+        openSecondaryPane(targetPath)
+      })
+    })
+  }, [isLibraryOpen, openSecondaryPane, setIsLibraryOpen])
+
+  const handleSwapPanes = useCallback(() => {
+    if (!secondaryFilePath) return
+    const nextPrimary = secondaryFilePath
+    const nextSecondary = isSecondaryDirectSupportedPath(activeFilePath) ? activeFilePath ?? null : null
+    runViewTransition('workspace-layout', () => {
+      preserveScrollAnchor(() => {
+        onSelectFile(nextPrimary)
+        if (nextSecondary) {
+          openSecondaryPane(nextSecondary)
+        } else {
+          openSecondaryPane(null)
+        }
+      })
+    })
+  }, [activeFilePath, onSelectFile, openSecondaryPane, secondaryFilePath])
+
+  const handleCreateSecondaryNote = useCallback(async () => {
+    if (!workspaceRoot || !treeActions) return
+    const name = treeActions.defaultNewFileName(workspaceRoot)
+    const targetPath = joinPath(workspaceRoot, name)
+    const created = await fileApi.createWorkspaceFile({
+      workspaceRoot,
+      path: targetPath,
+      content: `# ${name.replace(/\.md$/i, '')}\n\n`,
+    })
+    if (!isOk(created)) {
+      toast.error(created.error.message || '新建伴读笔记失败')
+      return
+    }
+    onRescanWorkspace?.()
+    openSecondaryPane(created.value.path)
+  }, [onRescanWorkspace, openSecondaryPane, treeActions, workspaceRoot])
+
   const globalShortcutHandlersRef = useRef({
     toggleSidebar: handleToggleSidebar,
     toggleTerminal,
@@ -278,6 +342,11 @@ export function WorkspaceShell({
         toggleTerminal()
         return
       }
+      if (mod && !event.shiftKey && !event.altKey && (code === 'Backslash' || key === '\\')) {
+        event.preventDefault()
+        handleToggleSecondaryPane()
+        return
+      }
       if (event.key === 'Escape' && zenMode) {
         runViewTransition('zen-switch', () => preserveScrollAnchor(() => setZenMode(false)))
         return
@@ -295,7 +364,7 @@ export function WorkspaceShell({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleToggleAgentPanel, handleToggleSidebar, zenMode, setZenMode, toggleTerminal, toggleZenMode])
+  }, [handleToggleAgentPanel, handleToggleSecondaryPane, handleToggleSidebar, zenMode, setZenMode, toggleTerminal, toggleZenMode])
 
   return (
     <>
@@ -313,6 +382,8 @@ export function WorkspaceShell({
           onQuickOpen={onQuickOpen}
           onToggleAgentPanel={handleToggleAgentPanel}
           agentPanelOpen={agentPanelOpen}
+          secondaryPaneOpen={secondaryPaneOpen}
+          onToggleSecondaryPane={handleToggleSecondaryPane}
           theme={theme}
           onCycleTheme={cycleTheme}
           onOpenSettings={onOpenSettings}
@@ -362,6 +433,7 @@ export function WorkspaceShell({
               workspaceRoot={workspaceRoot}
               fileTree={fileTree}
               activeFilePath={activeFilePath}
+              secondaryFilePath={secondaryPaneOpen ? secondaryFilePath : null}
               webPageUrl={webPageUrl}
               recentWebUrls={recentWebUrls}
               fileTreeExpanded={fileTreeExpanded}
@@ -381,6 +453,7 @@ export function WorkspaceShell({
                 setIsLibraryOpen(false)
                 onSelectFile(path)
               }}
+              onOpenInSecondary={handleOpenInSecondary}
               onHideSidebar={() => handleSetSidebarVisible(false)}
               treeActions={treeActions}
               readOnly={readOnly}
@@ -421,7 +494,37 @@ export function WorkspaceShell({
                       ) : null,
                     }}>
                       <WorkspaceCardRailContext.Provider value={cardRailContext}>
-                        {children}
+                        {secondaryPaneOpen ? (
+                          <ResizablePanelGroup id="workspace-dual-pane" orientation="horizontal" className="h-full w-full min-w-0">
+                            <ResizablePanel id="primary-pane" defaultSize="55%" minSize="25%" className="min-w-0">
+                              {children}
+                            </ResizablePanel>
+                            <ResizableHandle withHandle />
+                            <ResizablePanel id="secondary-pane" defaultSize="45%" minSize="22%" className="min-w-0">
+                              <SecondaryDocumentPane
+                                filePath={secondaryFilePath}
+                                primaryFilePath={activeFilePath}
+                                workspaceRoot={workspaceRoot}
+                                fileTree={fileTree}
+                                recentFiles={recentFiles}
+                                theme={theme}
+                                onSelectSecondaryFile={(path) => openSecondaryPane(path)}
+                                onOpenInPrimary={(path) => {
+                                  const prevPrimary = isSecondaryDirectSupportedPath(activeFilePath)
+                                    ? activeFilePath ?? null
+                                    : null
+                                  onSelectFile(path)
+                                  openSecondaryPane(prevPrimary)
+                                }}
+                                onSwapPanes={handleSwapPanes}
+                                onCreateNote={workspaceRoot && treeActions ? () => void handleCreateSecondaryNote() : undefined}
+                                onClose={() => runViewTransition('workspace-layout', () => preserveScrollAnchor(() => closeSecondaryPane()))}
+                              />
+                            </ResizablePanel>
+                          </ResizablePanelGroup>
+                        ) : (
+                          children
+                        )}
                       </WorkspaceCardRailContext.Provider>
                     </WorkspaceDocumentOutlineContext.Provider>
                   </div>
