@@ -439,7 +439,9 @@ describe('montree_codemode QuickJS sandbox integration', () => {
     })
     await withCodemodeServer('read-only', readSnapshot, async (client) => {
       const listed = await client.listTools()
-      expect(listed.tools.map((t) => t.name)).toContain('montree_render_ui')
+      const renderUiTool = listed.tools.find((t) => t.name === 'montree_render_ui')
+      expect(renderUiTool).toBeTruthy()
+      expect(renderUiTool?.description).toContain('最小完整示例')
 
       const ok = await client.callTool({
         name: 'montree_render_ui',
@@ -477,6 +479,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       })
       expect(invalid.isError).toBe(true)
       expect((invalid.content[0] as { text: string }).text).toContain('missing')
+      expect((invalid.content[0] as { text: string }).text).toContain('修正提示')
     })
   })
 })
