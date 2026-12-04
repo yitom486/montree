@@ -7,7 +7,12 @@ import {
   type WebDocBrowserBounds,
   type WebDocBrowserBoundsPayload,
   type WebDocBrowserCommand,
+  type WebDocBrowserConsoleEntry,
+  type WebDocBrowserConsoleLevel,
+  type WebDocBrowserDiagnostics,
+  type WebDocBrowserDiagnosticsOptions,
   type WebDocBrowserExtractedPage,
+  type WebDocBrowserNetworkErrorEntry,
   type WebDocBrowserOpenPayload,
   type WebDocBrowserSnapshot,
   type WebDocBrowserState,
@@ -15,6 +20,8 @@ import {
 import {
   attachExternalPopupGuards,
   hardenExternalWebSession,
+  redactDiagnosticsUrl,
+  sanitizeExternalBrowserUserAgent,
   sanitizeWebDocDownloadFilename,
 } from './browser-session-security'
 import { assertWebDocUrlAllowed, getWebDocLoopbackOrigin, normalizeWebDocUrl } from './url-policy'
@@ -23,6 +30,10 @@ const MIN_ZOOM_FACTOR = 0.5
 const MAX_ZOOM_FACTOR = 2.0
 const ZOOM_STEP = 0.1
 const MAX_EXTRACTED_HTML_BYTES = 5 * 1024 * 1024
+const MAX_CONSOLE_ENTRIES = 80
+const MAX_NETWORK_ERRORS = 60
+const MAX_CONSOLE_MESSAGE_CHARS = 2_000
+const MAX_DEBUG_HOOK_CHARS = 64 * 1024
 
 interface ManagedWebDocBrowser {
   ownerWindow: BrowserWindow
@@ -33,6 +44,8 @@ interface ManagedWebDocBrowser {
   loadError: string | null
   lastRequestedUrl: string
   allowedLocalOrigin: string | undefined
+  consoleEntries: WebDocBrowserConsoleEntry[]
+  networkErrors: WebDocBrowserNetworkErrorEntry[]
 }
 
 const activeBrowsers = new Map<number, ManagedWebDocBrowser>()
@@ -113,11 +126,107 @@ function isOwnedBrowserWebContents(wcId: number): boolean {
   return false
 }
 
+function findManagedBrowserByViewWcId(wcId: number): ManagedWebDocBrowser | null {
+  for (const managed of activeBrowsers.values()) {
+    if (!managed.webView.webContents.isDestroyed() && managed.webView.webContents.id === wcId) {
+      return managed
+    }
+  }
+  return null
+}
+
+function resolveVerifiedLoopbackOrigin(managed: ManagedWebDocBrowser): string | null {
+  if (!managed.allowedLocalOrigin) return null
+  const wc = managed.webView.webContents
+  const rawUrl = !wc.isDestroyed() ? wc.getURL() : ''
+  const url = !rawUrl || rawUrl.startsWith('chrome-error://') ? managed.lastRequestedUrl : rawUrl
+  const currentLoopback = getWebDocLoopbackOrigin(url)
+  if (!currentLoopback || currentLoopback !== managed.allowedLocalOrigin) return null
+  return currentLoopback
+}
+
+export function mapConsoleLevel(raw: unknown): WebDocBrowserConsoleLevel {
+  if (typeof raw === 'string') {
+    const lower = raw.toLowerCase()
+    if (lower === 'error') return 'error'
+    if (lower === 'warning' || lower === 'warn') return 'warning'
+    if (lower === 'info' || lower === 'log') return 'info'
+    return 'verbose'
+  }
+  if (raw === 3) return 'error'
+  if (raw === 2) return 'warning'
+  if (raw === 1) return 'info'
+  return 'verbose'
+}
+
+export function pushBoundedEntry<T>(buffer: T[], entry: T, maxItems: number): void {
+  buffer.push(entry)
+  if (buffer.length > maxItems) {
+    buffer.splice(0, buffer.length - maxItems)
+  }
+}
+
+function resetDiagnosticsIfOriginChanged(managed: ManagedWebDocBrowser, nextLocalOrigin: string | undefined): void {
+  if (managed.allowedLocalOrigin !== nextLocalOrigin) {
+    managed.consoleEntries.length = 0
+    managed.networkErrors.length = 0
+    if (!nextLocalOrigin && !managed.webView.webContents.isDestroyed() && managed.webView.webContents.isDevToolsOpened?.()) {
+      managed.webView.webContents.closeDevTools()
+    }
+  }
+}
+
 function ensureWebDocBrowserSessionHardened(): void {
   const ses = session.fromPartition(WEB_DOC_BROWSER_PARTITION)
   hardenExternalWebSession(ses)
-  if (!ses || typeof ses !== 'object' || downloadListenerSessions.has(ses)) return
+  if (!ses || typeof ses !== 'object') return
+  if (typeof ses.getUserAgent === 'function' && typeof ses.setUserAgent === 'function') {
+    const cleanedUa = sanitizeExternalBrowserUserAgent(ses.getUserAgent())
+    if (cleanedUa && cleanedUa !== ses.getUserAgent()) {
+      ses.setUserAgent(cleanedUa)
+    }
+  }
+  if (downloadListenerSessions.has(ses)) return
   downloadListenerSessions.add(ses)
+
+  if (ses.webRequest && typeof ses.webRequest.onCompleted === 'function') {
+    ses.webRequest.onCompleted((details) => {
+      if (typeof details.webContentsId !== 'number' || details.statusCode < 400) return
+      const managed = findManagedBrowserByViewWcId(details.webContentsId)
+      if (!managed || !resolveVerifiedLoopbackOrigin(managed)) return
+      pushBoundedEntry(
+        managed.networkErrors,
+        {
+          method: details.method || 'GET',
+          url: redactDiagnosticsUrl(details.url),
+          statusCode: details.statusCode,
+          resourceType: details.resourceType,
+          timestamp: Date.now(),
+        },
+        MAX_NETWORK_ERRORS,
+      )
+    })
+  }
+
+  if (ses.webRequest && typeof ses.webRequest.onErrorOccurred === 'function') {
+    ses.webRequest.onErrorOccurred((details) => {
+      if (typeof details.webContentsId !== 'number') return
+      if (details.error === 'net::ERR_ABORTED') return
+      const managed = findManagedBrowserByViewWcId(details.webContentsId)
+      if (!managed || !resolveVerifiedLoopbackOrigin(managed)) return
+      pushBoundedEntry(
+        managed.networkErrors,
+        {
+          method: details.method || 'GET',
+          url: redactDiagnosticsUrl(details.url),
+          error: details.error || 'network_error',
+          resourceType: details.resourceType,
+          timestamp: Date.now(),
+        },
+        MAX_NETWORK_ERRORS,
+      )
+    })
+  }
 
   if (typeof ses.on === 'function') {
     ses.on('will-download', (_event, item, webContents) => {
@@ -249,6 +358,72 @@ export const WEB_DOC_BROWSER_SNAPSHOT_SCRIPT = `(() => {
   };
 })()`
 
+/**
+ * 仅在已验证的本机回环开发站点上执行只读调试钩子读取：
+ * 约定前端可在 dev 模式下挂 `window.__MONTREE_DEBUG__`（纯对象或零参读取函数，
+ * 如 TanStack Query 缓存摘要、Zustand 状态等），安全序列化并限制体积在 64KB 内。
+ */
+export const WEB_DOC_BROWSER_DEBUG_HOOK_SCRIPT = `(() => {
+  const MAX_CHARS = ${MAX_DEBUG_HOOK_CHARS};
+  const hook = window.__MONTREE_DEBUG__;
+  if (hook === undefined || hook === null) {
+    return { present: false };
+  }
+  const safeSerialize = (value) => {
+    const seen = new WeakSet();
+    return JSON.stringify(value, (_key, val) => {
+      if (typeof val === 'bigint') return val.toString();
+      if (typeof val === 'function') return '[Function]';
+      if (val instanceof Error) return { name: val.name, message: val.message };
+      if (val && typeof val === 'object') {
+        if (seen.has(val)) return '[Circular]';
+        seen.add(val);
+      }
+      return val;
+    });
+  };
+  try {
+    let resolved;
+    if (typeof hook === 'function') {
+      resolved = hook();
+    } else if (typeof hook === 'object') {
+      resolved = {};
+      for (const key of Object.keys(hook).slice(0, 30)) {
+        const entry = hook[key];
+        if (typeof entry === 'function') {
+          try {
+            resolved[key] = entry();
+          } catch (err) {
+            resolved[key] = { __error: err instanceof Error ? err.message : String(err) };
+          }
+        } else {
+          resolved[key] = entry;
+        }
+      }
+    } else {
+      resolved = hook;
+    }
+    const serialized = safeSerialize(resolved) ?? 'null';
+    if (serialized.length > MAX_CHARS) {
+      return {
+        present: true,
+        truncated: true,
+        rawText: serialized.slice(0, MAX_CHARS),
+      };
+    }
+    return {
+      present: true,
+      truncated: false,
+      data: JSON.parse(serialized),
+    };
+  } catch (err) {
+    return {
+      present: true,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+})()`
+
 function buildState(managed: ManagedWebDocBrowser): WebDocBrowserState {
   const wc = managed.webView.webContents
   const alive = !wc.isDestroyed()
@@ -266,6 +441,7 @@ function buildState(managed: ManagedWebDocBrowser): WebDocBrowserState {
     canGoBack: alive && (wc.navigationHistory?.canGoBack?.() ?? wc.canGoBack()),
     canGoForward: alive && (wc.navigationHistory?.canGoForward?.() ?? wc.canGoForward()),
     loadError: managed.loadError,
+    devToolsOpen: alive && Boolean(wc.isDevToolsOpened?.()),
   }
 }
 
@@ -348,7 +524,9 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
       event.preventDefault()
       return
     }
-    managed.allowedLocalOrigin = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, url)
+    const nextLocal = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, url)
+    resetDiagnosticsIfOriginChanged(managed, nextLocal)
+    managed.allowedLocalOrigin = nextLocal
     managed.lastRequestedUrl = url
   })
 
@@ -358,7 +536,9 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
       details.preventDefault()
       return
     }
-    managed.allowedLocalOrigin = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, details.url)
+    const nextLocal = shrinkLocalOriginIfNeeded(managed.allowedLocalOrigin, details.url)
+    resetDiagnosticsIfOriginChanged(managed, nextLocal)
+    managed.allowedLocalOrigin = nextLocal
     managed.lastRequestedUrl = details.url
   })
 
@@ -430,6 +610,49 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
   wc.on('page-title-updated', () => {
     emitState(managed)
   })
+  wc.on('devtools-opened', () => {
+    emitState(managed)
+  })
+  wc.on('devtools-closed', () => {
+    emitState(managed)
+  })
+  ;(wc as unknown as { on: (event: string, listener: (...args: unknown[]) => void) => void }).on(
+    'console-message',
+    (eventOrFirst: unknown, legacyLevel?: unknown, legacyMessage?: unknown, legacyLine?: unknown, legacySourceId?: unknown) => {
+      if (!resolveVerifiedLoopbackOrigin(managed)) return
+      const evt = eventOrFirst && typeof eventOrFirst === 'object'
+        ? (eventOrFirst as { level?: unknown; message?: unknown; lineNumber?: unknown; sourceId?: unknown })
+        : null
+      const rawLevel = evt && evt.level !== undefined ? evt.level : legacyLevel
+      const rawMessage = evt && typeof evt.message === 'string'
+        ? evt.message
+        : typeof legacyMessage === 'string'
+          ? legacyMessage
+          : ''
+      if (!rawMessage.trim()) return
+      const rawLine = evt && typeof evt.lineNumber === 'number'
+        ? evt.lineNumber
+        : typeof legacyLine === 'number'
+          ? legacyLine
+          : undefined
+      const rawSource = evt && typeof evt.sourceId === 'string'
+        ? evt.sourceId
+        : typeof legacySourceId === 'string'
+          ? legacySourceId
+          : undefined
+      pushBoundedEntry(
+        managed.consoleEntries,
+        {
+          level: mapConsoleLevel(rawLevel),
+          message: rawMessage.slice(0, MAX_CONSOLE_MESSAGE_CHARS),
+          ...(rawSource ? { source: redactDiagnosticsUrl(rawSource) } : {}),
+          ...(rawLine !== undefined && rawLine > 0 ? { line: rawLine } : {}),
+          timestamp: Date.now(),
+        },
+        MAX_CONSOLE_ENTRIES,
+      )
+    },
+  )
   wc.on('did-fail-load', (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
     if (!isMainFrame || shouldIgnoreLoadFailure(errorCode)) return
     managed.loadError = errorDescription ? `页面加载失败（${errorDescription}）` : `页面加载失败（错误码 ${errorCode}）`
@@ -447,6 +670,7 @@ function ensureManagedBrowser(
 ): ManagedWebDocBrowser {
   const existing = activeBrowsers.get(ownerWindow.id)
   if (existing && !existing.webView.webContents.isDestroyed()) {
+    resetDiagnosticsIfOriginChanged(existing, allowedLocalOrigin)
     existing.bounds = bounds
     existing.visible = visible
     existing.allowedLocalOrigin = allowedLocalOrigin
@@ -478,6 +702,8 @@ function ensureManagedBrowser(
     loadError: null,
     lastRequestedUrl: initialUrl,
     allowedLocalOrigin,
+    consoleEntries: [],
+    networkErrors: [],
   }
   activeBrowsers.set(ownerWindow.id, managed)
   ownerWcToWindowId.set(ownerWindow.webContents.id, ownerWindow.id)
@@ -566,6 +792,18 @@ export function runWebDocBrowserCommand(
     }
   } else if (action === 'stop') {
     wc.stop()
+  } else if (action === 'toggle-devtools') {
+    if (!resolveVerifiedLoopbackOrigin(managed)) {
+      return err({
+        code: 'INVALID_ARGUMENT',
+        message: '开发者工具仅支持在本地开发站点（localhost / 127.0.0.1）的原网页模式下打开',
+      })
+    }
+    if (wc.isDevToolsOpened?.()) {
+      wc.closeDevTools()
+    } else {
+      wc.openDevTools({ mode: 'detach' })
+    }
   }
   const state = buildState(managed)
   emitState(managed)
@@ -657,6 +895,95 @@ export function getActiveWebDocBrowserWebContents(ownerWebContentsId: number): W
   if (managed.bounds.width <= 0 || managed.bounds.height <= 0) return null
   if (managed.webView.webContents.isDestroyed()) return null
   return managed.webView.webContents
+}
+
+/**
+ * 供只读 MCP 调试工具使用：采集当前窗口原网页（仅限已验证的 localhost/127.0.0.1 本地开发站点）的
+ * 控制台日志、失败网络请求（4xx/5xx/断网）与可选的 `window.__MONTREE_DEBUG__` 状态快照。
+ */
+export async function readWebDocBrowserDiagnosticsByOwnerWcId(
+  ownerWebContentsId: number,
+  options?: WebDocBrowserDiagnosticsOptions,
+): Promise<Result<WebDocBrowserDiagnostics, AppError>> {
+  const windowId = ownerWcToWindowId.get(ownerWebContentsId)
+  if (windowId === undefined) {
+    return err({
+      code: 'FILE_NOT_FOUND',
+      message: '当前窗口未打开原网页模式。请先在在线文档地址栏打开本地开发站点（如 http://localhost:5173）并切换到「原网页」模式。',
+    })
+  }
+  const managed = activeBrowsers.get(windowId)
+  if (!managed || managed.webView.webContents.isDestroyed()) {
+    return err({
+      code: 'FILE_NOT_FOUND',
+      message: '原网页视图尚未打开或已关闭。',
+    })
+  }
+  const origin = resolveVerifiedLoopbackOrigin(managed)
+  if (!origin) {
+    return err({
+      code: 'INVALID_ARGUMENT',
+      message: '出于安全边界，网页只读调试诊断仅对本机回环开发站点（http://localhost:* / http://127.0.0.1:*）开放，不对公网站点启用。',
+    })
+  }
+
+  const wc = managed.webView.webContents
+  const rawUrl = wc.getURL()
+  const url = !rawUrl || rawUrl.startsWith('chrome-error://') ? managed.lastRequestedUrl : rawUrl
+  const includeConsole = options?.includeConsole !== false
+  const includeNetwork = options?.includeNetwork !== false
+  const includeDebugHook = options?.includeDebugHook !== false
+  const limit =
+    typeof options?.limit === 'number' && Number.isFinite(options.limit)
+      ? Math.max(1, Math.min(80, Math.floor(options.limit)))
+      : 40
+
+  const consoleEntries = includeConsole ? managed.consoleEntries.slice(-limit) : []
+  const networkErrors = includeNetwork ? managed.networkErrors.slice(-limit) : []
+
+  let debugState: unknown
+  let debugStateTruncated: boolean | undefined
+  let debugStateError: string | undefined
+
+  if (includeDebugHook) {
+    try {
+      const hookResult = (await wc.executeJavaScript(WEB_DOC_BROWSER_DEBUG_HOOK_SCRIPT, false)) as {
+        present?: boolean
+        truncated?: boolean
+        data?: unknown
+        rawText?: string
+        error?: string
+      } | null
+      if (hookResult?.present) {
+        if (hookResult.error) {
+          debugStateError = hookResult.error
+        } else if (hookResult.truncated) {
+          debugState = hookResult.rawText
+          debugStateTruncated = true
+        } else {
+          debugState = hookResult.data
+        }
+      }
+    } catch (cause) {
+      debugStateError = cause instanceof Error ? cause.message : String(cause)
+    }
+  }
+
+  if (options?.clear) {
+    managed.consoleEntries.length = 0
+    managed.networkErrors.length = 0
+  }
+
+  return ok({
+    url: redactDiagnosticsUrl(url),
+    origin,
+    devToolsOpen: Boolean(wc.isDevToolsOpened?.()),
+    consoleEntries,
+    networkErrors,
+    ...(debugState !== undefined ? { debugState } : {}),
+    ...(debugStateTruncated ? { debugStateTruncated: true } : {}),
+    ...(debugStateError ? { debugStateError } : {}),
+  })
 }
 
 export function disposeAllWebDocBrowsers(): void {

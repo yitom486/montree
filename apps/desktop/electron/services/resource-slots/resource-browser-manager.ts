@@ -17,7 +17,13 @@ import {
 } from '../../../contracts/resource-slots'
 import { resolveAppIconPath } from '../app-paths'
 import { getWindowSession } from '../../window/window-session'
-import { attachExternalPopupGuards, hardenExternalWebSession } from '../web-doc/browser-session-security'
+import {
+  attachExternalPopupGuards,
+  hardenExternalWebSession,
+  sanitizeExternalBrowserUserAgent,
+} from '../web-doc/browser-session-security'
+
+export { sanitizeExternalBrowserUserAgent }
 import {
   getResourceSlot,
   removeResourceSlot,
@@ -40,18 +46,6 @@ interface ManagedResourceBrowser {
   pendingUrl: string | null
   didFailCurrentNavigation: boolean
   loadError: ResourceBrowserLoadError | null
-}
-
-/**
- * 清理默认 Chromium UA 中的 `Electron/<ver>` 与 `Montree/<ver>` 标识，
- * 避免依赖浏览器特征校验的外文电子书站点（如 OpenResty `__diamwall` / Cloudflare JS 挑战）直接拦截或返回空白页。
- */
-export function sanitizeExternalBrowserUserAgent(ua: string): string {
-  return ua
-    .replace(/\s+(?:Electron|Montree)\/[^\s]+/gi, '')
-    .replace(/^(?:Electron|Montree)\/[^\s]+\s*/i, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
 }
 
 const MIN_WEB_VIEW_ZOOM_FACTOR = 0.5

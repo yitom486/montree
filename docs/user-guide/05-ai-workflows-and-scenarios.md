@@ -112,18 +112,34 @@ Montree 的 AI 伴读之所以好玩且实用，不在于“又多了一个聊�
 
 ---
 
-## 场景 8：程序员的「代码 + 文档」一体工作区
+## 场景 8：本地网站 / 文档站实时开发与 AI 视觉+控制台调试
 
-**痛点**：写开源项目文档、RFC 设计稿或复盘线上故障时，需要一边查代码、跑命令、看 Git 变更，一边写清晰的技术文档。
+**痛点**：写个人网站、VitePress/Astro 文档站或前端项目时，要在编辑器、浏览器、DevTools 控制台和 AI 聊天框之间不停来回切屏复制报错。
 
 **推荐做法**：
-1. 打开本地代码仓库（或 Windows 下通过 **远程环境** 直连 **WSL** 仓库）；
-2. 用 `` Ctrl+` `` 打开内置终端，主屏/副屏打开 `README.md` 或设计文档；
-3. 选用 **ChatGPT 原生** 或 **Claude**（按需将底栏 Mode 设为 `Auto` 或 `Plan`），让 Agent 用自身的文件/终端/Git 工具核对真实代码实现，再用 Montree 文档工具同步修改文档。
+1. 打开网站源码仓库（或 Windows 下通过 **远程环境** 直连 **WSL** 仓库），用 `` Ctrl+` `` 打开内置终端启动 `bun run dev` / `npm run dev`；
+2. 在线文档地址栏输入 `http://localhost:5173`（或对应端口）并切到 **`原网页`** 模式——原生 Chromium 视图会自动支持 HMR 热更新，顶栏还会出现仅对本地站点开放的 **开发者工具（DevTools）** 按钮；
+3. 手动操作页面复现问题后，直接让右侧 Agent 调用 `montree_capture_viewport` 看视觉排版、在 `montree_codemode` 里调用 **`montree_browser_diagnostics`** 只读获取控制台报错、4xx/5xx 失败请求，再直接改源码触发热更新并重新截图验收（交互点击始终由人掌控，安全零越权）。
+
+**可选：把 TanStack Query / Zustand 等框架状态喂给 AI（仅限 `localhost`）**
+在自己项目的开发模式入口挂几行只读钩子即可零框架耦合接入：
+```ts
+if (import.meta.env.DEV) {
+  ;(window as Record<string, unknown>).__MONTREE_DEBUG__ = {
+    tanstackQuery: () =>
+      queryClient.getQueryCache().getAll().map((q) => ({
+        key: q.queryKey,
+        status: q.state.status,
+        fetchStatus: q.state.fetchStatus,
+        error: q.state.error ? String(q.state.error) : null,
+      })),
+  }
+}
+```
 
 **实战 Prompt**：
+> - 「看一下左边 `localhost` 页面当前的视觉排版，再检查一下网页控制台报错和失败请求（`montree_browser_diagnostics`），帮我修好后截图复核热更新效果。」
 > - 「先用 `Plan` 模式检查当前仓库最近 5 次提交改动了哪些对外行为，列出 `CHANGELOG.md` 和 `README.md` 里过时的描述，确认后再帮我逐条更新。」
-> - 「核对 `src/` 里的实际配置项和当前打开的这份用户文档，把文档里已经失效的参数或旧命令行用法全部找出来。」
 
 ---
 

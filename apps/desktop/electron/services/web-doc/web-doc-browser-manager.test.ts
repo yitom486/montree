@@ -14,12 +14,16 @@ vi.mock('electron', () => ({
 import {
   clampWebDocBrowserZoom,
   isAllowedWebDocBrowserNavigation,
+  mapConsoleLevel,
   normalizeBrowserBounds,
+  pushBoundedEntry,
   scaleBoundsForZoom,
   shouldIgnoreLoadFailure,
+  WEB_DOC_BROWSER_DEBUG_HOOK_SCRIPT,
   WEB_DOC_BROWSER_EXTRACT_SCRIPT,
   WEB_DOC_BROWSER_SNAPSHOT_SCRIPT,
 } from './web-doc-browser-manager'
+import { redactDiagnosticsUrl, sanitizeExternalBrowserUserAgent } from './browser-session-security'
 
 describe('web-doc-browser-manager pure helpers', () => {
   it('clamps browser zoom within 0.5..2.0', () => {
@@ -44,9 +48,54 @@ describe('web-doc-browser-manager pure helpers', () => {
     expect(shouldIgnoreLoadFailure(-106)).toBe(false)
   })
 
-  it('ships valid self-contained read-only extract & snapshot scripts', () => {
+  it('ships valid self-contained read-only extract, snapshot & debug hook scripts', () => {
     expect(() => new Function(`return ${WEB_DOC_BROWSER_EXTRACT_SCRIPT}`)).not.toThrow()
     expect(() => new Function(`return ${WEB_DOC_BROWSER_SNAPSHOT_SCRIPT}`)).not.toThrow()
+    expect(() => new Function(`return ${WEB_DOC_BROWSER_DEBUG_HOOK_SCRIPT}`)).not.toThrow()
+
+    // 在隔离 window 桩上执行调试钩子脚本：支持函数 getter（如 TanStack Query）与循环引用保护
+    const fakeWindow: Record<string, unknown> = {
+      __MONTREE_DEBUG__: {
+        tanstackQuery: () => [{ key: ['articles'], status: 'success' }],
+        circular: (() => {
+          const obj: Record<string, unknown> = { name: 'root' }
+          obj.self = obj
+          return obj
+        })(),
+      },
+    }
+    const result = new Function('window', `return ${WEB_DOC_BROWSER_DEBUG_HOOK_SCRIPT}`)(fakeWindow) as {
+      present: boolean
+      truncated: boolean
+      data: { tanstackQuery: Array<{ key: string[]; status: string }>; circular: { name: string; self: string } }
+    }
+    expect(result.present).toBe(true)
+    expect(result.truncated).toBe(false)
+    expect(result.data.tanstackQuery).toEqual([{ key: ['articles'], status: 'success' }])
+    expect(result.data.circular).toEqual({ name: 'root', self: '[Circular]' })
+  })
+
+  it('normalizes console levels, bounds ring buffers, cleans UA tokens, and redacts sensitive URL params', () => {
+    expect(mapConsoleLevel(3)).toBe('error')
+    expect(mapConsoleLevel('warning')).toBe('warning')
+    expect(mapConsoleLevel('info')).toBe('info')
+    expect(mapConsoleLevel(0)).toBe('verbose')
+
+    const ring: number[] = []
+    for (let i = 1; i <= 5; i++) pushBoundedEntry(ring, i, 3)
+    expect(ring).toEqual([3, 4, 5])
+
+    expect(
+      sanitizeExternalBrowserUserAgent(
+        'Mozilla/5.0 Chrome/134.0.0.0 Montree/0.5.3 Electron/35.0.0 Safari/537.36',
+      ),
+    ).toBe('Mozilla/5.0 Chrome/134.0.0.0 Safari/537.36')
+
+    const redacted = redactDiagnosticsUrl('http://user:pass@localhost:5173/api/data?token=abc&page=2&api_key=xyz')
+    expect(redacted).not.toContain('user:pass')
+    expect(redacted).not.toContain('abc')
+    expect(redacted).not.toContain('xyz')
+    expect(redacted).toContain('page=2')
   })
 
   it('scales CSS pixel bounds by owner zoomFactor and clamps to window content size', () => {

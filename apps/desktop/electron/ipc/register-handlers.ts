@@ -216,6 +216,7 @@ import {
   closeWebDocBrowser,
   extractWebDocBrowserPage,
   openWebDocBrowser,
+  readWebDocBrowserDiagnosticsByOwnerWcId,
   readWebDocBrowserSnapshot,
   runWebDocBrowserCommand,
   setWebDocBrowserBounds,
@@ -590,15 +591,33 @@ export function registerIpcHandlers(): void {
     })
   }
   if (process.env.E2E_DOCUMENT_TOOLS === '1') {
+    const readBrowserDiagnosticsFor = (wcId: number) => async (args?: Parameters<typeof readWebDocBrowserDiagnosticsByOwnerWcId>[1]) => {
+      const res = await readWebDocBrowserDiagnosticsByOwnerWcId(wcId, args)
+      if (!res.ok) throw new Error(res.error.message)
+      return JSON.stringify(res.value)
+    }
     Object.assign(globalThis, { __montreeE2eDocumentTools: (name: string, args?: Record<string, unknown>) =>
       withTestWindow(() => callDocumentTool(name, { readSnapshot: handleSnapshotRequest }, args)),
       __montreeE2eDocumentSnapshot: (resource: Parameters<typeof handleSnapshotRequest>[0], args?: Parameters<typeof handleSnapshotRequest>[1]) => withTestWindow(() => handleSnapshotRequest(resource, args)),
-      __montreeE2eMcpEndpoint: () => withTestWindow(async () => { const server = await startMontreeMcpServer({ readSnapshot: handleSnapshotRequest }); return { url: server.url, authToken: server.authToken } }),
+      __montreeE2eMcpEndpoint: () => withTestWindow(async () => {
+        const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+        const server = await startMontreeMcpServer({
+          readSnapshot: handleSnapshotRequest,
+          ...(win ? { readBrowserDiagnostics: readBrowserDiagnosticsFor(win.webContents.id) } : {}),
+        })
+        return { url: server.url, authToken: server.authToken }
+      }),
       // 多窗口隔离：按 webContents id 为指定窗口单独起一个 MCP 端点
       __montreeE2eMcpEndpointForWindow: async (webContentsId: number) => {
         const target = BrowserWindow.getAllWindows().find((window) => window.webContents.id === webContentsId)
         if (!target) throw new Error('窗口不存在')
-        return withAcpWindow(target.webContents, async () => { const server = await startMontreeMcpServer({ readSnapshot: handleSnapshotRequest }); return { url: server.url, authToken: server.authToken } })
+        return withAcpWindow(target.webContents, async () => {
+          const server = await startMontreeMcpServer({
+            readSnapshot: handleSnapshotRequest,
+            readBrowserDiagnostics: readBrowserDiagnosticsFor(target.webContents.id),
+          })
+          return { url: server.url, authToken: server.authToken }
+        })
       },
     })
   }

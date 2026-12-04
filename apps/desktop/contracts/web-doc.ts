@@ -43,9 +43,48 @@ export interface WebDocBrowserState {
   canGoBack: boolean
   canGoForward: boolean
   loadError: string | null
+  devToolsOpen?: boolean
 }
 
-export type WebDocBrowserCommand = 'back' | 'forward' | 'reload' | 'stop'
+export type WebDocBrowserCommand = 'back' | 'forward' | 'reload' | 'stop' | 'toggle-devtools'
+
+export type WebDocBrowserConsoleLevel = 'verbose' | 'info' | 'warning' | 'error'
+
+export interface WebDocBrowserConsoleEntry {
+  level: WebDocBrowserConsoleLevel
+  message: string
+  source?: string
+  line?: number
+  timestamp: number
+}
+
+export interface WebDocBrowserNetworkErrorEntry {
+  method: string
+  url: string
+  statusCode?: number
+  error?: string
+  resourceType?: string
+  timestamp: number
+}
+
+export interface WebDocBrowserDiagnosticsOptions {
+  includeConsole?: boolean
+  includeNetwork?: boolean
+  includeDebugHook?: boolean
+  limit?: number
+  clear?: boolean
+}
+
+export interface WebDocBrowserDiagnostics {
+  url: string
+  origin: string
+  devToolsOpen: boolean
+  consoleEntries: WebDocBrowserConsoleEntry[]
+  networkErrors: WebDocBrowserNetworkErrorEntry[]
+  debugState?: unknown
+  debugStateTruncated?: boolean
+  debugStateError?: string
+}
 
 export interface WebDocBrowserOpenPayload {
   url: string

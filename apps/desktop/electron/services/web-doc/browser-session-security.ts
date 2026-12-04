@@ -169,6 +169,43 @@ export function attachExternalPopupGuards(
 }
 
 /**
+ * 清理默认 Chromium UA 中的 `Electron/<ver>` 与 `Montree/<ver>` 标识，
+ * 避免依赖标准浏览器 UA 校验的外部站点（如 Cloudflare / OpenResty / 登录站）误判。
+ */
+export function sanitizeExternalBrowserUserAgent(ua: string): string {
+  return ua
+    .replace(/\s+(?:Electron|Montree)\/[^\s]+/gi, '')
+    .replace(/^(?:Electron|Montree)\/[^\s]+\s*/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+const SENSITIVE_DIAGNOSTICS_QUERY_KEY = /(?:^|[_-])(?:token|auth|key|secret|password|passwd|session|cookie|ticket|code|sig|signature)(?:$|[_-])/i
+
+/**
+ * 脱敏诊断日志里的 URL：剔除基础认证凭据并打码常见敏感 query 参数，不泄露开发态密钥。
+ */
+export function redactDiagnosticsUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl ?? '').trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    parsed.username = ''
+    parsed.password = ''
+    let mutated = false
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SENSITIVE_DIAGNOSTICS_QUERY_KEY.test(key)) {
+        parsed.searchParams.set(key, '[redacted]')
+        mutated = true
+      }
+    }
+    return mutated || parsed.href !== trimmed ? parsed.toString() : trimmed
+  } catch {
+    return trimmed.slice(0, 500)
+  }
+}
+
+/**
  * 清洗原网页触发下载时的建议文件名：剔除路径穿越、控制字符、前导点与系统保留字符。
  */
 export function sanitizeWebDocDownloadFilename(rawName: string): string {

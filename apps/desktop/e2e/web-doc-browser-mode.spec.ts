@@ -21,6 +21,10 @@ test.describe('在线文档原网页模式与提取回流', () => {
     test.setTimeout(90_000)
 
     const server = createServer((req, res) => {
+      if (req.url?.startsWith('/api/broken')) {
+        res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'boom' }))
+        return
+      }
       if (req.url === '/protected') {
         const ua = String(req.headers['user-agent'] ?? '')
         if (ua.includes('Montree/')) {
@@ -38,6 +42,11 @@ test.describe('在线文档原网页模式与提取回流', () => {
               </article>
               <script>
                 document.getElementById('spa-root').innerHTML = '<p>由浏览器脚本动态渲染的段落内容。</p>';
+                window.__MONTREE_DEBUG__ = {
+                  tanstackQuery: () => [{ key: ['posts'], status: 'error' }],
+                };
+                console.error('Demo runtime error for diagnostics');
+                fetch('/api/broken?token=secret123&page=1').catch(() => {});
               </script>
             </body>
           </html>`)
@@ -69,10 +78,11 @@ test.describe('在线文档原网页模式与提取回流', () => {
       const switchBtn = window.getByRole('button', { name: '切换到原网页', exact: true })
       await expect(switchBtn).toBeVisible()
 
-      // 2. 切换到原网页模式，验证真实 WebContentsView 加载成功
+      // 2. 切换到原网页模式，验证真实 WebContentsView 加载成功，且本地开发站点显示 DevTools 按钮
       await switchBtn.click()
       await expect(window.getByTestId('web-doc-browser-mode')).toBeVisible()
       await expect(window.getByText('受保护测试文章')).toBeVisible({ timeout: 15_000 })
+      await expect(window.getByTestId('web-doc-browser-devtools-toggle')).toBeVisible()
 
       // 3. 在原网页模式下验证只读 MCP（montree_read 与 montree_capture_viewport）
       const connected = await window.evaluate(() =>
@@ -106,6 +116,34 @@ test.describe('在线文档原网页模式与提取回流', () => {
       const imagePart = shotJson.result?.content?.find((item) => item.type === 'image')
       expect(imagePart?.mimeType).toBe('image/png')
       expect((imagePart?.data?.length ?? 0)).toBeGreaterThan(100)
+
+      // 3b. 验证仅限 localhost 的只读 DevTools 诊断 MCP（控制台报错 + 500 脱敏请求 + __MONTREE_DEBUG__）
+      const diagRes = await postMcp(endpoint, 'tools/call', {
+        name: 'montree_browser_diagnostics',
+        arguments: {},
+      })
+      expect(diagRes.ok).toBe(true)
+      const diagJson = (await diagRes.json()) as {
+        result?: { isError?: boolean; content?: Array<{ text?: string }> }
+      }
+      expect(diagJson.result?.isError, diagJson.result?.content?.[0]?.text).not.toBe(true)
+      const diagPayload = JSON.parse(diagJson.result?.content?.[0]?.text ?? '{}') as {
+        consoleEntries?: Array<{ level: string; message: string }>
+        networkErrors?: Array<{ statusCode?: number; url: string }>
+        debugState?: { tanstackQuery?: Array<{ key: string[]; status: string }> }
+      }
+      expect(diagPayload.consoleEntries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ level: 'error', message: expect.stringContaining('Demo runtime error') }),
+        ]),
+      )
+      expect(diagPayload.networkErrors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ statusCode: 500, url: expect.stringContaining('page=1') }),
+        ]),
+      )
+      expect(JSON.stringify(diagPayload.networkErrors)).not.toContain('secret123')
+      expect(diagPayload.debugState?.tanstackQuery).toEqual([{ key: ['posts'], status: 'error' }])
 
       // 4. 点击「提取到阅读器」：切换回纯净阅读模式并直接渲染已提取正文（不重新触发 403）
       await window.getByRole('button', { name: '提取到阅读器', exact: true }).click()

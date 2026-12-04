@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bug,
   ExternalLink,
   FileText,
   Globe,
@@ -31,6 +32,7 @@ import { registerReaderContent } from '@/lib/agent/context/reader-content-regist
 import { registerSelectionProvider } from '@/lib/agent/context/reader-selection-registry'
 import type {
   WebDocBrowserBounds,
+  WebDocBrowserCommand,
   WebDocBrowserExtractedPage,
   WebDocBrowserHeading,
   WebDocBrowserSnapshot,
@@ -340,10 +342,12 @@ export function WebDocBrowserView({
     }
   }, [browserState.url, pageUrl])
 
-  const handleCommand = async (action: 'back' | 'forward' | 'reload' | 'stop') => {
+  const handleCommand = async (action: WebDocBrowserCommand) => {
     const res = await webDocBrowserApi.command(action)
     if (isOk(res)) {
       setBrowserState(res.value)
+    } else if (action === 'toggle-devtools') {
+      toast.error(res.error.message || '打开开发者工具失败')
     }
   }
 
@@ -444,6 +448,21 @@ export function WebDocBrowserView({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {hostIndicator?.kind === 'local-http' && (
+            <Button
+              type="button"
+              variant={browserState.devToolsOpen ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              className="size-7"
+              data-testid="web-doc-browser-devtools-toggle"
+              onClick={() => void handleCommand('toggle-devtools')}
+              title={browserState.devToolsOpen ? '关闭开发者工具（本地站点）' : '打开开发者工具（本地站点）'}
+              aria-label={browserState.devToolsOpen ? '关闭开发者工具' : '打开开发者工具'}
+              aria-pressed={Boolean(browserState.devToolsOpen)}
+            >
+              <Bug className="size-3.5" />
+            </Button>
+          )}
           <Button
             type="button"
             size="xs"

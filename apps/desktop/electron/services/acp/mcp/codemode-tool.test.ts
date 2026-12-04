@@ -64,6 +64,7 @@ describe('montree_codemode tool filtering and annotations', () => {
     expect(selected).toContain('montree_table_read')
     expect(selected).toContain('montree_ppt_read')
     expect(selected).toContain('montree_list_images')
+    expect(selected).toContain('montree_browser_diagnostics')
     // Write tools excluded
     expect(selected).not.toContain('montree_text_edit')
     expect(selected).not.toContain('montree_document_save')

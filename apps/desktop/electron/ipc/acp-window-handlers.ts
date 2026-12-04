@@ -14,7 +14,11 @@ import { ACP_V1_IPC, type AcpSnapshotProgressPayload } from '../../contracts/acp
 import { currentAcpContext, getAcpContext, listAcpContexts, runInAcpContext, forgetAcpContext, type AcpContext } from '../services/acp/acp-context'
 import { disposeContextAcpProcesses } from '../services/acp/process-manager'
 import { captureFullWebContentsViewport, captureReaderViewport } from '../services/reader-screenshot-service'
-import { getActiveWebDocBrowserWebContents } from '../services/web-doc/web-doc-browser-manager'
+import {
+  getActiveWebDocBrowserWebContents,
+  readWebDocBrowserDiagnosticsByOwnerWcId,
+} from '../services/web-doc/web-doc-browser-manager'
+import type { WebDocBrowserDiagnosticsOptions } from '../../contracts/web-doc'
 import { startWindowMcpServer, stopWindowMcpServers } from '../services/acp/mcp/stdio-server'
 import { handleSnapshotRequest } from '../services/acp/acp-bridges'
 import { ACP_ELICITATION_IPC, type ElicitationReply } from '../../contracts/acp-elicitation'
@@ -198,7 +202,15 @@ export function withAcpWindow<T>(sender: WebContents, callback: () => T, transla
           }
         }).catch((error) => console.error('[acp] 窗口 Agent 清理失败', error))
       })
-      void startWindowMcpServer({ readSnapshot: handleSnapshotRequest }).then((handle) => {
+      const readBrowserDiagnostics = async (args?: WebDocBrowserDiagnosticsOptions): Promise<string> => {
+        const res = await readWebDocBrowserDiagnosticsByOwnerWcId(sender.id, args)
+        if (!res.ok) throw new Error(res.error.message)
+        return JSON.stringify(res.value)
+      }
+      void startWindowMcpServer({
+        readSnapshot: handleSnapshotRequest,
+        readBrowserDiagnostics,
+      }).then((handle) => {
         if (!context.closed) acpState.montreeMcp = handle
       }).catch(() => { /* connect retries and returns the actionable error */ })
     }
