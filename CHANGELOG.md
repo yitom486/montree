@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.5] - 2026-12-05
+
 - **Generative UI 生态升级与知识沉淀闭环（`@yitom/*@0.2.5`）**：
   - 升级 `@yitom/chat*` / `@yitom/contracts` 至 `0.2.5`：原生 GenUI 扩充至 **25 类组件**（新增 `Stepper`、`Accordion`、`FlipCard`、`Diagram`、`Switch`、`KeyValue` 及安全行内格式）；支持已闭合 `montree-present` 围栏**流式即嵌**、主回答自动归位展示卡（避免回答外残留重复卡片）与审批 `requestId` 宽容匹配；
   - 新增 GenUI 卡片标题栏实时动作（`gen-ui-markdown` / `gen-ui-persist`），支持一键将交互卡片当前计算态**复制为结构化 Markdown**、**插入当前打开的文本/Markdown 编辑器**（兼容审阅建议模式），或在阅读模式下**沉淀为图书知识卡片**；
@@ -918,7 +922,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.4...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/yitom486/montree/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/yitom486/montree/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/yitom486/montree/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/yitom486/montree/compare/v0.5.1...v0.5.2
