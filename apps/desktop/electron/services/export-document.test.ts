@@ -4,14 +4,17 @@ import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isOk } from '@montree/contracts'
 
-const { showOpenDialog, showSaveDialog, printToPDF, loadURL, destroy, executeJavaScript } = vi.hoisted(() => ({
+const { showOpenDialog, showSaveDialog, printToPDF, loadURL, destroy, executeJavaScript, maybeExportWeavonPdf } = vi.hoisted(() => ({
   showOpenDialog: vi.fn(),
   showSaveDialog: vi.fn(),
   printToPDF: vi.fn(),
   loadURL: vi.fn(),
   destroy: vi.fn(),
   executeJavaScript: vi.fn(),
+  maybeExportWeavonPdf: vi.fn(),
 }))
+
+vi.mock('./weavon-pdf', () => ({ maybeExportWeavonPdf }))
 
 vi.mock('electron', () => {
   class MockBrowserWindow {
@@ -112,6 +115,8 @@ describe('exportPdfDocument', () => {
     showSaveDialog.mockReset()
     loadURL.mockClear()
     printToPDF.mockReset()
+    maybeExportWeavonPdf.mockReset()
+    maybeExportWeavonPdf.mockResolvedValue(undefined)
     destroy.mockClear()
     executeJavaScript.mockReset()
     executeJavaScript.mockResolvedValue(true)
@@ -121,6 +126,31 @@ describe('exportPdfDocument', () => {
   afterEach(() => {
     tempDir = ''
     delete process.env.E2E_AUTO_EXPORT_PATH
+  })
+
+  it('writes a successful opt-in Weavon PDF without opening Chromium', async () => {
+    const target = join(tempDir, 'weavon.pdf')
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: target })
+    const pdf = Buffer.from('%PDF-1.7\n% mock Weavon pdf')
+    maybeExportWeavonPdf.mockResolvedValue(pdf)
+    expect(await exportPdfDocument({ html: '<p>中文</p>' })).toMatchObject({ ok: true })
+    expect(maybeExportWeavonPdf).toHaveBeenCalledWith('<p>中文</p>', undefined)
+    expect(printToPDF).not.toHaveBeenCalled()
+    expect(await readFile(target)).toEqual(pdf)
+  })
+
+  it('does not fall back to Chromium or write when its window closes during Weavon export', async () => {
+    const target = join(tempDir, 'cancelled.pdf')
+    const owner = new AbortController()
+    showSaveDialog.mockResolvedValue({ canceled: false, filePath: target })
+    maybeExportWeavonPdf.mockImplementation(async () => {
+      owner.abort()
+      return Buffer.from('%PDF-1.7')
+    })
+    expect(await exportPdfDocument({ html: '<p>中文</p>' }, owner.signal))
+      .toMatchObject({ ok: false, error: { code: 'CANCELLED' } })
+    expect(printToPDF).not.toHaveBeenCalled()
+    await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('加载 HTML 并调用 printToPDF 写入 PDF 文件', async () => {
@@ -164,6 +194,7 @@ describe('exportPdfDocument', () => {
     expect(result.error.code).toBe('CANCELLED')
     expect(loadURL).not.toHaveBeenCalled()
     expect(printToPDF).not.toHaveBeenCalled()
+    expect(maybeExportWeavonPdf).not.toHaveBeenCalled()
   })
 
   it('E2E_AUTO_EXPORT_PATH 存在时跳过保存对话框', async () => {
