@@ -132,6 +132,7 @@ export const WEB_DOC_BROWSER_IPC = {
   command: 'web-doc:browser-command',
   extractPage: 'web-doc:browser-extract-page',
   readSnapshot: 'web-doc:browser-read-snapshot',
+  captureBackdrop: 'web-doc:browser-capture-backdrop',
   close: 'web-doc:browser-close',
   clearSession: 'web-doc:browser-clear-session',
   onState: 'web-doc:browser-state',
@@ -143,6 +144,7 @@ export interface WebDocBrowserAPI {
   command: (action: WebDocBrowserCommand) => Promise<Result<WebDocBrowserState, AppError>>
   extractPage: () => Promise<Result<WebDocBrowserExtractedPage, AppError>>
   readSnapshot: () => Promise<Result<WebDocBrowserSnapshot, AppError>>
+  captureBackdrop: () => Promise<Result<string | null, AppError>>
   close: () => Promise<Result<void, AppError>>
   clearSession: () => Promise<Result<void, AppError>>
   onState: (callback: (state: WebDocBrowserState) => void) => () => void

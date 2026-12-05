@@ -334,8 +334,8 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
       openWorldHint: false,
     },
     description:
-      '标准参数化图解请优先 montree_present(kind=preset,preset=diagram)；需 Mermaid 语法或交互步骤流时用本工具（sequence/flowchart/mindmap/stateDiagram/classDiagram/erDiagram）。' +
-      '客户端将渲染悬浮卡片并支持双向高亮与「钉入正文」。mermaidCode 仅传纯语法，勿含 ```mermaid 围栏。',
+      '生成带交互步骤流与正文穿透高亮/「存为知识卡片」的 Mermaid 图解卡（sequence/flowchart/mindmap/stateDiagram/classDiagram/erDiagram）。' +
+      'mermaidCode 仅传纯语法（勿含 ```mermaid 围栏）；返回 diagramId 后请用独立 ```montree-present 围栏仅写 diagramId 将卡片嵌入正文（若仅需内嵌在声明式界面中也可直接用 montree_render_ui 的 Diagram 组件）。',
     inputSchema: {
       type: 'object',
       properties: {

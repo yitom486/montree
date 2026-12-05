@@ -36,7 +36,7 @@ import {
 } from '@yitom/chat-ui'
 import { openChapterForMarkRecovery } from '@/lib/agent/mark-proposal-failure'
 import { checkPresentDocument } from '@/lib/agent/present-locate'
-import { isPresentToolTitle } from '@yitom/chat-core'
+import { extractPresentJsonEnvelope, isPresentToolTitle } from '@yitom/chat-core'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import { isOk } from '@montree/contracts'
 import { parsePresentResult, type MontreePresentResult } from '@yitom/contracts'
@@ -239,8 +239,10 @@ function parsePresentPayload(
   ) {
     return null
   }
+  const envelope = extractPresentJsonEnvelope(detail)
+  if (!envelope) return null
   try {
-    return parsePresentResult(detail)
+    return parsePresentResult(envelope)
   } catch {
     return null
   }
@@ -554,6 +556,7 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
             result={presentPayload}
             threadId={threadId ?? ''}
             prompting={prompting}
+            renderMermaid={(source) => <MermaidBlock source={source} />}
             onSubmit={onGenerativeSubmit}
           />
         </div>

@@ -5,7 +5,7 @@
 | 文件 | 功能 |
 |------|------|
 | `WebDocViewer` | 在线文档阅读（iframe 阅读模式、403/加载失败一键切入原网页模式、整页语音朗读、划词批注、卡片流与导出、本页标题大纲；拆量子目录 `web-doc/`：`useWebDocNavigation`、`useWebDocInteractions`、`useWebDocSession`：含图片 error/已失败图片的受限恢复，离开文档后忽略迟到资源） |
-| `WebDocBrowserView` | 在线文档原网页辅助视图（宿主几何同步与 HTML 浮层自动避让、极简后退/前进/刷新与清除登录态、一键「提取到阅读器」回流精读，以及只读 MCP 正文/选区/图片/视口截图桥接） |
+| `WebDocBrowserView` | 在线文档原网页辅助视图（宿主几何同步、按浮层几何相交精确避让与截帧静画过渡、极简后退/前进/刷新与清除登录态、一键「提取到阅读器」回流精读，以及只读 MCP 正文/选区/图片/视口截图桥接） |
 | `FoliateReaderViewer` | EPUB / MOBI / AZW3 统一阅读（foliate 后端：章节导航、划词批注、卡片流与导出；拆量子目录 `foliate/`：`foliate-theme` / `.test`、`useFoliateHighlights`、`useFoliateInteractions`、`useFoliateBookSession`） |
 | `PdfViewer` | PDF 主 Viewer（Agent 正文走 WASM 结构化阅读顺序，失败回退 pdf.js；UI/选区坐标系不动；已入库 Agent 正文只读库，缺文抛错不回退 OCR；读盘/解析失败展示错误页与重试，加密文档可输入密码；拆量子目录 `pdf/`：`usePdfDocumentSession`、`usePdfRosettaIndex`、`usePdfAgentRegistry`、`usePdfOcrTocManager`、`usePdfInteractions`） |
 | `PdfLoadFallback` | PDF 正文占位：加载中、打开失败可重试、加密文档密码框 |

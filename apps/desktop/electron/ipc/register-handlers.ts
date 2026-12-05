@@ -212,6 +212,7 @@ import {
   parseWebDocUrlInput,
 } from '../services/web-doc-service'
 import {
+  captureWebDocBrowserBackdrop,
   clearWebDocBrowserSession,
   closeWebDocBrowser,
   extractWebDocBrowserPage,
@@ -1131,6 +1132,11 @@ export function registerIpcHandlers(): void {
     const win = requireWebDocBrowserOwner(event)
     if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口读取原网页快照' })
     return readWebDocBrowserSnapshot(win)
+  })
+  ipcMain.handle(WEB_DOC_BROWSER_IPC.captureBackdrop, (event) => {
+    const win = requireWebDocBrowserOwner(event)
+    if (!win) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口截取原网页视图底图' })
+    return captureWebDocBrowserBackdrop(win)
   })
   ipcMain.handle(WEB_DOC_BROWSER_IPC.close, (event) => {
     const win = requireWebDocBrowserOwner(event)

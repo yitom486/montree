@@ -78,6 +78,7 @@ const webDocBrowserAPI: WebDocBrowserAPI = {
   command: (action) => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.command, action),
   extractPage: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.extractPage),
   readSnapshot: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.readSnapshot),
+  captureBackdrop: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.captureBackdrop),
   close: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.close),
   clearSession: () => ipcRenderer.invoke(WEB_DOC_BROWSER_IPC.clearSession),
   onState: (callback) => {

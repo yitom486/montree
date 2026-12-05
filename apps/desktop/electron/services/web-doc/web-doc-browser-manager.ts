@@ -808,6 +808,38 @@ export function setWebDocBrowserBounds(
   return ok(undefined)
 }
 
+/**
+ * 截取当前原网页视口的静态画面（JPEG Data URL），供上层 DOM 浮层展开时作为底图暂代，避免直接隐去视图造成闪烁。
+ */
+export async function captureWebDocBrowserBackdrop(
+  ownerWindow: BrowserWindow,
+): Promise<Result<string | null, AppError>> {
+  const managed = activeBrowsers.get(ownerWindow.id)
+  if (
+    !managed
+    || !managed.visible
+    || managed.loadError
+    || managed.bounds.width <= 0
+    || managed.bounds.height <= 0
+    || managed.webView.webContents.isDestroyed()
+  ) {
+    return ok(null)
+  }
+  try {
+    const image = await managed.webView.webContents.capturePage()
+    if (image.isEmpty()) {
+      return ok(null)
+    }
+    const jpeg = image.toJPEG(82)
+    if (jpeg.length > 0) {
+      return ok(`data:image/jpeg;base64,${jpeg.toString('base64')}`)
+    }
+    return ok(image.toDataURL())
+  } catch {
+    return ok(null)
+  }
+}
+
 export function runWebDocBrowserCommand(
   ownerWindow: BrowserWindow,
   action: WebDocBrowserCommand,

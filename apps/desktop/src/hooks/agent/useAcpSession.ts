@@ -9,7 +9,7 @@ import type {
 } from '@yitom/contracts'
 import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
 import { acpApi, type AcpConnectResultWithCodeMode } from '@/api/acp-api'
-import { isTruncatedToolOutputText, presentRecoveryToolCallIds, recoverPresentToolMessages } from '@yitom/chat-core'
+import { presentRecoveryToolCallIds, recoverPresentToolMessages } from '@yitom/chat-core'
 import { buildMontreePromptPrefix } from '@/lib/agent/context/build-prompt-prefix'
 import {
   markSessionBootstrapSent,
@@ -920,19 +920,14 @@ export function useAcpSession(workspaceRoot?: string) {
   )
 
   const activeThreadId = useAcpUiStore((s) => s.activeThreadId)
+  // B3：重连或历史加载后若仍存在未富集的已完成 present/render_ui 工具调用，向主进程按窗口恢复一次。
   const recoverySignature = useAcpUiStore((s) => {
     const thread = s.threads.find((t) => t.id === s.activeThreadId)
     if (!thread) return ''
+    const ids = new Set(presentRecoveryToolCallIds(thread.messages))
+    if (ids.size === 0) return ''
     return thread.messages
-      .filter(
-        (m) =>
-          m.role === 'tool' &&
-          m.toolStatus === 'completed' &&
-          !m.presentResult &&
-          Boolean(m.toolCallId) &&
-          (!m.toolContentText || m.toolContentText === m.toolTitle || isTruncatedToolOutputText(m.toolContentText)),
-      )
-      .slice(-20)
+      .filter((m) => m.role === 'tool' && m.toolCallId && ids.has(m.toolCallId))
       .map((m) => `${m.toolCallId}:${m.toolContentText?.length ?? 0}`)
       .join('|')
   })
@@ -944,16 +939,9 @@ export function useAcpSession(workspaceRoot?: string) {
     const thread = state.threads.find((t) => t.id === state.activeThreadId)
     if (!thread) return
 
+    const ids = new Set(presentRecoveryToolCallIds(thread.messages))
     const candidates = thread.messages
-      .filter(
-        (m) =>
-          m.role === 'tool' &&
-          m.toolStatus === 'completed' &&
-          !m.presentResult &&
-          Boolean(m.toolCallId) &&
-          (!m.toolContentText || m.toolContentText === m.toolTitle || isTruncatedToolOutputText(m.toolContentText)),
-      )
-      .slice(-20)
+      .filter((m) => m.role === 'tool' && m.toolCallId && ids.has(m.toolCallId))
       .filter((m) => !attemptedPresentRecoveryRef.current.has(`${thread.id}:${m.toolCallId}:${m.toolContentText?.length ?? 0}`))
 
     if (candidates.length === 0) return

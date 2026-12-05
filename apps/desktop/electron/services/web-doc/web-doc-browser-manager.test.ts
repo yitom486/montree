@@ -1,24 +1,64 @@
 import { describe, expect, it, vi } from 'vitest'
 
+const mockCapturePage = vi.hoisted(() => vi.fn())
+const mockSession = vi.hoisted(() => ({
+  getUserAgent: vi.fn(() => 'Mozilla/5.0 Chrome/134.0.0.0'),
+  setUserAgent: vi.fn(),
+  setPermissionRequestHandler: vi.fn(),
+  setPermissionCheckHandler: vi.fn(),
+  webRequest: {
+    onBeforeRequest: vi.fn(),
+    onHeadersReceived: vi.fn(),
+    onCompleted: vi.fn(),
+  },
+  on: vi.fn(),
+}))
+
 vi.mock('electron', () => ({
   BrowserWindow: class {},
-  WebContentsView: class {},
+  WebContentsView: class {
+    setVisible = vi.fn()
+    setBounds = vi.fn()
+    webContents = {
+      id: 99,
+      on: vi.fn(),
+      setWindowOpenHandler: vi.fn(),
+      isDestroyed: vi.fn(() => false),
+      getURL: vi.fn(() => 'https://example.com/docs'),
+      getTitle: vi.fn(() => 'Example Docs'),
+      isLoading: vi.fn(() => false),
+      isLoadingMainFrame: vi.fn(() => false),
+      isDevToolsOpened: vi.fn(() => false),
+      canGoBack: vi.fn(() => false),
+      canGoForward: vi.fn(() => false),
+      loadURL: vi.fn(async () => undefined),
+      close: vi.fn(),
+      capturePage: mockCapturePage,
+    }
+  },
+  shell: {
+    openExternal: vi.fn(),
+  },
   app: {
     getPath: vi.fn(() => '/tmp/downloads'),
   },
   session: {
-    fromPartition: vi.fn(),
+    fromPartition: vi.fn(() => mockSession),
   },
 }))
 
 import {
+  captureWebDocBrowserBackdrop,
   clampWebDocBrowserZoom,
+  closeWebDocBrowser,
   decideWebDocBrowserWindowOpen,
   isAllowedWebDocBrowserNavigation,
   mapConsoleLevel,
   normalizeBrowserBounds,
+  openWebDocBrowser,
   pushBoundedEntry,
   scaleBoundsForZoom,
+  setWebDocBrowserBounds,
   shouldIgnoreLoadFailure,
   WEB_DOC_BROWSER_DEBUG_HOOK_SCRIPT,
   WEB_DOC_BROWSER_EXTRACT_SCRIPT,
@@ -189,5 +229,55 @@ describe('web-doc-browser-manager pure helpers', () => {
         disposition: 'foreground-tab',
       }),
     ).toBe('deny')
+  })
+
+  it('captures JPEG backdrop only when managed browser view is active and visible', async () => {
+    const fakeOwner = {
+      id: 777,
+      isDestroyed: vi.fn(() => false),
+      once: vi.fn(),
+      getContentSize: vi.fn(() => [1280, 860]),
+      contentView: {
+        addChildView: vi.fn(),
+        removeChildView: vi.fn(),
+      },
+      webContents: {
+        id: 778,
+        isDestroyed: vi.fn(() => false),
+        getZoomFactor: vi.fn(() => 1),
+        send: vi.fn(),
+      },
+    } as unknown as Electron.BrowserWindow
+
+    // 未打开原网页视图时返回 ok(null)
+    expect(await captureWebDocBrowserBackdrop(fakeOwner)).toEqual({ ok: true, value: null })
+
+    mockCapturePage.mockResolvedValueOnce({
+      isEmpty: () => false,
+      toJPEG: () => Buffer.from('jpeg-bytes'),
+      toDataURL: () => 'data:image/png;base64,fallback',
+    })
+
+    const opened = await openWebDocBrowser(fakeOwner, {
+      url: 'https://example.com/docs',
+      bounds: { x: 240, y: 80, width: 800, height: 600 },
+      visible: true,
+    })
+    expect(opened.ok).toBe(true)
+
+    const captured = await captureWebDocBrowserBackdrop(fakeOwner)
+    expect(captured).toEqual({
+      ok: true,
+      value: `data:image/jpeg;base64,${Buffer.from('jpeg-bytes').toString('base64')}`,
+    })
+
+    // 视图已隐藏时不重复截帧，直接返回 ok(null)
+    setWebDocBrowserBounds(fakeOwner, {
+      bounds: { x: 240, y: 80, width: 800, height: 600 },
+      visible: false,
+    })
+    expect(await captureWebDocBrowserBackdrop(fakeOwner)).toEqual({ ok: true, value: null })
+
+    closeWebDocBrowser(fakeOwner)
   })
 })

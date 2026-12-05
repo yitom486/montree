@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { appApi } from '@/api/app-api'
 import { webDocBrowserApi } from '@/api/web-doc-api'
+import { hasOverlappingDomOverlay } from '@/lib/reader/web-doc/web-doc-overlay-overlap'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { registerReaderContent } from '@/lib/agent/context/reader-content-registry'
@@ -39,26 +40,7 @@ import type {
   WebDocBrowserState,
 } from '../../../contracts/web-doc'
 
-const OVERLAY_SELECTORS = [
-  '[data-slot="dialog-content"]',
-  '[data-slot="alert-dialog-content"]',
-  '[data-slot="dropdown-menu-content"]',
-  '[data-slot="dropdown-menu-sub-content"]',
-  '[data-slot="popover-content"]',
-  '[data-slot="menubar-content"]',
-  '[data-slot="menubar-sub-content"]',
-  '[data-slot="context-menu-content"]',
-  '[data-slot="select-content"]',
-  '[role="dialog"]',
-  '[role="alertdialog"]',
-  '[role="menu"]',
-].join(',')
-
-function hasActiveDomOverlay(): boolean {
-  if (typeof document === 'undefined') return false
-  if (document.documentElement.dataset.fileDragging === 'true') return true
-  return document.querySelector(OVERLAY_SELECTORS) !== null
-}
+// DOM 浮层避让改为基于宿主容器的二维几何相交判定 + 截帧底图过渡，详见 web-doc-overlay-overlap.ts
 
 function readHostBounds(el: HTMLElement | null): WebDocBrowserBounds {
   if (!el) return { x: 0, y: 0, width: 0, height: 0 }
@@ -149,32 +131,158 @@ export function WebDocBrowserView({
   const onUrlChangedRef = useRef(onUrlChanged)
   onUrlChangedRef.current = onUrlChanged
 
-  const obscured = isLibraryOpen || floatingAgentOpen || domOverlayOpen
+  const [backdropUrl, setBackdropUrl] = useState<string | null>(null)
+  const obscured = isLibraryOpen || domOverlayOpen
   const obscuredRef = useRef(obscured)
   obscuredRef.current = obscured
+  const isLibraryOpenRef = useRef(isLibraryOpen)
+  isLibraryOpenRef.current = isLibraryOpen
+  const browserStateRef = useRef(browserState)
+  browserStateRef.current = browserState
+  const isNativeVisibleRef = useRef(false)
+  const targetVisibleRef = useRef(false)
+  const pendingHideRef = useRef(false)
+  const visibilitySeqRef = useRef(0)
 
   const syncBounds = useCallback(() => {
     const bounds = readHostBounds(hostRef.current)
-    const visible = !obscuredRef.current && bounds.width > 0 && bounds.height > 0
-    void webDocBrowserApi.setBounds({ bounds, visible })
+    const nextVisible = !obscuredRef.current && bounds.width > 0 && bounds.height > 0
+
+    if (nextVisible === targetVisibleRef.current) {
+      if (!pendingHideRef.current) {
+        void webDocBrowserApi.setBounds({ bounds, visible: nextVisible })
+      }
+      return
+    }
+
+    targetVisibleRef.current = nextVisible
+    const seq = ++visibilitySeqRef.current
+
+    if (nextVisible) {
+      pendingHideRef.current = false
+      isNativeVisibleRef.current = true
+      void webDocBrowserApi.setBounds({ bounds, visible: true }).finally(() => {
+        if (visibilitySeqRef.current !== seq) return
+        requestAnimationFrame(() => {
+          if (visibilitySeqRef.current === seq) {
+            setBackdropUrl(null)
+          }
+        })
+      })
+      return
+    }
+
+    const currentBrowser = browserStateRef.current
+    const shouldCapture =
+      !isLibraryOpenRef.current
+      && isNativeVisibleRef.current
+      && !currentBrowser.loading
+      && !currentBrowser.loadError
+      && bounds.width > 0
+      && bounds.height > 0
+
+    if (!shouldCapture) {
+      pendingHideRef.current = false
+      isNativeVisibleRef.current = false
+      setBackdropUrl(null)
+      void webDocBrowserApi.setBounds({ bounds, visible: false })
+      return
+    }
+
+    pendingHideRef.current = true
+    void (async () => {
+      try {
+        const captured = await Promise.race<string | null>([
+          webDocBrowserApi.captureBackdrop().then((res) => (res.ok ? res.value : null)),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 120)),
+        ])
+        if (visibilitySeqRef.current !== seq) return
+
+        if (captured) {
+          setBackdropUrl(captured)
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          })
+          if (visibilitySeqRef.current !== seq) return
+        }
+
+        const latestBounds = readHostBounds(hostRef.current)
+        pendingHideRef.current = false
+        isNativeVisibleRef.current = false
+        await webDocBrowserApi.setBounds({ bounds: latestBounds, visible: false })
+      } catch {
+        if (visibilitySeqRef.current !== seq) return
+        pendingHideRef.current = false
+        isNativeVisibleRef.current = false
+        await webDocBrowserApi.setBounds({ bounds: readHostBounds(hostRef.current), visible: false })
+      }
+    })()
   }, [])
 
-  // 监测弹窗、下拉菜单、文件拖放蒙层等，自动隐藏原生 WebContentsView 避免遮挡 HTML 浮层
+  // 监测与宿主视口几何重叠的弹窗、下拉菜单、悬浮 AI 窗口与文件拖放蒙层；未遮挡网页的侧栏/顶栏菜单不再触发避让
   useEffect(() => {
-    const check = () => {
-      const next = hasActiveDomOverlay()
+    let raf1 = 0
+    let raf2 = 0
+    const checkNow = () => {
+      const next = hasOverlappingDomOverlay(hostRef.current)
       setDomOverlayOpen((prev) => (prev === next ? prev : next))
     }
-    check()
-    const bodyObserver = new MutationObserver(check)
-    bodyObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state'] })
-    const htmlObserver = new MutationObserver(check)
-    htmlObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-file-dragging'] })
+    const checkSettled = () => {
+      checkNow()
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(checkNow)
+      })
+    }
+    checkSettled()
+    const bodyObserver = new MutationObserver(checkSettled)
+    bodyObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-state', 'hidden'],
+    })
+    const htmlObserver = new MutationObserver(checkNow)
+    htmlObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-file-dragging'],
+    })
+    window.addEventListener('resize', checkSettled)
+    document.addEventListener('scroll', checkSettled, { passive: true, capture: true })
     return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
       bodyObserver.disconnect()
       htmlObserver.disconnect()
+      window.removeEventListener('resize', checkSettled)
+      document.removeEventListener('scroll', checkSettled, { capture: true })
     }
-  }, [])
+  }, [floatingAgentOpen])
+
+  // 悬浮 AI 窗口展开期间实时跟踪拖拽坐标，仅在覆盖原网页区域时暂避
+  useEffect(() => {
+    if (!floatingAgentOpen) return
+    let moveRaf = 0
+    const checkHud = () => {
+      const next = hasOverlappingDomOverlay(hostRef.current)
+      setDomOverlayOpen((prev) => (prev === next ? prev : next))
+    }
+    const onPointerMove = () => {
+      if (moveRaf) return
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0
+        checkHud()
+      })
+    }
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    window.addEventListener('pointerup', checkHud, { passive: true })
+    return () => {
+      if (moveRaf) cancelAnimationFrame(moveRaf)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', checkHud)
+    }
+  }, [floatingAgentOpen])
 
   // 订阅主进程原网页状态，并同步地址栏 URL
   useEffect(() => {
@@ -198,6 +306,11 @@ export function WebDocBrowserView({
     latestUrlRef.current = pageUrl
     const bounds = readHostBounds(hostRef.current)
     const visible = !obscuredRef.current && bounds.width > 0 && bounds.height > 0
+    ++visibilitySeqRef.current
+    pendingHideRef.current = false
+    targetVisibleRef.current = visible
+    isNativeVisibleRef.current = visible
+    setBackdropUrl(null)
     void webDocBrowserApi.open({ url: pageUrl, bounds, visible }).then((result) => {
       if (!active) return
       if (isOk(result)) {
@@ -218,33 +331,41 @@ export function WebDocBrowserView({
 
   useEffect(() => {
     return () => {
+      ++visibilitySeqRef.current
+      pendingHideRef.current = false
+      isNativeVisibleRef.current = false
       void webDocBrowserApi.close()
     }
   }, [])
 
-  // 同步宿主容器几何尺寸与显隐（含应用快捷键缩放后的重排通知）
+  // 同步宿主容器几何尺寸与显隐（含应用快捷键缩放后的重排通知，并在宿主区域变动时重算浮层遮挡）
   useEffect(() => {
     syncBounds()
     const el = hostRef.current
     if (!el) return
     let rafId = 0
-    const scheduleSyncBounds = () => {
+    const handleGeometryChange = () => {
+      const nextOverlap = hasOverlappingDomOverlay(hostRef.current)
+      setDomOverlayOpen((prev) => (prev === nextOverlap ? prev : nextOverlap))
+      syncBounds()
+    }
+    const scheduleGeometrySync = () => {
       if (rafId) cancelAnimationFrame(rafId)
       rafId = requestAnimationFrame(() => {
         rafId = 0
-        syncBounds()
+        handleGeometryChange()
       })
     }
-    const ro = new ResizeObserver(syncBounds)
+    const ro = new ResizeObserver(handleGeometryChange)
     ro.observe(el)
-    window.addEventListener('resize', syncBounds)
-    window.addEventListener('montree-app-zoom-changed', scheduleSyncBounds)
-    scheduleSyncBounds()
+    window.addEventListener('resize', handleGeometryChange)
+    window.addEventListener('montree-app-zoom-changed', scheduleGeometrySync)
+    scheduleGeometrySync()
     return () => {
       if (rafId) cancelAnimationFrame(rafId)
       ro.disconnect()
-      window.removeEventListener('resize', syncBounds)
-      window.removeEventListener('montree-app-zoom-changed', scheduleSyncBounds)
+      window.removeEventListener('resize', handleGeometryChange)
+      window.removeEventListener('montree-app-zoom-changed', scheduleGeometrySync)
     }
   }, [obscured, syncBounds])
 
@@ -507,8 +628,18 @@ export function WebDocBrowserView({
         ref={hostRef}
         data-reader-viewport
         data-testid="web-doc-browser-viewport"
-        className="relative flex min-h-0 flex-1 items-center justify-center bg-editor"
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-editor"
       >
+        {backdropUrl && !isLibraryOpen ? (
+          <img
+            src={backdropUrl}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            data-testid="web-doc-browser-backdrop"
+            className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
+          />
+        ) : null}
         {browserState.loadError ? (
           <div className="flex max-w-md flex-col items-center gap-3 px-6 text-center">
             <Globe className="size-6 text-muted-foreground" />
@@ -527,7 +658,7 @@ export function WebDocBrowserView({
               </Button>
             </div>
           </div>
-        ) : obscured ? (
+        ) : obscured && !backdropUrl ? (
           <p className="text-xs text-muted-foreground">浮层打开时已暂避原网页视图</p>
         ) : browserState.loading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">

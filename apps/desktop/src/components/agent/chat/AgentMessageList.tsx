@@ -29,6 +29,7 @@ import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { ToolBusinessResult } from '@/components/agent/tools/ToolBusinessResult'
+import { MermaidBlock } from '@/components/markdown/MermaidBlock'
 import { AgentPlanCard } from '@/components/agent/tools/AgentPlanCard'
 import { AgentMark } from '@/components/agent/AgentMark'
 import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
@@ -294,6 +295,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
             compactResults={opts.compactResults}
           />
         )}
+        renderMermaid={(source) => <MermaidBlock source={source} />}
         renderPlanCard={(message) => <AgentPlanCard message={message} />}
         onGenerativeSubmit={onGenerativeSubmit}
         onEditMessage={onEditMessage}

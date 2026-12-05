@@ -2,7 +2,7 @@
 
 Montree → Agent 上下文：静态 Skill、turn-context、阅读器内容/选区/标记 registry、MCP 快照序列化。
 
-首次会话提供完整静态说明；`build-prompt-prefix.ts` 每轮在工具概览中附上 `MONTREE_INTERACTIVE_GUIDANCE`，鼓励适合比较、引用探索、理解检查及流程讲解的问题主动使用模板和 SVG 图解。简短事实直接文字回答，实际工具可用且成功后才声称组件已生成。每 10 轮的完整渲染速览照常保留，所有提示仍由 bootstrap 标记在回放时剥离。
+首次会话提供完整静态说明；`build-prompt-prefix.ts` 每轮在工具概览中附上 `MONTREE_INTERACTIVE_GUIDANCE`，赋予模型根据问题自由决定交互 UI 形态的自主权（支持 `montree_render_ui` 25 种组件与 `react-artifact` 零预取画布，以及阅读预设与 SVG 图解）。简短事实直接文字回答，实际工具可用且成功后才声称组件已生成。每 10 轮的完整渲染速览照常保留，所有提示仍由 bootstrap 标记在回放时剥离。
 
 说明见 [../../README.md](../../README.md) 的 **agent/** 节（`agent/context/`）。
 

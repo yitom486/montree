@@ -81,6 +81,10 @@ export const webDocBrowserApi = {
     if (!window.montreeWebDocBrowser) return BROWSER_UNAVAILABLE
     return window.montreeWebDocBrowser.readSnapshot()
   },
+  async captureBackdrop(): Promise<Result<string | null, AppError>> {
+    if (!window.montreeWebDocBrowser) return BROWSER_UNAVAILABLE
+    return window.montreeWebDocBrowser.captureBackdrop()
+  },
   async close(): Promise<Result<void, AppError>> {
     if (!window.montreeWebDocBrowser) return BROWSER_UNAVAILABLE
     return window.montreeWebDocBrowser.close()

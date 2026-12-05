@@ -441,7 +441,8 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       const listed = await client.listTools()
       const renderUiTool = listed.tools.find((t) => t.name === 'montree_render_ui')
       expect(renderUiTool).toBeTruthy()
-      expect(renderUiTool?.description).toContain('最小完整示例')
+      expect(renderUiTool?.description).toContain('children')
+      expect(renderUiTool?.description).toContain('Stepper')
 
       const ok = await client.callTool({
         name: 'montree_render_ui',
