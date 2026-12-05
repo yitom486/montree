@@ -892,9 +892,19 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.FILE_EXPORT_HTML, (event, payload: ExportDocumentPayload) =>
     getWorkspaceHostForWindow(event.sender.id).exportHtml(payload),
   )
-  ipcMain.handle(IPC.FILE_EXPORT_PDF, (event, payload: ExportDocumentPayload) =>
-    getWorkspaceHostForWindow(event.sender.id).exportPdf(payload),
-  )
+  ipcMain.handle(IPC.FILE_EXPORT_PDF, async (event, payload: ExportDocumentPayload) => {
+    const sender = event.sender
+    if (sender.isDestroyed()) return err({ code: 'CANCELLED', message: '已取消导出 PDF' })
+    const owner = new AbortController()
+    const workspace = getWorkspaceHostForWindow(sender.id)
+    const cancel = () => owner.abort()
+    sender.once('destroyed', cancel)
+    try {
+      return await workspace.exportPdf(payload, owner.signal)
+    } finally {
+      if (!sender.isDestroyed()) sender.removeListener('destroyed', cancel)
+    }
+  })
   ipcMain.handle(IPC.FILE_EXPORT_MARKDOWN, (event, payload: ExportMarkdownPayload) =>
     getWorkspaceHostForWindow(event.sender.id).exportMarkdown(payload),
   )

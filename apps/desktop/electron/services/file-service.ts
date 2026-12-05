@@ -33,6 +33,8 @@ import type {
 } from '@montree/contracts'
 import { scanWorkspace } from './workspace'
 import { resolveExportSavePath } from './export-save-path'
+import { maybeExportWeavonPdf } from './weavon-pdf'
+import { weavonRuntime } from './weavon-runtime'
 import {
   DOCUMENT_IMAGE_EXTENSIONS,
   getImageMimeType,
@@ -321,18 +323,27 @@ export async function exportHtmlDocument(
 
 export async function exportPdfDocument(
   payload: ExportDocumentPayload,
+  owner?: AbortSignal,
 ): Promise<Result<ExportDocumentResult, AppError>> {
   let exportWindow: BrowserWindow | null = null
 
+  const isCancelled = () => owner?.aborted || weavonRuntime.stopping
+  const cancelled = () => err({ code: 'CANCELLED', message: '已取消导出 PDF' } as const)
   try {
+    if (isCancelled()) return cancelled()
     const { canceled, filePath } = await resolveExportSavePath({
       title: '导出 PDF',
       filters: PDF_DIALOG_FILTERS,
       defaultPath: payload.suggestedName ?? 'export.pdf',
     })
 
-    if (canceled || !filePath) {
-      return err({ code: 'CANCELLED', message: '已取消导出 PDF' })
+    if (canceled || !filePath || isCancelled()) return cancelled()
+
+    const weavonPdf = await maybeExportWeavonPdf(payload.html, owner)
+    if (isCancelled()) return cancelled()
+    if (weavonPdf) {
+      await writeFile(filePath, weavonPdf)
+      return ok({ filePath })
     }
 
     exportWindow = new BrowserWindow({
@@ -358,6 +369,7 @@ export async function exportPdfDocument(
       margins: { top: 0, bottom: 0, left: 0, right: 0 },
     })
 
+    if (isCancelled()) return cancelled()
     await writeFile(filePath, pdfBuffer)
     return ok({ filePath })
   } catch (error) {

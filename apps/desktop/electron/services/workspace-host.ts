@@ -136,7 +136,7 @@ export interface WorkspaceHost {
     payload: SavePastedImagePayload,
   ) => Promise<Result<SavePastedImageResult, AppError>>
   exportHtml: (payload: ExportDocumentPayload) => Promise<Result<ExportDocumentResult, AppError>>
-  exportPdf: (payload: ExportDocumentPayload) => Promise<Result<ExportDocumentResult, AppError>>
+  exportPdf: (payload: ExportDocumentPayload, owner?: AbortSignal) => Promise<Result<ExportDocumentResult, AppError>>
   exportMarkdown: (
     payload: ExportMarkdownPayload,
   ) => Promise<Result<ExportDocumentResult, AppError>>
@@ -284,8 +284,8 @@ export class LocalWorkspaceHost implements WorkspaceHost {
     return exportHtmlDocument(payload)
   }
 
-  exportPdf(payload: ExportDocumentPayload): Promise<Result<ExportDocumentResult, AppError>> {
-    return exportPdfDocument(payload)
+  exportPdf(payload: ExportDocumentPayload, owner?: AbortSignal): Promise<Result<ExportDocumentResult, AppError>> {
+    return exportPdfDocument(payload, owner)
   }
 
   exportMarkdown(

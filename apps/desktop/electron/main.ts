@@ -20,6 +20,7 @@ import { closeAllBookDbs } from './services/book-db/open-book-db'
 import { disposeAllWorkspaceWatches } from './services/workspace-watcher'
 import { syncManager } from './services/sync/sync-manager'
 import { syncUserToolchainProcessPath } from './services/bun-runtime'
+import { weavonRuntime } from './services/weavon-runtime'
 
 // HTML 预览独立源协议须在 ready 之前声明特权
 registerHtmlPreviewScheme()
@@ -111,6 +112,7 @@ app.whenReady().then(async () => {
     console.warn('[agent] 无法初始化 .montree 规则与技能目录', { code: (error as NodeJS.ErrnoException).code })
   }
   configureAcpDiagnostics(path.join(app.getPath('userData'), 'logs'))
+  weavonRuntime.configure(path.join(app.getPath('userData'), 'weavon-jobs'))
   installAppMenu()
   registerIpcHandlers()
   initAppUpdater()
@@ -126,7 +128,31 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('before-quit', () => {
+let drainingWeavon = false
+let weavonQuitReady = false
+app.on('before-quit', (event) => {
+  if (!weavonQuitReady) {
+    if (drainingWeavon) {
+      event.preventDefault()
+      return
+    }
+    const drain = weavonRuntime.stop()
+    if (drain) {
+      event.preventDefault()
+      drainingWeavon = true
+      // Prefer completing cleanup, but never hold up application exit indefinitely.
+      const deadline = setTimeout(finish, 2000)
+      function finish(): void {
+        if (weavonQuitReady) return
+        clearTimeout(deadline)
+        weavonQuitReady = true
+        app.quit()
+      }
+      void drain.then(finish)
+      return
+    }
+    weavonQuitReady = true
+  }
   workspaceTerminals.dispose()
   closeAllBookDbs()
   disposeAllAcp()
