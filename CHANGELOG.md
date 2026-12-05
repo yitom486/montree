@@ -6,6 +6,13 @@
 
 ## [未发布]
 
+- **Generative UI 生态升级与知识沉淀闭环（`@yitom/*@0.2.5`）**：
+  - 升级 `@yitom/chat*` / `@yitom/contracts` 至 `0.2.5`：原生 GenUI 扩充至 **25 类组件**（新增 `Stepper`、`Accordion`、`FlipCard`、`Diagram`、`Switch`、`KeyValue` 及安全行内格式）；支持已闭合 `montree-present` 围栏**流式即嵌**、主回答自动归位展示卡（避免回答外残留重复卡片）与审批 `requestId` 宽容匹配；
+  - 新增 GenUI 卡片标题栏实时动作（`gen-ui-markdown` / `gen-ui-persist`），支持一键将交互卡片当前计算态**复制为结构化 Markdown**、**插入当前打开的文本/Markdown 编辑器**（兼容审阅建议模式），或在阅读模式下**沉淀为图书知识卡片**；
+  - 新增 **Agent 生成式 UI 开关**（默认关闭以保持日常问答轻量，仍保留阅读预设卡片，按需开启）；升级 `react-artifact` 编译语法/缺少默认导出自愈提示与响应式样式基础类。
+- **原网页浮层避让与截帧过渡优化**：优化原网页 `WebContentsView` 在菜单/浮层弹出时的避让与截帧过渡衔接。
+- **实验性 Weavon PDF 导出后端**：新增实验性 Weavon PDF 导出后端集成与导出任务生命周期管理。
+
 ---
 
 ## [0.5.4] - 2026-12-05

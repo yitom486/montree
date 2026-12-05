@@ -111,7 +111,7 @@ function componentUiArgs() {
 }
 
 test.describe('生成式 UI 生产链路 G4', () => {
-  test('正文嵌入：流式保留单卡、完成后段落间交互、重复引用与重载', async ({}, info) => {
+  test('正文嵌入：已闭合围栏流式即嵌单卡、完成后段落间交互、重复引用与重载', async ({}, info) => {
     test.setTimeout(120_000)
     const directory = await mkdtemp(join(tmpdir(), 'montree-inline-present-'))
     const gate = join(directory, 'continue')
@@ -126,12 +126,12 @@ test.describe('生成式 UI 生产链路 G4', () => {
       await connect(window)
       await panel.getByRole('textbox', { name: '输入消息，Enter 发送，Shift+Enter 换行' }).fill('inline-diagram')
       await panel.getByRole('button', { name: '发送', exact: true }).click()
-      await expect(panel.getByText('交互组件将在回答完成后嵌入此处').first()).toBeVisible()
-      await expect(panel.getByTestId('inline-present-loading').first().locator('.agent-pixel-loader')).toBeVisible()
-      await expect(panel.getByTestId('html-artifact-card')).toHaveCount(1)
-      await expect(panel.getByTestId('inline-present')).toHaveCount(0)
-      await writeFile(gate, 'continue')
       const inline = panel.getByTestId('inline-present')
+      await expect(inline).toHaveCount(1)
+      await expect(panel.getByTestId('inline-present-loading')).toHaveCount(0)
+      await expect(panel.getByTestId('html-artifact-card')).toHaveCount(1)
+      await expect(panel.getByText('该组件已在上文展示', { exact: true })).toBeVisible()
+      await writeFile(gate, 'continue')
       await expect(inline).toHaveCount(1)
       await expect(panel.getByTestId('inline-present-loading')).toHaveCount(0)
       await expect(panel.getByTestId('html-artifact-card')).toHaveCount(1)

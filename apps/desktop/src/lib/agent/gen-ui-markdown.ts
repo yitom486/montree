@@ -1,0 +1,482 @@
+import type { PresentGenUi } from '@yitom/contracts'
+import {
+  evaluateGenUiComputed,
+  evaluateGenUiCondition,
+  resolveGenUiValue,
+} from '@yitom/chat-ui'
+
+type Obj = Record<string, unknown>
+
+function str(v: unknown, fallback = ''): string {
+  if (typeof v === 'string') return v
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v)
+  return fallback
+}
+
+function num(v: unknown, fallback: number): number {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string' && v.trim()) {
+    const parsed = Number(v)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return fallback
+}
+
+function rStr(v: unknown, scope: Obj, fallback = ''): string {
+  return str(resolveGenUiValue(v, scope), fallback)
+}
+
+function rNum(v: unknown, scope: Obj, fallback: number): number {
+  return num(resolveGenUiValue(v, scope), fallback)
+}
+
+function escapeCell(value: string): string {
+  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+}
+
+function heading(level: number, text: string): string {
+  const clamped = Math.min(6, Math.max(1, level))
+  return `${'#'.repeat(clamped)} ${text.trim()}`
+}
+
+function quoteBlock(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => (line.trim() ? `> ${line}` : '>'))
+    .join('\n')
+}
+
+interface RenderCtx {
+  elements: PresentGenUi['spec']['elements']
+  state: Obj
+  scope: Obj
+  visited: Set<string>
+}
+
+function renderChildren(
+  childIds: string[] | undefined,
+  ctx: RenderCtx,
+  headingLevel: number,
+): string[] {
+  if (!Array.isArray(childIds) || childIds.length === 0) return []
+  const blocks: string[] = []
+  for (const childId of childIds) {
+    const block = renderElement(childId, ctx, headingLevel)
+    if (block) blocks.push(block)
+  }
+  return blocks
+}
+
+function renderMarkdownTable(
+  headers: Array<{ key: string; label: string }>,
+  rows: Obj[],
+  scope: Obj,
+  caption?: string,
+): string {
+  if (headers.length === 0) return ''
+  const lines: string[] = []
+  if (caption) lines.push(`**${caption}**`, '')
+  lines.push(`| ${headers.map((h) => escapeCell(h.label)).join(' | ')} |`)
+  lines.push(`| ${headers.map(() => '---').join(' | ')} |`)
+  for (const row of rows) {
+    const cells = headers.map((h) => {
+      const resolved = resolveGenUiValue(row[h.key], scope)
+      return escapeCell(str(resolved, '—'))
+    })
+    lines.push(`| ${cells.join(' | ')} |`)
+  }
+  return lines.join('\n')
+}
+
+function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string {
+  if (!id || ctx.visited.has(id)) return ''
+  const el = ctx.elements[id]
+  if (!el) return ''
+  if (el.visibleWhen && !evaluateGenUiCondition(el.visibleWhen, ctx.scope)) {
+    return ''
+  }
+
+  ctx.visited.add(id)
+  try {
+    const props = (el.props ?? {}) as Obj
+    const scope = ctx.scope
+
+    switch (el.type) {
+      case 'Stack':
+      case 'Grid': {
+        return renderChildren(el.children, ctx, headingLevel).join('\n\n')
+      }
+
+      case 'Card': {
+        const parts: string[] = []
+        const title = rStr(props.title, scope).trim()
+        const desc = rStr(props.description, scope).trim()
+        if (title) parts.push(heading(headingLevel, title))
+        if (desc) parts.push(desc)
+        const childHeading = title ? headingLevel + 1 : headingLevel
+        parts.push(...renderChildren(el.children, ctx, childHeading))
+        return parts.join('\n\n')
+      }
+
+      case 'Tabs': {
+        const rawTabs = Array.isArray(props.tabs) ? props.tabs : []
+        const children = Array.isArray(el.children) ? el.children : []
+        if (rawTabs.length === 0) {
+          return renderChildren(children, ctx, headingLevel).join('\n\n')
+        }
+        const sections: string[] = []
+        rawTabs.forEach((rawTab, idx) => {
+          const label =
+            typeof rawTab === 'string'
+              ? rawTab
+              : rStr((rawTab as Obj | null)?.label, scope, `标签 ${idx + 1}`)
+          const childId = children[idx]
+          const childBody = childId ? renderElement(childId, ctx, headingLevel + 1) : ''
+          const lines = [heading(headingLevel, label)]
+          if (childBody) lines.push(childBody)
+          sections.push(lines.join('\n\n'))
+        })
+        return sections.join('\n\n')
+      }
+
+      case 'Accordion': {
+        const rawItems = Array.isArray(props.items) ? props.items : []
+        const children = Array.isArray(el.children) ? el.children : []
+        const sections: string[] = []
+        rawItems.forEach((rawItem, idx) => {
+          const obj = (rawItem ?? {}) as Obj
+          const title = rStr(obj.title, scope, `第 ${idx + 1} 项`)
+          const badge = rStr(obj.badge, scope)
+          const subtitle = rStr(obj.subtitle, scope)
+          const content = rStr(obj.content ?? obj.text, scope)
+          const headerText = badge ? `${title} [${badge}]` : title
+          const parts: string[] = [heading(headingLevel, headerText)]
+          if (subtitle) parts.push(`*${subtitle}*`)
+          if (content) parts.push(content)
+          const childId = children[idx]
+          const childBody = childId ? renderElement(childId, ctx, headingLevel + 1) : ''
+          if (childBody) parts.push(childBody)
+          sections.push(parts.join('\n\n'))
+        })
+        return sections.join('\n\n')
+      }
+
+      case 'Stepper': {
+        const rawSteps = Array.isArray(props.steps) ? props.steps : []
+        const children = Array.isArray(el.children) ? el.children : []
+        const sections: string[] = []
+        rawSteps.forEach((rawStep, idx) => {
+          const obj = (rawStep ?? {}) as Obj
+          const title = rStr(obj.title, scope, `步骤 ${idx + 1}`)
+          const badge = rStr(obj.badge, scope)
+          const subtitle = rStr(obj.subtitle, scope)
+          const desc = rStr(obj.description ?? obj.content, scope)
+          const headerText = `${idx + 1}. ${title}${badge ? ` [${badge}]` : ''}`
+          const parts: string[] = [heading(headingLevel, headerText)]
+          if (subtitle) parts.push(`*${subtitle}*`)
+          if (desc) parts.push(desc)
+          const childId = children[idx]
+          const childBody = childId ? renderElement(childId, ctx, headingLevel + 1) : ''
+          if (childBody) parts.push(childBody)
+          sections.push(parts.join('\n\n'))
+        })
+        return sections.join('\n\n')
+      }
+
+      case 'Separator': {
+        const label = rStr(props.label, scope).trim()
+        return label ? `---\n\n**${label}**` : '---'
+      }
+
+      case 'Text': {
+        const content = rStr(props.content ?? props.text, scope).trim()
+        if (!content) return ''
+        const variant = str(props.variant, 'body')
+        if (variant === 'title') return heading(headingLevel, content)
+        if (variant === 'subtitle') return heading(headingLevel + 1, content)
+        if (variant === 'muted' || variant === 'caption') return `*${content}*`
+        return content
+      }
+
+      case 'Badge': {
+        const label = rStr(props.label ?? props.text, scope).trim()
+        return label ? `\`${label}\`` : ''
+      }
+
+      case 'Callout': {
+        const title = rStr(props.title, scope).trim()
+        const content = rStr(props.content ?? props.text, scope).trim()
+        const childBlocks = renderChildren(el.children, ctx, headingLevel + 1)
+        const inner = [
+          title ? `**${title}**` : '',
+          content,
+          ...childBlocks,
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+        return inner ? quoteBlock(inner) : ''
+      }
+
+      case 'Progress': {
+        const label = rStr(props.label, scope) || '进度'
+        const valueFrom = typeof props.valueFrom === 'string' ? props.valueFrom.trim() : ''
+        const rawValue = valueFrom && valueFrom in scope ? scope[valueFrom] : props.value
+        const value = rNum(rawValue, scope, 0)
+        const max = Math.max(1, rNum(props.max, scope, 100))
+        const pct = Math.min(100, Math.max(0, Math.round((value / max) * 100)))
+        return `- **${label}**: ${pct}% (${value}/${max})`
+      }
+
+      case 'Metric': {
+        const label = rStr(props.label, scope)
+        const valueFrom = typeof props.valueFrom === 'string' ? props.valueFrom.trim() : ''
+        const rawValue = valueFrom && valueFrom in scope ? scope[valueFrom] : props.value
+        const value = rStr(rawValue, scope, '—')
+        const delta = rStr(props.delta ?? props.change, scope)
+        const hint = rStr(props.hint, scope)
+        const suffixes = [delta ? `(${delta})` : '', hint ? `— ${hint}` : ''].filter(Boolean).join(' ')
+        return `- **${label || '指标'}**: ${value}${suffixes ? ` ${suffixes}` : ''}`
+      }
+
+      case 'KeyValue': {
+        const rawItems = Array.isArray(props.items) ? props.items : []
+        const lines: string[] = []
+        for (const rawItem of rawItems) {
+          const obj = (rawItem ?? {}) as Obj
+          const label = rStr(obj.label ?? obj.key, scope)
+          const val = rStr(obj.value, scope, '—')
+          const hint = rStr(obj.hint, scope)
+          lines.push(`- **${label}**: ${val}${hint ? ` *(${hint})*` : ''}`)
+        }
+        return lines.join('\n')
+      }
+
+      case 'FlipCard': {
+        const rawCards = Array.isArray(props.cards)
+          ? props.cards
+          : props.front !== undefined || props.back !== undefined
+            ? [props]
+            : []
+        const lines: string[] = []
+        for (const rawCard of rawCards) {
+          const obj = (rawCard ?? {}) as Obj
+          const front = rStr(obj.front, scope).trim()
+          const back = rStr(obj.back, scope).trim()
+          const tag = rStr(obj.tag, scope).trim()
+          const hint = rStr(obj.hint, scope).trim()
+          const prefix = tag ? `[${tag}] ` : ''
+          const line = `- **${prefix}${front}**${back ? `：${back}` : ''}${hint ? ` *(${hint})*` : ''}`
+          lines.push(line)
+        }
+        return lines.join('\n')
+      }
+
+      case 'Table': {
+        const rawCols = Array.isArray(props.columns) ? props.columns : []
+        const rawRows = Array.isArray(props.rows) ? (props.rows as Obj[]) : []
+        const headers =
+          rawCols.length > 0
+            ? rawCols.map((c) => {
+                if (typeof c === 'string') return { key: c, label: c }
+                const obj = (c ?? {}) as Obj
+                const key = str(obj.key)
+                return { key, label: str(obj.label ?? obj.key) }
+              })
+            : rawRows[0]
+              ? Object.keys(rawRows[0]).map((k) => ({ key: k, label: k }))
+              : []
+        const caption = rStr(props.caption, scope).trim() || undefined
+        return renderMarkdownTable(headers, rawRows, scope, caption)
+      }
+
+      case 'Chart': {
+        const title = rStr(props.title, scope).trim()
+        const rawData = Array.isArray(props.data) ? (props.data as Obj[]) : []
+        const series = Array.isArray(props.series) ? (props.series as Obj[]) : []
+        const xKey = str(props.xKey).trim()
+        let headers: Array<{ key: string; label: string }> = []
+        if (rawData[0]) {
+          if (xKey || series.length > 0) {
+            const keys = new Set<string>()
+            if (xKey) {
+              keys.add(xKey)
+              headers.push({ key: xKey, label: xKey })
+            }
+            for (const s of series) {
+              const key = str(s?.key).trim()
+              if (key && !keys.has(key)) {
+                keys.add(key)
+                headers.push({ key, label: str(s?.label, key) })
+              }
+            }
+          }
+          if (headers.length === 0) {
+            headers = Object.keys(rawData[0]).map((k) => ({ key: k, label: k }))
+          }
+        }
+        const table = renderMarkdownTable(headers, rawData, scope)
+        if (!title) return table
+        return table ? `${heading(headingLevel, title)}\n\n${table}` : heading(headingLevel, title)
+      }
+
+      case 'Diagram': {
+        const rawCode = rStr(props.code ?? props.mermaid ?? props.source, scope)
+        const cleanCode = rawCode
+          .replace(/^```(?:mermaid)?[\r\n]*/i, '')
+          .replace(/[\r\n]*```\s*$/, '')
+          .trim()
+        if (!cleanCode) return ''
+        const title = rStr(props.title, scope).trim()
+        const caption = rStr(props.caption, scope).trim()
+        const parts: string[] = []
+        if (title) parts.push(heading(headingLevel, title))
+        parts.push(`\`\`\`mermaid\n${cleanCode}\n\`\`\``)
+        if (caption) parts.push(`*${caption}*`)
+        return parts.join('\n\n')
+      }
+
+      case 'Timeline': {
+        const items = Array.isArray(props.items) ? (props.items as Obj[]) : []
+        return items
+          .map((item) => {
+            const title = str(item.title)
+            const time = str(item.time)
+            const subtitle = str(item.subtitle)
+            const desc = str(item.description)
+            const head = `- **${time ? `[${time}] ` : ''}${title}**${subtitle ? ` — ${subtitle}` : ''}`
+            return desc ? `${head}\n  ${desc}` : head
+          })
+          .join('\n')
+      }
+
+      case 'CodeBlock': {
+        const code = str(props.code).trimEnd()
+        if (!code) return ''
+        const language = str(props.language).trim()
+        const title = str(props.title).trim()
+        const parts: string[] = []
+        if (title) parts.push(`**${title}**`)
+        parts.push(`\`\`\`${language}\n${code}\n\`\`\``)
+        return parts.join('\n\n')
+      }
+
+      case 'Select': {
+        const fieldId = str(props.id, id)
+        const label = str(props.label, fieldId)
+        const rawOptions = Array.isArray(props.options) ? props.options : []
+        const optionLabelMap = new Map<string, string>()
+        for (const opt of rawOptions) {
+          if (typeof opt === 'string') optionLabelMap.set(opt, opt)
+          else if (opt && typeof opt === 'object') {
+            const obj = opt as Obj
+            const value = str(obj.value ?? obj.label)
+            optionLabelMap.set(value, str(obj.label ?? obj.value))
+          }
+        }
+        const current = ctx.state[fieldId] ?? props.defaultValue
+        if (Array.isArray(current)) {
+          const labels = current.map((v) => optionLabelMap.get(str(v)) ?? str(v)).filter(Boolean)
+          return `- **${label}**: ${labels.length > 0 ? labels.join('、') : '未选择'}`
+        }
+        const valStr = str(current)
+        const display = valStr ? (optionLabelMap.get(valStr) ?? valStr) : '未选择'
+        return `- **${label}**: ${display}`
+      }
+
+      case 'Switch': {
+        const fieldId = str(props.id, id)
+        const label = str(props.label, fieldId)
+        const checked =
+          typeof ctx.state[fieldId] === 'boolean'
+            ? ctx.state[fieldId]
+            : props.defaultValue === true
+        return `- **${label}**: ${checked ? '开启' : '关闭'}`
+      }
+
+      case 'Slider': {
+        const fieldId = str(props.id, id)
+        const label = str(props.label, fieldId)
+        const min = num(props.min, 0)
+        const unit = str(props.unit)
+        const val = num(ctx.state[fieldId], num(props.defaultValue, min))
+        return `- **${label}**: ${val}${unit}`
+      }
+
+      case 'Input': {
+        const fieldId = str(props.id, id)
+        const label = str(props.label, fieldId)
+        const val = str(ctx.state[fieldId], str(props.defaultValue))
+        return `- **${label}**: ${val || '—'}`
+      }
+
+      case 'Checklist': {
+        const fieldId = str(props.id, id)
+        const label = str(props.label).trim()
+        const rawItems = Array.isArray(props.items) ? props.items : []
+        const checked = Array.isArray(ctx.state[fieldId]) ? (ctx.state[fieldId] as unknown[]).map(String) : []
+        const lines: string[] = []
+        if (label) lines.push(`**${label}**`, '')
+        rawItems.forEach((it, idx) => {
+          const itemId =
+            typeof it === 'string'
+              ? String(idx)
+              : str((it as Obj | null)?.id ?? (it as Obj | null)?.label, String(idx))
+          const itemLabel =
+            typeof it === 'string' ? it : str((it as Obj | null)?.label)
+          const note =
+            typeof it === 'string' ? '' : str((it as Obj | null)?.note)
+          const mark = checked.includes(itemId) ? 'x' : ' '
+          lines.push(`- [${mark}] ${itemLabel}${note ? ` *(${note})*` : ''}`)
+        })
+        return lines.join('\n')
+      }
+
+      case 'Button':
+        return ''
+
+      default: {
+        const title = rStr(props.title, scope).trim()
+        const content = rStr(props.content ?? props.text, scope).trim()
+        const parts: string[] = []
+        if (title) parts.push(heading(headingLevel, title))
+        if (content) parts.push(content)
+        parts.push(...renderChildren(el.children, ctx, title ? headingLevel + 1 : headingLevel))
+        return parts.join('\n\n')
+      }
+    }
+  } finally {
+    ctx.visited.delete(id)
+  }
+}
+
+/**
+ * 将 `PresentGenUi`（`montree_render_ui` 输出）序列化为结构化 Markdown，供复制、写入当前文档或存为知识卡片。
+ * 若传入实时交互状态 `currentState`，表达式与勾选清单将按当前状态求值。
+ */
+export function buildMarkdownFromGenUi(
+  result: PresentGenUi,
+  currentState?: Record<string, unknown>,
+): string {
+  const state: Obj = { ...(result.spec.state ?? {}), ...(currentState ?? {}) }
+  const scope = evaluateGenUiComputed(result.spec.computed, state)
+  const parts: string[] = []
+
+  const title = result.title?.trim()
+  const summary = result.summary?.trim()
+  if (title) parts.push(`# ${title}`)
+  if (summary && summary !== title) parts.push(`> ${summary}`)
+
+  const body = renderElement(
+    result.spec.root,
+    {
+      elements: result.spec.elements,
+      state,
+      scope,
+      visited: new Set<string>(),
+    },
+    title ? 2 : 1,
+  )
+  if (body) parts.push(body)
+
+  return parts.join('\n\n').replace(/\n{3,}/g, '\n\n').trim()
+}
