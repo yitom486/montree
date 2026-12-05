@@ -1,6 +1,6 @@
 import { normalizeAcpRuntimeId } from '@/lib/agent/acp-runtimes'
 import { create } from 'zustand'
-import { normalizeMontreeMcpCodeMode } from '../../../contracts/acp'
+import { normalizeMontreeGenerativeUiEnabled, normalizeMontreeMcpCodeMode } from '../../../contracts/acp'
 import { useSyncExternalStore } from 'react'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
@@ -70,6 +70,7 @@ export const useAcpUiStore = create<AcpUiStore>()(
         hudDisplayMode: state.hudDisplayMode,
         selectedRuntimeId: state.selectedRuntimeId,
         mcpCodeMode: state.mcpCodeMode,
+        generativeUiEnabled: state.generativeUiEnabled,
         antigravityTrustMontreeMcp: state.antigravityTrustMontreeMcp,
         preferCodexAcpBridge: state.preferCodexAcpBridge,
         runtimeSelectionExplicit: state.runtimeSelectionExplicit,
@@ -144,6 +145,7 @@ export const useAcpUiStore = create<AcpUiStore>()(
           activeThreadId,
           selectedRuntimeId,
           mcpCodeMode: normalizeMontreeMcpCodeMode(p.mcpCodeMode),
+          generativeUiEnabled: normalizeMontreeGenerativeUiEnabled(p.generativeUiEnabled),
           antigravityTrustMontreeMcp: p.antigravityTrustMontreeMcp === true,
           preferCodexAcpBridge: p.preferCodexAcpBridge === true,
           runtimeSelectionExplicit,

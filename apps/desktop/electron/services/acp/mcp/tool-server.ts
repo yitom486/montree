@@ -4,6 +4,7 @@ import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../
 import {
   createMontreeCodemodeExecutor,
   createMontreeToolCatalog,
+  isGenerativeUiBlockedCall,
   MONTREE_CODEMODE_TOOL_NAME,
 } from './codemode-tool'
 import { logAcpDiagnostic } from './diagnostics'
@@ -69,6 +70,7 @@ export function createToolServerFactory(
   options?: {
     getCodeMode?: () => MontreeMcpCodeMode
     getDocumentProfile?: () => MontreeMcpDocumentProfile
+    getGenerativeUiEnabled?: () => boolean
     health?: McpConnectionHealth
     resources?: readonly MontreeMcpResourceDefinition[]
     resourceTemplates?: readonly MontreeMcpResourceTemplateDefinition[]
@@ -115,6 +117,15 @@ export function createToolServerFactory(
     origin: 'direct' | 'script' = 'direct',
   ): Promise<CallToolResult> => {
     const started = performance.now()
+    const generativeUiEnabled = options?.getGenerativeUiEnabled?.() ?? true
+    if (!generativeUiEnabled) {
+      const blocked = isGenerativeUiBlockedCall(name, rawArgs)
+      if (blocked) {
+        const result = toolError(blocked)
+        recordCall(name, origin, started, result)
+        return result
+      }
+    }
     const validator = runtimeTools.get(name)?.['~standard']
     const validated = validator ? await validator.validate(rawArgs) : { value: rawArgs }
     let result: CallToolResult
@@ -145,7 +156,7 @@ export function createToolServerFactory(
       { name: 'inkdown', version: '1' },
       {
         capabilities: {
-          tools: { listChanged: Boolean(options?.getCodeMode || options?.getDocumentProfile) },
+          tools: { listChanged: Boolean(options?.getCodeMode || options?.getDocumentProfile || options?.getGenerativeUiEnabled) },
           ...(hasResources ? { resources: { listChanged: false } } : {}),
           ...(hasPrompts ? { prompts: { listChanged: false } } : {}),
         },
@@ -165,7 +176,8 @@ export function createToolServerFactory(
     const ensureCatalog = () => {
       const codeMode = options?.getCodeMode?.() ?? 'off'
       const documentProfile = options?.getDocumentProfile?.() ?? 'all'
-      const key = `${codeMode}:${documentProfile}`
+      const generativeUiEnabled = options?.getGenerativeUiEnabled?.() ?? true
+      const key = `${codeMode}:${documentProfile}:${generativeUiEnabled ? '1' : '0'}`
       if (cachedKey === key) {
         return {
           listedTools: cachedListedTools,
@@ -175,7 +187,7 @@ export function createToolServerFactory(
         }
       }
       cachedKey = key
-      const { tools, codemode: codemodeDef } = createMontreeToolCatalog(definitions, codeMode, documentProfile)
+      const { tools, codemode: codemodeDef } = createMontreeToolCatalog(definitions, codeMode, documentProfile, generativeUiEnabled)
       cachedCodemodeDef = codemodeDef
       cachedCodemodeValidator = codemodeDef
         ? fromJsonSchema<Record<string, unknown>>(codemodeDef.inputSchema as Parameters<typeof fromJsonSchema>[0])['~standard']

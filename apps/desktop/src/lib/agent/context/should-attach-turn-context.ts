@@ -10,6 +10,8 @@ export interface TurnContextTrackerState {
   attachedOnce: boolean
   /** T2：上次附加时的位置键（翻页/换章即变，触发重贴） */
   lastLocationKey: string | null
+  /** 上次观察到的生成式 UI 开关状态（开关切换或首次为 false 时触发重贴） */
+  lastGenerativeUiEnabled?: boolean
 }
 
 export interface TurnContextDecision {
@@ -40,6 +42,7 @@ export function decideTurnContext(
   interval = TURN_CONTEXT_INTERVAL,
   hasSelection = false,
   locationKey: string | null = null,
+  generativeUiEnabled?: boolean,
 ): TurnContextDecision {
   const documentChanged = state.attachedOnce
     ? currentDocumentKey !== state.lastDocumentKey
@@ -47,13 +50,24 @@ export function decideTurnContext(
 
   const intervalReached = state.attachedOnce && state.turnsSinceAttach + 1 >= interval
   const locationChanged = state.attachedOnce && locationKey !== state.lastLocationKey
-  const attach = documentChanged || intervalReached || hasSelection || locationChanged
+  const generativeUiChanged = generativeUiEnabled !== undefined && (
+    state.lastGenerativeUiEnabled !== undefined
+      ? state.lastGenerativeUiEnabled !== generativeUiEnabled
+      : generativeUiEnabled === false
+  )
+  const attach = documentChanged || intervalReached || hasSelection || locationChanged || generativeUiChanged
 
   if (!attach) {
     return {
       attach: false,
       documentChanged: false,
-      next: { ...state, turnsSinceAttach: state.turnsSinceAttach + 1 },
+      next: {
+        ...state,
+        turnsSinceAttach: state.turnsSinceAttach + 1,
+        ...(generativeUiEnabled !== undefined
+          ? { lastGenerativeUiEnabled: state.lastGenerativeUiEnabled ?? generativeUiEnabled }
+          : {}),
+      },
     }
   }
 
@@ -65,6 +79,11 @@ export function decideTurnContext(
       lastDocumentKey: currentDocumentKey,
       attachedOnce: true,
       lastLocationKey: locationKey,
+      ...(generativeUiEnabled !== undefined
+        ? { lastGenerativeUiEnabled: generativeUiEnabled }
+        : state.lastGenerativeUiEnabled !== undefined
+          ? { lastGenerativeUiEnabled: state.lastGenerativeUiEnabled }
+          : {}),
     },
   }
 }
@@ -78,9 +97,10 @@ export function takeTurnContextDecision(
   interval = TURN_CONTEXT_INTERVAL,
   hasSelection = false,
   locationKey: string | null = null,
+  generativeUiEnabled?: boolean,
 ): TurnContextDecision {
   const state = trackerByThread.get(threadId) ?? createTurnContextTrackerState()
-  const decision = decideTurnContext(state, currentDocumentKey, interval, hasSelection, locationKey)
+  const decision = decideTurnContext(state, currentDocumentKey, interval, hasSelection, locationKey, generativeUiEnabled)
   trackerByThread.set(threadId, decision.next)
   return decision
 }

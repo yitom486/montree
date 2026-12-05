@@ -51,6 +51,7 @@ import { logAcpDiagnostic } from './mcp/diagnostics'
 import { getSessionErrorClassifier, restoreOrCreateAcpSession, isAuthenticationRequired } from './session-open'
 import { parseSessionConfigOptions } from './config-options'
 import {
+  normalizeMontreeGenerativeUiEnabled,
   normalizeMontreeMcpCodeMode,
   normalizeMontreeMcpDocumentProfile,
   type AcpForkMode,
@@ -530,6 +531,8 @@ type ConnectPayload = {
   codeMode?: boolean
   /** Montree MCP 沙箱工具编排模式（off / read-only / full）。 */
   mcpCodeMode?: MontreeMcpCodeMode
+  /** 是否开启通用生成式 UI（默认关闭）。 */
+  generativeUiEnabled?: boolean
   /** Antigravity 下是否同时放行 Montree 写入类 MCP 工具（只读默认免确认）。 */
   antigravityTrustMontreeMcp?: boolean
 }
@@ -551,6 +554,15 @@ export async function setAcpMcpDocumentProfile(profile: MontreeMcpDocumentProfil
   const next = normalizeMontreeMcpDocumentProfile(profile)
   if (acpState.mcpDocumentProfile === next) return { notified: 0 }
   acpState.mcpDocumentProfile = next
+  const notified = (await acpState.montreeMcp?.notifyToolListChanged?.()) ?? 0
+  return { notified }
+}
+
+/** 运行中热更新通用生成式 UI 开关并推送 `tools/list_changed`。 */
+export async function setAcpGenerativeUiEnabled(enabled: boolean): Promise<{ notified: number }> {
+  const next = normalizeMontreeGenerativeUiEnabled(enabled)
+  if (acpState.generativeUiEnabled === next) return { notified: 0 }
+  acpState.generativeUiEnabled = next
   const notified = (await acpState.montreeMcp?.notifyToolListChanged?.()) ?? 0
   return { notified }
 }
@@ -586,7 +598,7 @@ function enqueueConnection<T>(operation: () => Promise<T>): Promise<T> {
 
 export function connectAcp(payload: ConnectPayload): Promise<Result<AcpConnectResultWithCodeMode, AppError>> {
   const context = currentAcpContext()
-  const key = JSON.stringify([payload.runtimeId, payload.cwd, payload.resumeSessionId, payload.hasLocalHistory, payload.codeMode === true, normalizeMontreeMcpCodeMode(payload.mcpCodeMode), payload.antigravityTrustMontreeMcp === true])
+  const key = JSON.stringify([payload.runtimeId, payload.cwd, payload.resumeSessionId, payload.hasLocalHistory, payload.codeMode === true, normalizeMontreeMcpCodeMode(payload.mcpCodeMode), normalizeMontreeGenerativeUiEnabled(payload.generativeUiEnabled), payload.antigravityTrustMontreeMcp === true])
   const pending = pendingConnections.get(context)
   if (pending?.key === key) return pending.promise
   const gen = ++acpState.connectGeneration
@@ -624,7 +636,8 @@ export function restartAcpForMcp(input: McpProcessRestartInput): Promise<void> {
     try {
       const connected = await connectAcpAttempt({ runtimeId: 'opencode', cwd: input.cwd,
         resumeSessionId: input.sessionId, hasLocalHistory: true, codeMode: input.meta?.toolsMode === 'ptc',
-        mcpCodeMode: acpState.mcpCodeMode },
+        mcpCodeMode: acpState.mcpCodeMode,
+        generativeUiEnabled: acpState.generativeUiEnabled },
       generation, false, input)
       valid(generation)
       if (!connected.ok) throw new Error(connected.error.message)
@@ -743,6 +756,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
   acpState.dialect = adapter.dialect ?? null
   acpState.pendingCodeMode = payload.codeMode === true
   acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(payload.mcpCodeMode)
+  acpState.generativeUiEnabled = normalizeMontreeGenerativeUiEnabled(payload.generativeUiEnabled)
   acpState.antigravityTrustMontreeWrites = payload.antigravityTrustMontreeMcp === true
   acpState.pendingResumeSessionId = payload.resumeSessionId?.trim() || null
   acpState.pendingRecoverToolCallIds = (payload.recoverToolCallIds ?? []).filter(id => typeof id === 'string' && id.length <= 120).slice(-20)

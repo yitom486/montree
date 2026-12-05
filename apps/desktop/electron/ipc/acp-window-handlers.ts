@@ -24,7 +24,7 @@ import {
   connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
   steerAcpSession, compactAcpSession, forkAcpSession, rewindAcpSession, getAcpQuota,
-  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode, setAcpMcpDocumentProfile,
+  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode, setAcpMcpDocumentProfile, setAcpGenerativeUiEnabled,
 } from '../services/acp/acp-client'
 import { ACP_V1_IPC, type AcpSnapshotProgressPayload } from '../../contracts/acp'
 import { currentAcpContext, getAcpContext, listAcpContexts, runInAcpContext, forgetAcpContext, type AcpContext } from '../services/acp/acp-context'
@@ -315,6 +315,7 @@ export function registerAcpWindowHandlers(): void {
   }))
   ipcMain.handle(ACP_V1_IPC.setMcpCodeMode, (event, mode) => withAcpWindow(event.sender, async () => ok(await setAcpMcpCodeMode(mode))))
   ipcMain.handle(ACP_V1_IPC.setMcpDocumentProfile, (event, profile) => withAcpWindow(event.sender, async () => ok(await setAcpMcpDocumentProfile(profile))))
+  ipcMain.handle(ACP_V1_IPC.setGenerativeUiEnabled, (event, enabled) => withAcpWindow(event.sender, async () => ok(await setAcpGenerativeUiEnabled(enabled))))
   ipcMain.handle(ACP_V1_IPC.recoverPresentOutputs, (event, items) =>
     withAcpWindow(event.sender, () => ok(acpState.presentResultCache.recoverItems(Array.isArray(items) ? items : []))),
   )

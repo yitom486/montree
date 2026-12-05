@@ -10,17 +10,22 @@ async function withTools(
   run: (client: Client, extra: {
     setMode: (mode: MontreeMcpCodeMode) => void
     setProfile: (profile: MontreeMcpDocumentProfile) => void
+    setGenerativeUi: (enabled: boolean) => void
     notify: () => Promise<number>
   }) => Promise<void>,
   initialMode?: MontreeMcpCodeMode,
+  initialGenerativeUiEnabled?: boolean,
 ) {
   let mode: MontreeMcpCodeMode = initialMode ?? 'off'
   let profile: MontreeMcpDocumentProfile = 'all'
+  let generativeUiEnabled = initialGenerativeUiEnabled ?? true
   const { factory, notifyToolListChanged } = createScopedToolServer(
     'test',
     { readSnapshot },
     scope,
-    initialMode ? { getCodeMode: () => mode, getDocumentProfile: () => profile } : undefined,
+    initialMode || initialGenerativeUiEnabled !== undefined
+      ? { getCodeMode: () => mode, getDocumentProfile: () => profile, getGenerativeUiEnabled: () => generativeUiEnabled }
+      : undefined,
   )
   const server = factory()
   const client = new Client({ name: 'montree-test', version: '1' })
@@ -31,6 +36,7 @@ async function withTools(
     await run(client, {
       setMode: (next) => { mode = next },
       setProfile: (next) => { profile = next },
+      setGenerativeUi: (next) => { generativeUiEnabled = next },
       notify: notifyToolListChanged,
     })
   } finally {
@@ -240,5 +246,62 @@ describe('SDK tool catalog', () => {
       await expect(callPromise).rejects.toThrow()
       expect(seenSignal?.aborted).toBe(true)
     }, 'off')
+  })
+
+  it('hot-toggles generative UI catalog, blocks general UI calls when OFF, and preserves reading presets + diagrams', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => JSON.stringify({ resource, ok: true }))
+    await withTools('full', readSnapshot, async (client, { setGenerativeUi, notify }) => {
+      const offTools = (await client.listTools()).tools.map((t) => t.name)
+      expect(offTools).not.toContain('montree_render_ui')
+      expect(offTools).toContain('montree_present')
+      expect(offTools).toContain('montree_generate_diagram')
+
+      const blockedRender = await client.callTool({
+        name: 'montree_render_ui',
+        arguments: { title: 'x', root: 'r', elements: { r: { type: 'Text', props: { content: 'hi' } } } },
+      })
+      expect(blockedRender.isError).toBe(true)
+
+      const blockedReact = await client.callTool({
+        name: 'montree_present',
+        arguments: { kind: 'react-artifact', title: 'widget', source: 'export default () => null' },
+      })
+      expect(blockedReact.isError).toBe(true)
+      expect(readSnapshot).not.toHaveBeenCalled()
+
+      const allowedQuiz = await client.callTool({
+        name: 'montree_present',
+        arguments: {
+          kind: 'preset',
+          preset: 'reading-quiz',
+          title: '随堂测验',
+          questions: [{ question: '核心观点？', options: ['A', 'B'] }],
+        },
+      })
+      expect(allowedQuiz.isError).toBeUndefined()
+      expect(readSnapshot).toHaveBeenCalledWith('present', expect.objectContaining({ kind: 'preset', preset: 'reading-quiz' }))
+
+      const allowedDiagram = await client.callTool({
+        name: 'montree_generate_diagram',
+        arguments: {
+          title: '流程',
+          diagramType: 'flowchart',
+          mermaidCode: 'flowchart LR\nA-->B',
+          summary: '简单流程',
+        },
+      })
+      expect(allowedDiagram.isError).toBeUndefined()
+      expect((allowedDiagram.content as Array<{ text?: string }>)[0]?.text).toContain('流程')
+
+      const listChanged = new Promise<void>((resolve) => {
+        client.setNotificationHandler('notifications/tools/list_changed', () => resolve())
+      })
+      setGenerativeUi(true)
+      expect(await notify()).toBe(1)
+      await listChanged
+
+      const onTools = (await client.listTools()).tools.map((t) => t.name)
+      expect(onTools).toContain('montree_render_ui')
+    }, 'read-only', false)
   })
 })

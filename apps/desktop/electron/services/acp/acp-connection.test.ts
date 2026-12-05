@@ -35,7 +35,12 @@ vi.mock('./agent-sandbox-cwd', () => ({ resolveAgentCwd: () => ({ cwd: 'D:\\book
 vi.mock('../bun-runtime', async (original) => ({ ...await original<typeof import('../bun-runtime')>(), ensureBunForCommand: async () => ({ ok: true }) }))
 vi.mock('./acp-proxy-service', () => ({ readAcpProxySettings: async () => ({}), buildAcpProxySpawnEnv: () => ({ env: {}, envRemove: [] }) }))
 vi.mock('./mcp/stdio-server', () => ({
-  startWindowMcpServer: async () => ({ url: 'test-pipe', authToken: 'test-token', health: mocks.mcpHealth ?? undefined }),
+  startWindowMcpServer: async () => ({
+    url: 'test-pipe',
+    authToken: 'test-token',
+    health: mocks.mcpHealth ?? undefined,
+    notifyToolListChanged: async () => 1,
+  }),
 }))
 vi.mock('./client-handlers', () => ({
   registerAcpClientHandlers: (_sdk: unknown, handlers: { onPermission: (payload: { sessionId?: string; params: Record<string, unknown> }) => Promise<unknown> }) => {
@@ -90,7 +95,7 @@ vi.mock('./sdk-client', () => ({
   },
 }))
 
-import { connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp, setAntigravityTrustMontreeWrites } from './acp-connection'
+import { connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp, setAcpGenerativeUiEnabled, setAntigravityTrustMontreeWrites } from './acp-connection'
 import { setAcpPermissionBridge } from './acp-bridges'
 import { createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode } from './acp-session-ops'
 import { releaseAcpSession } from './acp-state'
@@ -451,6 +456,26 @@ describe('ACP reconnect', () => {
     const rDefault = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
     expect(rDefault.ok).toBe(true)
     expect(getAcpState(scope).mcpCodeMode).toBe('read-only')
+  })
+
+  it('将 generativeUiEnabled 同步写入 acpState（默认 false）并支持运行时热切换通知', async () => {
+    mocks.initialize.mockResolvedValue({ ...initialized })
+    mocks.restore.mockResolvedValue({ sessionId: 'genui-s1', restoreMethod: 'new', sessionRestored: false, restoreAttempts: [], configOptions: [] })
+    const rDefault = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(rDefault.ok).toBe(true)
+    expect(getAcpState(scope).generativeUiEnabled).toBe(false)
+
+    const toggledOn = await runInAcpContext(scope, () => setAcpGenerativeUiEnabled(true))
+    expect(toggledOn).toEqual({ notified: 1 })
+    expect(getAcpState(scope).generativeUiEnabled).toBe(true)
+
+    const rExplicitOn = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek', generativeUiEnabled: true }))
+    expect(rExplicitOn.ok).toBe(true)
+    expect(getAcpState(scope).generativeUiEnabled).toBe(true)
+
+    const toggledOff = await runInAcpContext(scope, () => setAcpGenerativeUiEnabled(false))
+    expect(toggledOff).toEqual({ notified: 1 })
+    expect(getAcpState(scope).generativeUiEnabled).toBe(false)
   })
 
   it('auto-approves read-only Montree MCP tools by default on Antigravity and hot-toggles writes without restarting', async () => {

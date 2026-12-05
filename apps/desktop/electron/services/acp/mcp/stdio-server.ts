@@ -72,6 +72,7 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
     {
       getCodeMode: () => acpState.mcpCodeMode,
       getDocumentProfile: () => acpState.mcpDocumentProfile,
+      getGenerativeUiEnabled: () => acpState.generativeUiEnabled,
       health,
       onPresentResult: scope === 'full'
         ? (json, toolCallId) => acpState.presentResultCache.record(json, toolCallId)

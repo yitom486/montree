@@ -94,7 +94,7 @@ export async function inspectAgentSession(sessionId: string | null, runtimeId: s
   const { skills, warnings } = includeSkills ? await discoverSkills(skillRoots(runtimeId, cwd)) : { skills: [], warnings: [] }
   const toc = binding?.name === 'montree-toc'
   const baseTools = toc ? INKDOWN_TOC_MCP_TOOLS : [...adaptMontreeTools(INKDOWN_MCP_TOOLS), ...READER_VISUAL_TOOLS, ...DOCUMENT_TOOLS]
-  const { tools } = createMontreeToolCatalog(baseTools, toc ? 'off' : acpState.mcpCodeMode, toc ? 'all' : acpState.mcpDocumentProfile)
+  const { tools } = createMontreeToolCatalog(baseTools, toc ? 'off' : acpState.mcpCodeMode, toc ? 'all' : acpState.mcpDocumentProfile, toc ? true : acpState.generativeUiEnabled)
   return {
     sessionId, runtimeId, workspace: cwd,
     connectionStatus: acpState.status,

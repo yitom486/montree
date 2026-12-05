@@ -323,6 +323,7 @@ export function createScopedToolServer(
   options?: {
     getCodeMode?: () => MontreeMcpCodeMode
     getDocumentProfile?: () => MontreeMcpDocumentProfile
+    getGenerativeUiEnabled?: () => boolean
     health?: McpConnectionHealth
     onPresentResult?: (json: string, toolCallId?: string) => void
   },
@@ -342,6 +343,7 @@ export function createScopedToolServer(
     {
       getCodeMode: scope === 'full' ? options?.getCodeMode : undefined,
       getDocumentProfile: scope === 'full' ? options?.getDocumentProfile : undefined,
+      getGenerativeUiEnabled: scope === 'full' ? options?.getGenerativeUiEnabled : undefined,
       health: options?.health,
       onPresentResult: scope === 'full' ? options?.onPresentResult : undefined,
       resources: scope === 'full'

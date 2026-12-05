@@ -62,6 +62,50 @@ const DOCX_WRITE_TOOLS = new Set([
   'montree_docx_edit_text',
 ])
 
+const GENERATIVE_UI_ONLY_TOOLS = new Set(['montree_render_ui'])
+const GENERATIVE_UI_PRESENT_KINDS = new Set(['react-artifact', 'html-artifact', 'component-ui'])
+const READING_ONLY_PRESENT_DESCRIPTION = '在聊天中呈现阅读专属预设卡片或参数化图解（纯展示、不改文件）。支持：1) kind="preset"：书籍原文对照/导览/测验（chapter-comparison / citation-guide / reading-quiz）及参数化 SVG 图解（preset="diagram"，先按需读 montree_diagram_guide）；2) kind="chapter-comparison"（2–6 个已读章节多维度对比）。成功后可用独立 ```montree-present 围栏仅写返回 id 嵌入正文段落之间（未写围栏也会自动附着到本回合主回答）。'
+
+export function isGenerativeUiBlockedCall(name: string, args?: Record<string, unknown>): string | null {
+  if (name === 'montree_render_ui') {
+    return '当前已在 Agent 配置中关闭「生成式 UI」，无法调用 montree_render_ui。请改用纯 Markdown 回答，或使用阅读预设（chapter-comparison / citation-guide / reading-quiz / diagram）与 montree_generate_diagram。'
+  }
+  if (name === 'montree_present' && typeof args?.kind === 'string' && GENERATIVE_UI_PRESENT_KINDS.has(args.kind)) {
+    return '当前已在 Agent 配置中关闭「生成式 UI」，montree_present 当前仅允许阅读预设与图解（kind="preset" / "chapter-comparison"）。请改用纯 Markdown 回答或使用阅读预设。'
+  }
+  return null
+}
+
+function narrowPresentToolForReadingOnly(tool: InkdownMcpToolDefinition): InkdownMcpToolDefinition {
+  const rawSchema = tool.inputSchema as { properties?: Record<string, unknown>; [key: string]: unknown }
+  const { source: _source, css: _css, html: _html, ui: _ui, ...restProperties } = rawSchema.properties ?? {}
+  return {
+    ...tool,
+    title: '呈现阅读预设卡片或图解',
+    description: READING_ONLY_PRESENT_DESCRIPTION,
+    inputSchema: {
+      ...rawSchema,
+      properties: {
+        ...restProperties,
+        kind: { type: 'string', enum: ['preset', 'chapter-comparison'] },
+      },
+    },
+  }
+}
+
+export function filterToolsForGenerativeUi(
+  definitions: readonly InkdownMcpToolDefinition[],
+  generativeUiEnabled: boolean,
+): InkdownMcpToolDefinition[] {
+  if (generativeUiEnabled) return [...definitions]
+  const filtered: InkdownMcpToolDefinition[] = []
+  for (const tool of definitions) {
+    if (GENERATIVE_UI_ONLY_TOOLS.has(tool.name)) continue
+    filtered.push(tool.name === 'montree_present' ? narrowPresentToolForReadingOnly(tool) : tool)
+  }
+  return filtered
+}
+
 function isTopLevelToolVisibleForProfile(name: string, profile: MontreeMcpDocumentProfile): boolean {
   if (profile === 'all') return true
   if (PPT_WRITE_TOOLS.has(name)) return profile === 'pptx'
@@ -172,11 +216,13 @@ export function createMontreeToolCatalog(
   definitions: readonly InkdownMcpToolDefinition[],
   mode: MontreeMcpCodeMode,
   documentProfile: MontreeMcpDocumentProfile = 'all',
+  generativeUiEnabled = true,
 ) {
-  const codemode = createMontreeCodemodeDefinition(definitions, mode)
-  if (!codemode) return { tools: definitions, codemode }
+  const activeDefs = filterToolsForGenerativeUi(definitions, generativeUiEnabled)
+  const codemode = createMontreeCodemodeDefinition(activeDefs, mode)
+  if (!codemode) return { tools: activeDefs, codemode }
 
-  const deferred = new Set(selectCodemodeTools(definitions, mode).map(tool => tool.name))
+  const deferred = new Set(selectCodemodeTools(activeDefs, mode).map(tool => tool.name))
   // Keep ultra-high-frequency read, selection, and viewport tools directly accessible at top level
   // while remaining callable inside Code Mode for multi-step batching and filtering.
   for (const name of TOP_LEVEL_READ_TOOLS) {
@@ -184,7 +230,7 @@ export function createMontreeToolCatalog(
   }
   return {
     tools: [
-      ...definitions.filter(tool => !deferred.has(tool.name) && isTopLevelToolVisibleForProfile(tool.name, documentProfile)),
+      ...activeDefs.filter(tool => !deferred.has(tool.name) && isTopLevelToolVisibleForProfile(tool.name, documentProfile)),
       codemode,
     ],
     codemode,

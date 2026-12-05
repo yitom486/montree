@@ -40,6 +40,7 @@ vi.mock('../services/acp/acp-connection', async (importOriginal) => {
     setAntigravityTrustMontreeWrites: actual.setAntigravityTrustMontreeWrites,
     setAcpMcpCodeMode: actual.setAcpMcpCodeMode,
     setAcpMcpDocumentProfile: actual.setAcpMcpDocumentProfile,
+    setAcpGenerativeUiEnabled: actual.setAcpGenerativeUiEnabled,
   }
 })
 vi.mock('../services/acp/acp-session-ops', async (importOriginal) => {

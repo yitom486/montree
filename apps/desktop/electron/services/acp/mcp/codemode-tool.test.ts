@@ -483,4 +483,33 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       expect((invalid.content[0] as { text: string }).text).toContain('修正提示')
     })
   })
+
+  it('filters montree_render_ui and narrows montree_present when generativeUiEnabled is false across read-only and off modes', () => {
+    for (const mode of ['read-only', 'off'] as const) {
+      const { tools, codemode } = createMontreeToolCatalog(ALL_FULL_TOOLS, mode, 'all', false)
+      const names = tools.map((t) => t.name)
+      expect(names).not.toContain('montree_render_ui')
+      expect(names).toContain('montree_generate_diagram')
+      if (mode === 'off') {
+        expect(names).toContain('montree_diagram_guide')
+        expect(names).toContain('montree_present_guide')
+      } else {
+        expect(codemode?.description).toContain('montree_diagram_guide')
+        expect(codemode?.description).not.toContain('montree_render_ui')
+      }
+      const presentTool = tools.find((t) => t.name === 'montree_present')
+      expect(presentTool).toBeTruthy()
+      const props = presentTool?.inputSchema?.properties as Record<string, { enum?: string[] }>
+      expect(props.kind?.enum).toEqual(['preset', 'chapter-comparison'])
+      expect(props.source).toBeUndefined()
+      expect(props.css).toBeUndefined()
+      expect(props.html).toBeUndefined()
+      expect(props.ui).toBeUndefined()
+    }
+    // Original DOCUMENT_TOOLS remains untouched
+    const originalPresent = DOCUMENT_TOOLS.find((t) => t.name === 'montree_present')!
+    const origProps = originalPresent.inputSchema.properties as Record<string, { enum?: string[] }>
+    expect(origProps.kind?.enum).toContain('react-artifact')
+    expect(origProps.source).toBeDefined()
+  })
 })

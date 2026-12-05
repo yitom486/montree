@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
+  DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
   DEFAULT_MONTREE_MCP_CODE_MODE,
   normalizeMontreeMcpCodeMode,
   type MontreeMcpCodeMode,
@@ -31,6 +32,9 @@ export interface AgentHeaderOverflowMenuProps {
   /** Montree Code Mode 工具编排（off / read-only / full） */
   mcpCodeMode?: MontreeMcpCodeMode
   onChangeMcpCodeMode?: (mode: MontreeMcpCodeMode) => void
+  /** 是否开启通用生成式 UI（默认关闭；关闭时仍保留阅读预设与图解） */
+  generativeUiEnabled?: boolean
+  onChangeGenerativeUiEnabled?: (enabled: boolean) => void
   antigravityTrustMontreeMcp?: boolean
   onChangeAntigravityMcpTrust?: (enabled: boolean) => void
   onNewThread: () => void
@@ -56,6 +60,8 @@ export function AgentHeaderOverflowMenu({
   actionDisabled = false,
   mcpCodeMode = DEFAULT_MONTREE_MCP_CODE_MODE,
   onChangeMcpCodeMode,
+  generativeUiEnabled = DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
+  onChangeGenerativeUiEnabled,
   antigravityTrustMontreeMcp = false,
   onChangeAntigravityMcpTrust,
   onNewThread,
@@ -142,6 +148,15 @@ export function AgentHeaderOverflowMenu({
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+        ) : null}
+        {onChangeGenerativeUiEnabled ? (
+          <DropdownMenuCheckboxItem
+            checked={generativeUiEnabled}
+            onCheckedChange={(checked) => onChangeGenerativeUiEnabled(checked === true)}
+            title="默认关闭；开启后 Agent 可自主渲染交互式 UI 与 React/HTML 小应用。关闭时保留章节对比、引文导览、阅读测验与图解预设。"
+          >
+            生成式 UI
+          </DropdownMenuCheckboxItem>
         ) : null}
         {floating ? (
           <>

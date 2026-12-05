@@ -160,6 +160,22 @@ describe('AgentHeaderOverflowMenu', () => {
     expect(checkboxes.some((label) => label.includes('PTC'))).toBe(false)
   })
 
+  it('renders Generative UI checkbox unchecked by default and toggles via callback', async () => {
+    const onChangeGenerativeUiEnabled = vi.fn()
+    await renderMenu({
+      ...handlers(),
+      floating: false,
+      onChangeGenerativeUiEnabled,
+    })
+    await ensureOpen()
+    const item = Array.from(document.body.querySelectorAll('[role="menuitemcheckbox"]'))
+      .find((node) => node.textContent?.includes('生成式 UI'))
+    expect(item).toBeTruthy()
+    expect(item?.getAttribute('aria-checked')).toBe('false')
+    await act(async () => { item?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    expect(onChangeGenerativeUiEnabled).toHaveBeenCalledWith(true)
+  })
+
   it('按能力门控展示压缩上下文 / 分支对话 / 回退上一轮，并透传禁用态与点击回调', async () => {
     const onCompact = vi.fn()
     const onFork = vi.fn()

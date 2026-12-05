@@ -16,6 +16,9 @@ export const MONTREE_CLIENT_CLOSE_TAG = '</montree-client>'
 /** 每轮的轻量展示策略：保留多元渲染路由，不复述已由 MCP tools/list 下发的 Schema。 */
 export const MONTREE_INTERACTIVE_GUIDANCE = `Exercise full design autonomy with generative UI—never default to charts/KPI dashboards when another form fits better. Use \`montree_render_ui\` (Stepper/Diagram/Accordion/FlipCard/Tabs/Table/Switch/Slider/Chart + computed/visibleWhen 0ms updates), \`montree_present(kind="react-artifact")\` directly (zero guide pre-fetch), or reading presets/\`montree_diagram_guide\`/\`montree_markdown_guide\`. Embed returned ids with \`montree-present\`. Simple facts need only text. Use only tools in your actual callable list; claim UI only after tool success.`
 
+/** 关闭通用生成式 UI 时每轮的轻量策略：引导简洁 Markdown 回复，同时保留阅读预设与图解能力。 */
+export const MONTREE_GENERATIVE_UI_OFF_GUIDANCE = `Generative UI is OFF in Agent settings: answer in concise Markdown (do not call \`montree_render_ui\` or \`react-artifact\`/\`html-artifact\`/\`component-ui\`). Reading presets (\`montree_present(kind="preset")\` for chapter-comparison/citation-guide/reading-quiz/diagram) and \`montree_generate_diagram\` remain available when helpful.`
+
 /**
  * 注入到每次 session/prompt 最前面的静态说明。
  *

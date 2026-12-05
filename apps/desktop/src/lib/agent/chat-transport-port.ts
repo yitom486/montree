@@ -82,6 +82,7 @@ export function createChatTransportPort(): HostChatTransportPort {
     const prefix = buildMontreePromptPrefix(threadId, {
       includeBootstrap,
       mode: state.sessionPromptMode,
+      generativeUiEnabled: state.generativeUiEnabled,
     })
     const body = buildAcpPromptBlocks({
       text,

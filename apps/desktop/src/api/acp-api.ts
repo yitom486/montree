@@ -58,6 +58,7 @@ function requireElectronAPI(): Result<ElectronAPI, AppError> {
 export type AcpConnectPayloadWithCodeMode = AcpConnectPayload & {
   codeMode?: boolean
   mcpCodeMode?: MontreeMcpCodeMode
+  generativeUiEnabled?: boolean
   antigravityTrustMontreeMcp?: boolean
 }
 export type AcpConnectResultWithCodeMode = AcpConnectResult & {
@@ -420,6 +421,13 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP 文档档位同步接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.setMcpDocumentProfile(profile)
+  },
+
+  async setGenerativeUiEnabled(enabled: boolean): Promise<Result<{ notified: number }, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1?.setGenerativeUiEnabled) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP 生成式 UI 开关接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.setGenerativeUiEnabled(enabled)
   },
 
   async recoverPresentOutputs(

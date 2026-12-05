@@ -111,6 +111,8 @@ export interface AcpUiStore {
   threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
   mcpCodeMode: MontreeMcpCodeMode
+  /** 是否开启通用生成式 UI（持久化，默认关闭） */
+  generativeUiEnabled: boolean
   antigravityTrustMontreeMcp: boolean
   /** 兼容模式：即使本机已安装 codex CLI，也使用 bunx codex-acp 桥接。 */
   preferCodexAcpBridge: boolean
@@ -214,6 +216,7 @@ export interface AcpUiStore {
   setThreadGoal: (goal: string | null) => void
   forkActiveThread: (forkedSessionId: string, configOptions?: AcpConfigOption[]) => string
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
+  setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void

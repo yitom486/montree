@@ -565,6 +565,7 @@ const acpV1API: AcpV1API = {
   setAntigravityMcpWriteTrust: enabled => ipcRenderer.invoke(ACP_V1_IPC.setAntigravityMcpWriteTrust, enabled),
   setMcpCodeMode: mode => ipcRenderer.invoke(ACP_V1_IPC.setMcpCodeMode, mode),
   setMcpDocumentProfile: profile => ipcRenderer.invoke(ACP_V1_IPC.setMcpDocumentProfile, profile),
+  setGenerativeUiEnabled: enabled => ipcRenderer.invoke(ACP_V1_IPC.setGenerativeUiEnabled, enabled),
   recoverPresentOutputs: items => ipcRenderer.invoke(ACP_V1_IPC.recoverPresentOutputs, items),
   onSnapshotCancel: callback => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AcpSnapshotCancelEvent) => callback(payload)

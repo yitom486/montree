@@ -173,6 +173,7 @@ export function useAnnotationAgentAssist(options: {
         includeBootstrap,
         // Only this secondary session's response confirms native delivery.
         mode: sessionModes.current.get(sid) ?? 'compatibility',
+        generativeUiEnabled: useAcpUiStore.getState().generativeUiEnabled,
       })
       const result = await acpApi.prompt({
         sessionId: sid,
@@ -364,6 +365,7 @@ export function useAnnotationAgentAssist(options: {
         includeBootstrap,
         // Only this secondary session's response confirms native delivery.
         mode: sessionModes.current.get(sid) ?? 'compatibility',
+        generativeUiEnabled: useAcpUiStore.getState().generativeUiEnabled,
       })
       const result = await acpApi.prompt({
         sessionId: sid,

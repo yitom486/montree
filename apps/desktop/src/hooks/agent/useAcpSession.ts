@@ -57,6 +57,10 @@ function activeMcpCodeMode() {
   return useAcpUiStore.getState().mcpCodeMode
 }
 
+function activeGenerativeUiEnabled() {
+  return useAcpUiStore.getState().generativeUiEnabled
+}
+
 /** 连接就绪后：把 Zustand 里记住的 Mode/Model 等写回当前 ACP session */
 async function applyStoredConfigPreferences(
   sessionId: string,
@@ -332,6 +336,7 @@ export function useAcpSession(workspaceRoot?: string) {
       resumeSessionId,
       hasLocalHistory: activeThreadHasLocalHistory(),
       mcpCodeMode: activeMcpCodeMode(),
+      generativeUiEnabled: activeGenerativeUiEnabled(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
     })
@@ -492,6 +497,7 @@ export function useAcpSession(workspaceRoot?: string) {
           resumeSessionId,
           hasLocalHistory: activeThreadHasLocalHistory(),
       mcpCodeMode: activeMcpCodeMode(),
+      generativeUiEnabled: activeGenerativeUiEnabled(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
         recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
         })
@@ -614,6 +620,7 @@ export function useAcpSession(workspaceRoot?: string) {
       resumeSessionId,
       hasLocalHistory: activeThreadHasLocalHistory(),
       mcpCodeMode: activeMcpCodeMode(),
+      generativeUiEnabled: activeGenerativeUiEnabled(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
       recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
     })
@@ -749,6 +756,7 @@ export function useAcpSession(workspaceRoot?: string) {
           const prefix = buildMontreePromptPrefix(target.identity.threadId, {
             includeBootstrap: target.includeBootstrap,
             mode: useAcpUiStore.getState().sessionPromptMode,
+            generativeUiEnabled: activeGenerativeUiEnabled(),
           })
           return acpApi.prompt({ sessionId: target.sessionId, prompt: [...prefix, ...payload.prompt] })
         },

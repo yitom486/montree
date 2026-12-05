@@ -19,6 +19,13 @@ export function normalizeMontreeMcpCodeMode(raw: unknown): MontreeMcpCodeMode {
   return DEFAULT_MONTREE_MCP_CODE_MODE
 }
 
+export const DEFAULT_MONTREE_GENERATIVE_UI_ENABLED = false
+
+export function normalizeMontreeGenerativeUiEnabled(raw: unknown): boolean {
+  if (typeof raw === 'boolean') return raw
+  return DEFAULT_MONTREE_GENERATIVE_UI_ENABLED
+}
+
 /**
  * 当前窗口活动文档对应的 MCP 顶层写入工具裁剪档位：
  * - `all`：全量暴露（未指定或兼容旧调用方）
@@ -63,6 +70,7 @@ export const ACP_V1_IPC = {
   setAntigravityMcpWriteTrust: 'acp:v1:set-antigravity-mcp-write-trust',
   setMcpCodeMode: 'acp:v1:set-mcp-code-mode',
   setMcpDocumentProfile: 'acp:v1:set-mcp-document-profile',
+  setGenerativeUiEnabled: 'acp:v1:set-generative-ui-enabled',
   recoverPresentOutputs: 'acp:v1:recover-present-outputs',
   snapshotCancel: 'acp:v1:snapshot-cancel',
   snapshotProgress: 'acp:v1:snapshot-progress',
@@ -253,6 +261,7 @@ export interface AcpV1API {
   setAntigravityMcpWriteTrust: (enabled: boolean) => Promise<Result<void, AppError>>
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => Promise<Result<{ notified: number }, AppError>>
   setMcpDocumentProfile: (profile: MontreeMcpDocumentProfile) => Promise<Result<{ notified: number }, AppError>>
+  setGenerativeUiEnabled: (enabled: boolean) => Promise<Result<{ notified: number }, AppError>>
   recoverPresentOutputs: (items: AcpRecoverPresentOutputItem[]) => Promise<Result<AcpRecoveredPresentOutput[], AppError>>
   onSnapshotCancel: (callback: (event: AcpSnapshotCancelEvent) => void) => () => void
   reportSnapshotProgress: (payload: AcpSnapshotProgressPayload) => void

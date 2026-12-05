@@ -126,6 +126,8 @@ export const AgentPanel = memo(function AgentPanel({
   const quotaSupported = useAcpUiStore((s) => s.quotaSupported)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
+  const generativeUiEnabled = useAcpUiStore((s) => s.generativeUiEnabled)
+  const setGenerativeUiEnabled = useAcpUiStore((s) => s.setGenerativeUiEnabled)
   const antigravityTrustMontreeMcp = useAcpUiStore((s) => s.antigravityTrustMontreeMcp)
   const setAntigravityTrustMontreeMcp = useAcpUiStore((s) => s.setAntigravityTrustMontreeMcp)
   const {
@@ -712,6 +714,7 @@ export const AgentPanel = memo(function AgentPanel({
             onInspectSkills={() => setResourceKind('skills')}
             actionDisabled={view.prompting}
             mcpCodeMode={mcpCodeMode}
+            generativeUiEnabled={generativeUiEnabled}
             antigravityTrustMontreeMcp={antigravityTrustMontreeMcp}
             onChangeAntigravityMcpTrust={view.selectedRuntimeId === ANTIGRAVITY_RUNTIME_ID || view.selectedRuntimeId === 'agy' ? enabled => {
               setAntigravityTrustMontreeMcp(enabled)
@@ -745,6 +748,33 @@ export const AgentPanel = memo(function AgentPanel({
                     : '已关闭 Code Mode（展示完整直出工具列表）'
               if (view.status === 'connected') {
                 void acpApi.setMcpCodeMode(mode).then((result) => {
+                  if (!isOk(result)) {
+                    toast.error(result.error.message)
+                    return
+                  }
+                  toast.message(
+                    `${label}（已通知刷新工具目录）`,
+                    !view.prompting
+                      ? {
+                          action: {
+                            label: '立即重连',
+                            onClick: () => void syncAgentSessionToActiveThread(true),
+                          },
+                        }
+                      : undefined,
+                  )
+                })
+              } else {
+                toast.message(`${label}，下次连接时生效`)
+              }
+            }}
+            onChangeGenerativeUiEnabled={(enabled) => {
+              setGenerativeUiEnabled(enabled)
+              const label = enabled
+                ? '已开启生成式 UI（Agent 可自主渲染交互组件与小应用）'
+                : '已关闭生成式 UI（保留阅读预设与图解）'
+              if (view.status === 'connected') {
+                void acpApi.setGenerativeUiEnabled(enabled).then((result) => {
                   if (!isOk(result)) {
                     toast.error(result.error.message)
                     return

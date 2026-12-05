@@ -38,6 +38,8 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
   const setPreferCodexAcpBridge = useAcpUiStore((s) => s.setPreferCodexAcpBridge)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
+  const generativeUiEnabled = useAcpUiStore((s) => s.generativeUiEnabled)
+  const setGenerativeUiEnabled = useAcpUiStore((s) => s.setGenerativeUiEnabled)
   const status = useAcpUiStore((s) => s.status)
 
   const [providerDialogOpen, setProviderDialogOpen] = useState(false)
@@ -219,6 +221,34 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
               toast.message('已更新 Code Mode，下次连接时生效')
             }
           }}
+        />
+      </SettingRow>
+
+      <SettingRow
+        title="生成式 UI"
+        description="默认关闭以保持纯文本阅读并节省工具 Schema token；开启后 Agent 可自主渲染交互式声明 UI 与定制 React/HTML 小应用。关闭时仍保留章节对比、引文导览、阅读测验与图解预设。"
+      >
+        <ToggleSwitch
+          checked={generativeUiEnabled}
+          onChange={(enabled) => {
+            setGenerativeUiEnabled(enabled)
+            if (useAcpUiStore.getState().status === 'connected') {
+              void acpApi.setGenerativeUiEnabled(enabled).then((result) => {
+                if (!isOk(result)) {
+                  toast.error(result.error.message)
+                  return
+                }
+                toast.message(
+                  enabled
+                    ? '已开启生成式 UI（已通知刷新工具目录）'
+                    : '已关闭生成式 UI（保留阅读预设与图解，已通知刷新工具目录）',
+                )
+              })
+            } else {
+              toast.message(enabled ? '已开启生成式 UI，下次连接时生效' : '已关闭生成式 UI（保留阅读预设与图解）')
+            }
+          }}
+          label="启用生成式 UI"
         />
       </SettingRow>
 

@@ -26,6 +26,7 @@ import type {
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
 import { PresentResultCache } from './present-result-cache'
 import {
+  DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
   DEFAULT_MONTREE_MCP_CODE_MODE,
   DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
   type AcpForkMode,
@@ -102,6 +103,8 @@ export interface AcpState {
   mcpCodeMode: MontreeMcpCodeMode
   /** 当前窗口活动文档对应的 MCP 顶层写入工具裁剪档位（all / reader / text / table / pptx）。 */
   mcpDocumentProfile: MontreeMcpDocumentProfile
+  /** 是否开启通用生成式 UI（默认关闭；关闭时仅禁用 montree_render_ui 与 react/html/component-ui，保留阅读预设与图解）。 */
+  generativeUiEnabled: boolean
   /** Antigravity 下是否同时免确认 Montree 写入类 MCP 工具（只读工具默认免确认；运行中热切换生效）。 */
   antigravityTrustMontreeWrites: boolean
   /** 本次连接周期内希望恢复的旧 session（来自 UI thread.agentSessionId） */
@@ -220,6 +223,7 @@ function createAcpState(context: AcpContext): AcpState {
     cachedAgentCapabilities: null,
     mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
     mcpDocumentProfile: DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
+    generativeUiEnabled: DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
     antigravityTrustMontreeWrites: false,
     pendingResumeSessionId: null,
     pendingRecoverToolCallIds: [],

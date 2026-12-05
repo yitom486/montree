@@ -3,7 +3,9 @@ import { normalizeAcpRuntimeId } from '@/lib/agent/acp-runtimes'
 import { isSameWorkspace } from '@montree/contracts'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import {
+  DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
   DEFAULT_MONTREE_MCP_CODE_MODE,
+  normalizeMontreeGenerativeUiEnabled,
   normalizeMontreeMcpCodeMode,
   type AcpAvailableCommandItem,
   type AcpForkMode,
@@ -49,6 +51,8 @@ export interface SessionSlice {
   threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
   mcpCodeMode: MontreeMcpCodeMode
+  /** 是否开启通用生成式 UI（持久化，默认关闭）。 */
+  generativeUiEnabled: boolean
   antigravityTrustMontreeMcp: boolean
   preferCodexAcpBridge: boolean
   runtimeSelectionExplicit: boolean
@@ -97,6 +101,7 @@ export interface SessionSlice {
   clearCompletedSubagents: () => void
   setThreadGoal: (goal: string | null) => void
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
+  setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
   setPrompting: (prompting: boolean) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
@@ -146,6 +151,7 @@ export const createSessionSlice: StateCreator<
   activeSubagents: [],
   threadGoal: null,
   mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
+  generativeUiEnabled: DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
   antigravityTrustMontreeMcp: false,
   preferCodexAcpBridge: false,
   runtimeSelectionExplicit: false,
@@ -360,6 +366,7 @@ export const createSessionSlice: StateCreator<
     })),
   setThreadGoal: (goal) => set({ threadGoal: goal }),
   setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),
+  setGenerativeUiEnabled: (enabled) => set({ generativeUiEnabled: normalizeMontreeGenerativeUiEnabled(enabled) }),
   setAntigravityTrustMontreeMcp: (enabled) => set({ antigravityTrustMontreeMcp: enabled }),
   setPrompting: (prompting) => set({ prompting }),
   setModelCatalog: (runtimeId, catalog) =>

@@ -39,6 +39,8 @@ export interface MontreeTurnContext {
   /** 目录顶层标题（最多约 10 条），便于记住全书结构；完整目录仍走 montree_get_toc */
   tocTopLevel?: string[]
   visual?: { imageCount?: number; screenshotAvailable: boolean }
+  /** Agent 配置关闭通用生成式 UI 时置为 false，原生/兼容模式均可见 */
+  generativeUi?: false
 }
 
 /** turn-context 块的稳定首尾标记：回放清洗（strip-replay-scaffolding）据此剥离 */
@@ -70,6 +72,7 @@ export function formatTurnContextBlock(
 ): string {
   const reading = context.reading ? compactReading(context.reading) : undefined
 
+  const generativeUiFlag = context.generativeUi === false ? { generativeUi: false as const } : {}
   const candidates: MontreeTurnContext[] = [
     { ...context, reading },
     // 退化 1：丢掉顶层目录（可选、体积最大）
@@ -79,12 +82,13 @@ export function formatTurnContextBlock(
       documentChanged: context.documentChanged,
       activeDocument: context.activeDocument,
       ...(context.hasSelection ? { hasSelection: true } : {}),
+      ...generativeUiFlag,
       reading: reading
         ? compactReading({ percent: reading.percent, current: reading.current, page: reading.page, slide: reading.slide, navigationSlide: reading.navigationSlide, selectionSlide: reading.selectionSlide })
         : undefined,
     },
-    // 退化 3：只剩文件本身
-    { documentChanged: context.documentChanged, activeDocument: context.activeDocument },
+    // 退化 3：只剩文件本身（保留 generativeUi 开关信号）
+    { documentChanged: context.documentChanged, activeDocument: context.activeDocument, ...generativeUiFlag },
   ]
 
   for (const candidate of candidates) {

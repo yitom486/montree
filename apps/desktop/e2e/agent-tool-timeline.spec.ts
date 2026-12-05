@@ -138,6 +138,7 @@ async function seedTimelineScript() {
         panelOpen: true,
         hudDisplayMode: 'docked',
         selectedRuntimeId: 'codex-acp',
+        runtimeSelectionExplicit: true,
         activeThreadId: thread.id,
       },
     }),
@@ -149,6 +150,7 @@ async function seedTimelineScript() {
         panelOpen: true,
         hudDisplayMode: 'docked',
         selectedRuntimeId: 'codex-acp',
+        runtimeSelectionExplicit: true,
         activeThreadId: thread.id,
         threads: [{ id: thread.id, runtimeId: thread.runtimeId, title: thread.title, createdAt: thread.createdAt, updatedAt: thread.updatedAt, workspaceRoot: thread.workspaceRoot, agentSessionIds: thread.agentSessionIds }],
       },
@@ -654,6 +656,7 @@ test.describe('聊天展示层 R2', () => {
               panelOpen: true,
               hudDisplayMode: 'docked',
               selectedRuntimeId: 'codex-acp',
+              runtimeSelectionExplicit: true,
               activeThreadId: 'thread-converge',
               threads: [convergeThread],
             },
@@ -701,12 +704,12 @@ test.describe('聊天展示层 R2', () => {
       })
       const panel = await openPanel(window)
 
-      // 默认态：一条工作记录（10 次调用）+ 2 个结果入口，不多占
-      await expect(panel.getByText(/工作记录 · 工具调用 10/)).toBeVisible({ timeout: 10_000 })
+      // 默认态：一条工作记录（10 次普通调用 + 1 次已归入主回答的 present 工具共 11 次）+ 1 个独立图表结果入口，html-artifact 自动附着在主回答内
+      await expect(panel.getByText(/工作记录 · 工具调用 11/)).toBeVisible({ timeout: 10_000 })
       await expect(panel.locator('[data-acp-probe="activity"]')).toHaveCount(1)
-      await expect(panel.locator('[data-acp-probe="result"]')).toHaveCount(2)
+      await expect(panel.locator('[data-acp-probe="result"]')).toHaveCount(1)
       await expect(panel.getByTestId('diagram-viewer-card')).toHaveCount(1)
-      await expect(panel.getByTestId('html-artifact-card')).toHaveCount(1)
+      await expect(panel.locator('[data-acp-probe="agent"]').getByTestId('html-artifact-card')).toHaveCount(1)
       // 详情默认收起：10 份输出正文都不在 DOM 可见文本里
       await expect(panel.getByText('第 5 节摘要正文')).toHaveCount(0)
 
@@ -829,6 +832,7 @@ test.describe('聊天展示层 R2', () => {
               panelOpen: true,
               hudDisplayMode: 'docked',
               selectedRuntimeId: 'codex-acp',
+              runtimeSelectionExplicit: true,
               activeThreadId: 'thread-scroll',
               threads: [scrollThread],
             },

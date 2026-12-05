@@ -3,6 +3,7 @@ import { collectActiveDocument, collectReaderLocationKey, collectReadingState, c
 import {
   MONTREE_BOOTSTRAP_CLOSE_TAG,
   MONTREE_BOOTSTRAP_OPEN_TAG,
+  MONTREE_GENERATIVE_UI_OFF_GUIDANCE,
   MONTREE_RENDER_HINT_REFRESH,
   MONTREE_STATIC_SKILL,
   MONTREE_TOOL_OVERVIEW,
@@ -25,10 +26,11 @@ import { getReaderViewportRect } from './reader-visual-context'
  */
 export function buildMontreePromptPrefix(
   threadId: string,
-  options: { includeBootstrap?: boolean; mode?: AcpPromptMode } = {},
+  options: { includeBootstrap?: boolean; mode?: AcpPromptMode; generativeUiEnabled?: boolean } = {},
 ): AcpContentBlock[] {
   const blocks: AcpContentBlock[] = []
   const native = options.mode === 'native'
+  const generativeUiEnabled = options.generativeUiEnabled ?? true
   if (!native && options.includeBootstrap !== false) {
     // 外层再套 bootstrap 标记（内层语义逐字保留）：cursor load 会把发过的内容
     // 原样重播为 user chunks，渲染端据此外层标记整段剥离（见 strip-replay-scaffolding）。
@@ -38,18 +40,19 @@ export function buildMontreePromptPrefix(
     })
   }
   if (!native) {
+    const guidance = generativeUiEnabled ? MONTREE_INTERACTIVE_GUIDANCE : MONTREE_GENERATIVE_UI_OFF_GUIDANCE
     blocks.push({
       type: 'text',
       // 与逐轮工具概览共用一块，首次/恢复/长会话都能收到，回放仍统一剥离。
-      text: `${MONTREE_BOOTSTRAP_OPEN_TAG}\n${MONTREE_TOOL_OVERVIEW}\n${MONTREE_INTERACTIVE_GUIDANCE}\n${MONTREE_BOOTSTRAP_CLOSE_TAG}`,
+      text: `${MONTREE_BOOTSTRAP_OPEN_TAG}\n${MONTREE_TOOL_OVERVIEW}\n${guidance}\n${MONTREE_BOOTSTRAP_CLOSE_TAG}`,
     })
   }
 
   // 长会话渲染速览：每隔 N 轮重贴一次（回放清洗据外层标记剥离，不污染时间线）。
   // 与 turn-context 相互独立；计数按线程，见 render-hint-refresh。
-  // 计数每轮照常推进（native 也推进，切回兼容不断档）；贴块与否按模式切。
+  // 计数每轮照常推进（native 也推进，切回兼容不断档）；贴块与否按模式与开关切。
   const refreshDue = shouldRefreshRenderHint(threadId)
-  if (!native && refreshDue) {
+  if (!native && generativeUiEnabled && refreshDue) {
     blocks.push({
       type: 'text',
       text: `${MONTREE_BOOTSTRAP_OPEN_TAG}\n${MONTREE_RENDER_HINT_REFRESH}\n${MONTREE_BOOTSTRAP_CLOSE_TAG}`,
@@ -65,6 +68,7 @@ export function buildMontreePromptPrefix(
     undefined,
     hasSelection,
     collectReaderLocationKey(),
+    options.generativeUiEnabled,
   )
   if (!decision.attach) return blocks
 
@@ -82,6 +86,7 @@ export function buildMontreePromptPrefix(
       ...(hasSelection ? { hasSelection: true } : {}),
       ...(tocTopLevel ? { tocTopLevel } : {}),
       ...(visual ? { visual } : {}),
+      ...(generativeUiEnabled ? {} : { generativeUi: false as const }),
     }),
   })
   return blocks
