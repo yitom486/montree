@@ -37,6 +37,8 @@ test('卡片流与 AI 共用一栏：切换保留草稿、正文宽度不变、�
     const cardsTab = companion.getByRole('tab', { name: '卡片流', exact: true })
     const input = companion.locator('textarea')
     await expect(chatTab).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('[data-vt="ws-agent"]')).toHaveAttribute('data-panel-visible', 'true')
+    await expect.poll(async () => (await companion.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(270)
     await input.fill('切换卡片流后保留这段草稿')
     const documentFrame = page.getByTestId('workspace-document-frame')
     const before = await documentFrame.boundingBox()

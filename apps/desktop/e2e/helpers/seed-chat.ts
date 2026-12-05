@@ -16,23 +16,32 @@ export async function seedMockChatThread(
 ): Promise<void> {
   // 静置：等启动期 persist 节流排空，否则播种会被应用落盘覆盖
   await window.waitForTimeout(3000)
-  await window.evaluate(({ thread, theme }) => {
-    const scopeId = (window as unknown as { electronAPI?: { windowScopeId?: string } }).electronAPI?.windowScopeId
-    const scopeSuffix = scopeId && scopeId !== 'main' ? ':' + scopeId : ''
-    if (theme) {
-      const raw = JSON.parse(localStorage.getItem('markdown-editor-ui') ?? '{"state":{}}')
-      raw.state = { ...(raw.state ?? {}), theme }
-      localStorage.setItem('markdown-editor-ui', JSON.stringify(raw))
-    }
-    const meta = { panelOpen: true, hudDisplayMode: 'docked', selectedRuntimeId: 'mock-window', activeThreadId: thread.id }
-    localStorage.setItem('montree-acp-ui' + scopeSuffix, JSON.stringify({ version: 0, state: meta }))
-    localStorage.setItem('montree-acp-metadata/v2' + scopeSuffix, JSON.stringify({ state: meta }))
-    localStorage.setItem('montree-chat-session/v1' + scopeSuffix, JSON.stringify({ version: 1, authorityVersion: 1, snapshot: {
-      threads: [{ id: thread.id, hostThreadId: thread.id, runtimeId: 'mock-window', title: thread.title, feed: { messages: [], turnSettled: false } }],
-      activeThreadId: thread.id,
-      modelConfig: { runtimeId: 'mock-window' },
-    } }))
-    location.reload()
-  }, { thread, theme: options.theme })
-  await window.waitForLoadState('domcontentloaded')
+  await Promise.all([
+    // 必须监听新一次 domcontentloaded：location.reload() 异步提交，
+    // 直接 waitForLoadState 会立刻命中旧文档的 complete 态并提前放行，
+    // 导致后续 setContentSize / 操作在旧页触发 persist 回写 panelOpen: false 覆盖种子。
+    window.waitForEvent('domcontentloaded'),
+    window.evaluate(({ thread, theme }) => {
+      const scopeId = (window as unknown as { electronAPI?: { windowScopeId?: string } }).electronAPI?.windowScopeId
+      const scopeSuffix = scopeId && scopeId !== 'main' ? ':' + scopeId : ''
+      if (theme) {
+        const raw = JSON.parse(localStorage.getItem('markdown-editor-ui') ?? '{"state":{}}')
+        raw.state = { ...(raw.state ?? {}), theme }
+        localStorage.setItem('markdown-editor-ui', JSON.stringify(raw))
+      }
+      const meta = { panelOpen: true, hudDisplayMode: 'docked', selectedRuntimeId: 'mock-window', activeThreadId: thread.id }
+      localStorage.setItem('montree-acp-ui' + scopeSuffix, JSON.stringify({ version: 0, state: meta }))
+      localStorage.setItem('montree-acp-metadata/v2' + scopeSuffix, JSON.stringify({ state: meta }))
+      localStorage.setItem('montree-chat-session/v1' + scopeSuffix, JSON.stringify({ version: 1, authorityVersion: 1, snapshot: {
+        threads: [{ id: thread.id, hostThreadId: thread.id, runtimeId: 'mock-window', title: thread.title, feed: { messages: [], turnSettled: false } }],
+        activeThreadId: thread.id,
+        modelConfig: { runtimeId: 'mock-window' },
+      } }))
+      // 冻结即将卸载的旧窗口存储写入，阻止重载提交前残留回调覆盖种子；新页面拥有全新的原生 Storage。
+      Storage.prototype.setItem = () => {}
+      Storage.prototype.removeItem = () => {}
+      location.reload()
+    }, { thread, theme: options.theme }),
+  ])
+  await window.locator('[data-app-shell="true"]').waitFor({ state: 'visible' })
 }

@@ -6,6 +6,8 @@
 
 ## [未发布]
 
+- **修复聊天 E2E 播种重载竞态并补发 `0.5.5` 全部更新**：修复 `seedMockChatThread` 在 `location.reload()` 后调用 `waitForLoadState('domcontentloaded')` 命中旧文档完成态提前放行、导致后续 `setContentSize` 在旧页回写 `panelOpen: false` 覆盖种子的竞态，并在 `workspace-companion-panel` 用例补齐辅助面板展开前置断言。`v0.5.5` 因该 Linux E2E 竞态阻塞未发布安装包，本版随完整 CI 闸门与全平台安装包一并发布 `0.5.5` 全部更新（`@yitom/*@0.2.5` 25 类原生 GenUI 组件与流式即嵌、GenUI 卡片复制/插入编辑器/沉淀知识卡片闭环、Agent 生成式 UI 开关、原网页浮层避让优化与实验性 Weavon PDF 后端）。
+
 ---
 
 ## [0.5.5] - 2026-12-05
