@@ -8,15 +8,22 @@
 
 ---
 
-## [0.5.4-rc.1] - 2026-12-05
+## [0.5.4] - 2026-12-05
 
-- **双轨 Generative UI 升级（`@yitom/chat*@0.2.0`）**：
-  - **轨道 A — 零摩擦声明式交互 UI（`montree_render_ui`）**：新增文档无关的顶层只读 MCP 工具 `montree_render_ui`（含扁平零 `$ref` Schema、黄金 One-Shot 示例、自愈式纠错提示与 If-Then 正向触发策略），在聊天内直接渲染 19 类主题原生组件（`Stack`/`Grid`/`Card`/`Tabs`/`Metric`/`Table(可排序)`/`Chart`/`Timeline`/`CodeBlock`/`Select`/`Slider`/`Input`/`Checklist`/`Button` 等）与零依赖响应式 SVG 图表（`bar`/`line`/`area`/`pie`/`donut`），支持放大查看与结构化交互回传。
-  - **轨道 B — MCP Apps Host（SEP-1865）与升级版 React Artifact**：新增标准 `ui://` 沙箱宿主卡片（`McpAppCardLazy`，严格 `sandbox="allow-scripts"` + CSP 隔离 + 完整 JSON-RPC 2.0 握手、`tool-input`/`tool-result` 推送、实时主题同步、安全外链直通内置网页与人工确认回传）；`react-artifact` 运行时内置高频 `lucide-react` 图标（冷门图标自动容错降级）与浅色/深色/护眼三主题 CSS 变量令牌。
-- **聊天流式渲染提速与 SDK 解耦（`@yitom/*@0.2.0`）**：
-  - 彻底将 Montree 专属阅读器核心、标注与业务卡片迁回本仓本地工作区包（`@montree/contracts`、`@montree/reader-core`、`@montree/annotations`），`@yitom/chat*` 收敛为通用聊天 SDK 与扩展槽；
+- **双轨 Generative UI 与端侧 0ms 实时联动（`@yitom/chat*@0.2.1`）**：
+  - **轨道 A — 声明式交互 UI（`montree_render_ui`）端侧实时响应**：新增文档无关的顶层只读 MCP 工具 `montree_render_ui`，支持 19 类主题原生组件与零依赖 SVG 图表（`bar`/`line`/`area`/`pie`/`donut`）；引入零 `eval` 的安全表达式引擎（`state` + `computed` + `{{expr}}` 插值 + `visibleWhen` 条件显隐 + `Chart.thresholdKey` 阈值参考线），拖动滑块、勾选优化项或切换选项时指标、图表与告警在端侧 0ms 即时重算，无需再次回调大模型；同步修复窄栏柱状图坐标轴挤压、Checklist 勾选项误加删除线与「回到底部」悬浮钮遮挡底部控件问题；
+  - **轨道 B — MCP Apps Host（SEP-1865）与升级版 React Artifact**：新增标准 `ui://` 沙箱宿主卡片（`McpAppCardLazy`，严格 `sandbox="allow-scripts"` + CSP 隔离 + JSON-RPC 2.0 握手与主题同步，安全外链直通 Montree 原网页模式）；`react-artifact` 内置高频 `lucide-react` 图标与浅/深主题 CSS 变量令牌；
+  - **大体积呈现卡片防截断直传与历史自动恢复**：主进程新增按窗口隔离的 `PresentResultCache`，在 `montree_present` / `montree_render_ui` 执行成功时缓存完整结果并在 `tool_call_update` 转发前就地补全，彻底解决 Antigravity CLI / Claude / Codex 截断超长工具输出导致「引用的组件不可用」的问题；支持经 `recoverPresentOutputs` 自动恢复历史会话中被截断的卡片。
+- **提示词静默瘦身与交互体感优化**：
+  - 精简静态宿主指令与每轮注入体积（`MONTREE_STATIC_SKILL` 控制在 ~7.4 KB、每轮固定开销控制在 ~880 字符，并配备字符上限与多元渲染锚点单测门禁），同时强化主动渲染交互卡片引导；
+  - 统一按钮即时按压反馈与加载态（`AgentComposer` 停止取消态、`AgentPanel` 快捷操作加载态、GenUI 本地 `reset` 瞬时响应及自定义动作兜底提交），在 `@yitom/chat-ui` / `@yitom/chat-session` 下沉通用 `ChatQuotaBadge` 与斜杠命令 / 轮中纠偏能力。
+- **聊天流式渲染提速与 SDK 解耦（`@yitom/*@0.2.1`）**：
+  - 将 Montree 专属阅读器核心、标注与业务卡片迁回本仓本地工作区包（`@montree/contracts`、`@montree/reader-core`、`@montree/annotations`），`@yitom/chat*` 收敛为通用聊天 SDK 与扩展槽；
   - `ChatMarkdown` 新增顶层段落前缀增量归一化缓存、按内容按需启用 Streamdown 插件子集（长文 120 帧流式渲染提速 ~2.4 倍）、未闭合围栏公式保护以及 Mermaid 生成中状态卡与语法失败源码兜底。
-- **应用内网页链接统一路由**：聊天回复、Markdown 预览、文档阅读区内的普通点击统一留在 Montree 原网页模式打开，按住 `Ctrl`/`Cmd` 点击交由系统默认浏览器打开，并持续拦截危险协议与主框架劫持。
+- **原网页伴读、本地开发站诊断与文档体系升级**：
+  - 统一聊天回复、Markdown 预览与文档阅读区内的网页链接路由（普通点击留在 Montree 原网页模式，按住 `Ctrl`/`Cmd` 点击交系统浏览器，并拦截危险协议）；
+  - 新增原网页本地开发站只读 DevTools 诊断 MCP 与开发者工具开关；
+  - 补充独立用户指南（`docs/user-guide/`）与 AI 伴读实战文档，同步更新 README 与关于弹窗。
 
 ---
 
@@ -904,7 +911,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.3...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/yitom486/montree/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/yitom486/montree/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/yitom486/montree/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/yitom486/montree/compare/v0.5.0...v0.5.1
