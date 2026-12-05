@@ -5,8 +5,8 @@
  * 扫描：packages 各包 src 下 ts/tsx（含 test）+ apps/desktop/src + apps/desktop/electron
  * 规则：
  *   R1 包禁 electron：packages 下禁止 spec === 'electron' 或 'electron/' 前缀
- *   R2 包禁 node:：packages 下禁止 'node:' 前缀（白名单见下）
- *   R3 包禁 react（chat-ui 例外，见下）：packages 下禁止 react / react-dom（含子路径）
+ *   R2 包禁 node:：packages 下禁止 'node:' 前缀（remote-server 除外）
+ *   R3 包禁 react：packages 下禁止 react / react-dom（含子路径）
  *   R4 包禁别名：packages 下禁止 '@/' 与 '@shared'（含子路径）
  *   R5 包禁跨界：packages 下禁止 spec 含 'apps/desktop'，禁止相对引入越出所属包目录
  *   R6 渲染/主进程隔离：
@@ -19,9 +19,7 @@
  *       请求 id 另有 `ws-` 命名空间约定（见 workspace-core）。
  *
  * 豁免：行尾 `// check-deps:allow <R|模块> - 理由` 为唯一豁免，同行生效。
- *   白名单（R2）：packages/acp/src/jsonrpc-transport.ts 与
- *   packages/acp/src/jsonrpc-transport.test.ts 的 node:stream 各一行（ACP stdio）；
- *   packages/remote-server 整包允许 node: 内建（Node-only 服务，见 R7 禁止表）。
+ *   白名单（R2）：packages/remote-server 整包允许 node: 内建（Node-only 服务，见 R7 禁止表）。
  *
  * 输出：每违一行，末计数；有违退出码 1，否则 0。--json 输出最小 JSON。
  */
@@ -96,14 +94,16 @@ function isElectronFile(file: string): boolean {
   return file === ELECTRON_DIR || file.startsWith(ELECTRON_DIR + sep)
 }
 
-/** 同行豁免：含 check-deps:allow 即豁免该行（可注明 R 编号或模块名，如 R2 / node:stream）。 */
+/** 同行豁免：含 check-deps:allow 即豁免该行；若注明 R 编号或模块名，须与当前违例匹配。 */
 function isAllowed(line: string, rule: string, spec?: string): boolean {
   const idx = line.indexOf('check-deps:allow')
   if (idx < 0) return false
-  const suffix = line.slice(idx + 'check-deps:allow'.length)
-  if (suffix.includes(rule)) return true
-  if (spec && suffix.includes(spec)) return true
-  return true
+  const rawSuffix = line.slice(idx + 'check-deps:allow'.length).trim()
+  const scopePart = rawSuffix.split(/\s+-\s+/)[0]?.trim() ?? ''
+  if (!scopePart) return true
+  const tokens = scopePart.split(/[\s,]+/).filter(Boolean)
+  if (tokens.length === 0) return true
+  return tokens.includes(rule) || (spec !== undefined && tokens.includes(spec))
 }
 
 function extractSpecs(line: string): string[] {
@@ -184,9 +184,8 @@ for (const file of allFiles) {
     // R1–R5：仅 packages
     if (pkgRoot) {
       const pkgName = pkgRoot.split(sep).pop() ?? ''
-      const isNodeExemptPkg = pkgName === 'acp' || pkgName === 'remote-server'
-      // chat-ui / chat-session 是 monorepo 内唯一允许 react 的包（聊天渲染 UI 层 / 会话绑定层）；其余包 R3 照旧
-      const isReactExemptPkg = pkgName === 'chat-ui' || pkgName === 'chat-session'
+      const isNodeExemptPkg = pkgName === 'remote-server'
+      const isReactExemptPkg = false
       for (const spec of specs) {
         if (isElectronSpec(spec) && !isAllowed(line, 'R1', spec)) {
           push(file, lineNo, 'R1', `包禁止引用 electron: '${spec}'`)

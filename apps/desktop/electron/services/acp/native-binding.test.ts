@@ -203,6 +203,7 @@ describe('native-binding 原生规则绑定', () => {
     )
     const anchors = [
       'montree_present',
+      'montree_render_ui',
       'montree_diagram_guide',
       'montree_markdown_guide',
       'turn-context',
@@ -212,6 +213,7 @@ describe('native-binding 原生规则绑定', () => {
       'montree_get_selection',
     ]
     expect(anchors.length).toBeGreaterThanOrEqual(8)
+    expect(md.length).toBeLessThanOrEqual(8500)
     for (const a of anchors) {
       expect(md, `AGENTS.md 缺锚点: ${a}`).toContain(a)
       expect(ts, `static-skill 缺锚点: ${a}`).toContain(a)

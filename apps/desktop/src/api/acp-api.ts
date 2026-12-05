@@ -6,6 +6,8 @@ import type {
   AcpAvailableCommandItem,
   AcpForkMode,
   AcpForkSessionResult,
+  AcpRecoverPresentOutputItem,
+  AcpRecoveredPresentOutput,
   AcpRuntimeDiscoverySnapshot,
   AcpSessionModesState,
   AcpSessionPage,
@@ -418,6 +420,15 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP 文档档位同步接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.setMcpDocumentProfile(profile)
+  },
+
+  async recoverPresentOutputs(
+    items: AcpRecoverPresentOutputItem[],
+  ): Promise<Result<AcpRecoveredPresentOutput[], AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.recoverPresentOutputs !== 'function') {
+      return ok([])
+    }
+    return window.montreeAcpV1.recoverPresentOutputs(items)
   },
 
   onSnapshotCancel(callback: (event: AcpSnapshotCancelEvent) => void): () => void {

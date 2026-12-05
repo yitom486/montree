@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { toNodeHandler } from '@modelcontextprotocol/node'
 import { createMcpHandler } from '@modelcontextprotocol/server'
 import { bindAcpContext, currentAcpContext, type AcpContext } from '../acp-context'
+import { acpState } from '../acp-state'
 import type {
   InkdownMcpToolContext,
   InkdownMcpToolDefinition,
@@ -323,6 +324,7 @@ export function createScopedToolServer(
     getCodeMode?: () => MontreeMcpCodeMode
     getDocumentProfile?: () => MontreeMcpDocumentProfile
     health?: McpConnectionHealth
+    onPresentResult?: (json: string, toolCallId?: string) => void
   },
 ) {
   const tools = scope === 'translation' ? TRANSLATION_TOOLS : scope === 'toc' ? MONTREE_TOC_MCP_TOOLS
@@ -341,6 +343,7 @@ export function createScopedToolServer(
       getCodeMode: scope === 'full' ? options?.getCodeMode : undefined,
       getDocumentProfile: scope === 'full' ? options?.getDocumentProfile : undefined,
       health: options?.health,
+      onPresentResult: scope === 'full' ? options?.onPresentResult : undefined,
       resources: scope === 'full'
         ? [...MONTREE_MCP_GUIDE_RESOURCES, ...createMontreeDocumentResources(context)]
         : undefined,
@@ -393,7 +396,11 @@ async function serveMcpServer(
   const scope = currentAcpContext()
   const authToken = scope.id === 'default' ? getOrCreateAuthToken(label) : randomBytes(24).toString('hex')
 
-  const { factory } = createScopedToolServer(label, context, toolScope)
+  const { factory } = createScopedToolServer(label, context, toolScope, {
+    onPresentResult: toolScope === 'full'
+      ? (json, toolCallId) => acpState.presentResultCache.record(json, toolCallId)
+      : undefined,
+  })
   const handler = createMcpHandler(factory, { maxRequestBodySize: MAX_BODY_BYTES })
   const serveHttp = toNodeHandler(handler, { maxRequestBodySize: MAX_BODY_BYTES })
   const server = createServer(bindAcpContext((request: IncomingMessage, response: ServerResponse) => {

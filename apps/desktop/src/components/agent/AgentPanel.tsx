@@ -186,6 +186,7 @@ export const AgentPanel = memo(function AgentPanel({
    * 归属校验：提交时活动线程须与界面所属线程一致，否则拒绝（防切线程串线）；
    * busy/会话有效性由 sendPrompt 统一处理（prompting 时 toast，不另起历史/执行器）。
    */
+  const [pendingQuickAction, setPendingQuickAction] = useState<string | null>(null)
   const generativeSubmitInFlight = useRef(false)
   const handleGenerativeSubmit = useCallback(
     async (payload: GenerativeSubmitPayload) => {
@@ -838,16 +839,24 @@ export const AgentPanel = memo(function AgentPanel({
               key={action.key}
               type="button"
               title={action.hint}
-              disabled={view.status !== 'connected' || view.prompting}
-              onClick={() =>
+              disabled={view.status !== 'connected' || view.prompting || pendingQuickAction !== null}
+              aria-busy={pendingQuickAction === action.key || undefined}
+              onClick={() => {
+                if (pendingQuickAction !== null) return
+                setPendingQuickAction(action.key)
                 void sendPrompt({
                   text: action.text,
                   prompt: [{ type: 'text', text: action.text }],
+                }).finally(() => {
+                  setPendingQuickAction(null)
                 })
-              }
-              className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[10.5px] text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+              }}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[10.5px] text-muted-foreground transition-all active:scale-95 motion-reduce:active:scale-100 hover:border-primary/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
             >
-              {action.label}
+              {pendingQuickAction === action.key ? (
+                <Loader2 className="size-2.5 animate-spin motion-reduce:animate-none" />
+              ) : null}
+              <span>{action.label}</span>
             </button>
           ))}
         </div>

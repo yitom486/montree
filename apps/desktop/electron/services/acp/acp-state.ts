@@ -24,6 +24,7 @@ import type {
   SdkRequestActivityController,
 } from '@yitom/acp-client/plugin'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
+import { PresentResultCache } from './present-result-cache'
 import {
   DEFAULT_MONTREE_MCP_CODE_MODE,
   DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
@@ -89,6 +90,7 @@ export interface AcpState {
   rewindSupported: boolean
   quotaSupported: boolean
   quotaCache: QuotaCache
+  presentResultCache: PresentResultCache
   cachedPromptCapabilities: AcpPromptCapabilities
   /** 本次连接声明的会话级 code mode（PTC）能力；disconnect 清除。 */
   codeModeSupported: boolean
@@ -211,6 +213,7 @@ function createAcpState(context: AcpContext): AcpState {
     rewindSupported: false,
     quotaSupported: false,
     quotaCache: new QuotaCache(),
+    presentResultCache: new PresentResultCache(),
     cachedPromptCapabilities: {},
     codeModeSupported: false,
     pendingCodeMode: false,

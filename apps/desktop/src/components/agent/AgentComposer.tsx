@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { isOk } from '@montree/contracts'
 import type { AcpContentBlock, AcpPromptCapabilities } from '@yitom/contracts'
 import { toast } from 'sonner'
-import { ArrowUp, CornerDownLeft, Square } from 'lucide-react'
+import { ArrowUp, CornerDownLeft, Loader2, Square } from 'lucide-react'
 import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
 import type { AcpAvailableCommandItem } from '../../../contracts/acp'
 import {
@@ -72,10 +72,15 @@ export function AgentComposer({
   toolbarStart,
 }: AgentComposerProps) {
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
+  const [cancelling, setCancelling] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const attachmentsRef = useRef(attachments)
   attachmentsRef.current = attachments
   const composerFocusNonce = useAcpUiStore((state) => state.composerFocusNonce)
+
+  useEffect(() => {
+    if (!prompting) setCancelling(false)
+  }, [prompting])
 
   const submitPayload = useCallback(() => {
     const prompt = buildAcpPromptBlocks({
@@ -542,7 +547,7 @@ export function AgentComposer({
               aria-label="中途引导"
               title="向当前回合注入补充引导 (Enter)"
               onClick={submitSteer}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-foreground transition-colors hover:bg-muted"
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border/70 bg-background text-foreground transition-all active:scale-95 motion-reduce:active:scale-100 hover:bg-muted"
             >
               <CornerDownLeft className="size-3.5" />
             </button>
@@ -550,12 +555,31 @@ export function AgentComposer({
           <PromptInputSubmit
             type={prompting ? 'button' : 'submit'}
             status={prompting ? 'streaming' : 'ready'}
-            aria-label={prompting ? '停止' : '发送'}
-            title={prompting ? '停止' : '发送'}
-            className="relative z-10 size-8 shrink-0 rounded-lg bg-foreground text-background transition-colors hover:bg-foreground/85 disabled:opacity-30 motion-reduce:transition-none"
-            disabled={!prompting && !canSend}
-            onClick={prompting ? stop : undefined}
-          >{prompting ? <Square className="size-3.5" /> : <ArrowUp className="size-4" />}</PromptInputSubmit>
+            aria-label={prompting ? (cancelling ? '正在停止' : '停止') : '发送'}
+            title={prompting ? (cancelling ? '正在停止…' : '停止') : '发送'}
+            aria-busy={prompting && cancelling ? true : undefined}
+            className="relative z-10 size-8 shrink-0 cursor-pointer rounded-lg bg-foreground text-background transition-all active:scale-95 motion-reduce:active:scale-100 hover:bg-foreground/85 disabled:opacity-30 disabled:active:scale-100 motion-reduce:transition-none"
+            disabled={prompting ? cancelling : !canSend}
+            onClick={
+              prompting
+                ? () => {
+                    if (cancelling) return
+                    setCancelling(true)
+                    stop()
+                  }
+                : undefined
+            }
+          >
+            {prompting ? (
+              cancelling ? (
+                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+              ) : (
+                <Square className="size-3.5" />
+              )
+            ) : (
+              <ArrowUp className="size-4" />
+            )}
+          </PromptInputSubmit>
         </div>
       </PromptInputFooter>
       </PromptInputAttachmentBridge>

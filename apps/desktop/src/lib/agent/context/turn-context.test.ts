@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { MONTREE_STATIC_SKILL } from './montree-static-skill'
+import {
+  MONTREE_INTERACTIVE_GUIDANCE,
+  MONTREE_RENDER_HINT_REFRESH,
+  MONTREE_STATIC_SKILL,
+  MONTREE_TOOL_OVERVIEW,
+} from './montree-static-skill'
 import {
   documentKey,
   formatTurnContextBlock,
@@ -155,5 +160,22 @@ describe('MONTREE_STATIC_SKILL', () => {
   it('S1.3：未入库口径保留（search 不整书 OCR，页眉可信）', () => {
     expect(MONTREE_STATIC_SKILL).toContain('instead of OCRing the whole book')
     expect(MONTREE_STATIC_SKILL).toContain('【PDF 第 N/M 页】')
+  })
+
+  it('静态提示体积受控且保留多元渲染入口', () => {
+    expect(MONTREE_STATIC_SKILL.length).toBeLessThanOrEqual(7500)
+    expect(MONTREE_TOOL_OVERVIEW.length + MONTREE_INTERACTIVE_GUIDANCE.length).toBeLessThanOrEqual(950)
+    expect(MONTREE_RENDER_HINT_REFRESH.length).toBeLessThanOrEqual(500)
+    for (const token of [
+      'montree_render_ui',
+      'montree_present',
+      'montree_diagram_guide',
+      'montree_present_guide',
+      'montree_markdown_guide',
+      'react-artifact',
+      'montree-present',
+    ]) {
+      expect(MONTREE_STATIC_SKILL, `MONTREE_STATIC_SKILL 缺渲染入口: ${token}`).toContain(token)
+    }
   })
 })

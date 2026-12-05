@@ -43,14 +43,19 @@ function attachStructuredContent(result: CallToolResult): CallToolResult {
   return result
 }
 
+function extractMetaToolCallId(meta: Record<string, unknown> | undefined): string | undefined {
+  for (const key of TOOL_CALL_ID_META_KEYS) {
+    const id = meta?.[key]
+    if (typeof id === 'string' && id.trim()) return id.trim()
+  }
+  return undefined
+}
+
 function withToolCallId(name: string, args: Record<string, unknown>, meta: Record<string, unknown> | undefined) {
   const { [ACP_TOOL_CALL_ID_ARG]: _untrusted, ...publicArgs } = args
   if (!/(propose_mark|text_propose|text_edit)$/.test(name)) return publicArgs
-  for (const key of TOOL_CALL_ID_META_KEYS) {
-    const id = meta?.[key]
-    if (typeof id === 'string' && id.trim()) return { ...publicArgs, [ACP_TOOL_CALL_ID_ARG]: id.trim() }
-  }
-  return publicArgs
+  const id = extractMetaToolCallId(meta)
+  return id ? { ...publicArgs, [ACP_TOOL_CALL_ID_ARG]: id } : publicArgs
 }
 
 function toolError(text: string): CallToolResult {
@@ -68,6 +73,7 @@ export function createToolServerFactory(
     resources?: readonly MontreeMcpResourceDefinition[]
     resourceTemplates?: readonly MontreeMcpResourceTemplateDefinition[]
     prompts?: readonly MontreeMcpPromptDefinition[]
+    onPresentResult?: (json: string, toolCallId?: string) => void
   },
 ): MontreeToolServerFactory {
   const runtimeTools = new Map(definitions.map(tool => [
@@ -117,6 +123,12 @@ export function createToolServerFactory(
     } else {
       try {
         result = attachStructuredContent(await invoke(name, withToolCallId(name, validated.value, meta)))
+        if (!result.isError && (name === 'montree_present' || name === 'montree_render_ui') && options?.onPresentResult) {
+          const first = result.content[0]
+          if (first?.type === 'text' && first.text) {
+            options.onPresentResult(first.text, extractMetaToolCallId(meta))
+          }
+        }
       } catch (error) {
         result = toolError(error instanceof Error ? error.message : '工具执行失败')
       }

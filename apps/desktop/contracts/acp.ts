@@ -63,6 +63,7 @@ export const ACP_V1_IPC = {
   setAntigravityMcpWriteTrust: 'acp:v1:set-antigravity-mcp-write-trust',
   setMcpCodeMode: 'acp:v1:set-mcp-code-mode',
   setMcpDocumentProfile: 'acp:v1:set-mcp-document-profile',
+  recoverPresentOutputs: 'acp:v1:recover-present-outputs',
   snapshotCancel: 'acp:v1:snapshot-cancel',
   snapshotProgress: 'acp:v1:snapshot-progress',
 } as const
@@ -213,6 +214,17 @@ export interface AcpRuntimeDiscoverySnapshot {
   runtimes: AcpRuntimeDiscoveryEntry[]
 }
 
+export interface AcpRecoverPresentOutputItem {
+  toolCallId: string
+  contentText?: string
+  title?: string
+}
+
+export interface AcpRecoveredPresentOutput {
+  toolCallId: string
+  text: string
+}
+
 export interface AcpV1API {
   discoverRuntimes: () => Promise<Result<AcpRuntimeDiscoverySnapshot, AppError>>
   getCapabilities: () => Promise<Result<AcpV1Capabilities, AppError>>
@@ -241,6 +253,7 @@ export interface AcpV1API {
   setAntigravityMcpWriteTrust: (enabled: boolean) => Promise<Result<void, AppError>>
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => Promise<Result<{ notified: number }, AppError>>
   setMcpDocumentProfile: (profile: MontreeMcpDocumentProfile) => Promise<Result<{ notified: number }, AppError>>
+  recoverPresentOutputs: (items: AcpRecoverPresentOutputItem[]) => Promise<Result<AcpRecoveredPresentOutput[], AppError>>
   onSnapshotCancel: (callback: (event: AcpSnapshotCancelEvent) => void) => () => void
   reportSnapshotProgress: (payload: AcpSnapshotProgressPayload) => void
 }

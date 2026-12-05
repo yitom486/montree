@@ -42,8 +42,9 @@ const batchSchema = (edit: unknown) => ({ type: 'object', properties: { document
 
 const MONTREE_RENDER_UI_DESCRIPTION = [
   GEN_UI_TOOL_DESCRIPTION,
+  '默认优先使用 `state` + `computed` + `{{expr}}` + `visibleWhen` + `Chart.thresholdKey` 实现端侧 0ms 实时联动（滑块/勾选项/选择器变化立即重算指标、动态更新图表与阈值参考线）；本地调参按钮优先用 `action:"reset"` 或 `"setState"`，仅在确实需要模型继续分析时才放 `"submit"`。',
   '最小完整示例（注意 children 必须是 elements 中的字符串 ID 数组，不可直接放对象）：',
-  '{"title":"方案对比","summary":"2 项指标 + 趋势图 + 决策","root":"r","elements":{"r":{"type":"Stack","children":["g","c","s","b"]},"g":{"type":"Grid","props":{"columns":2},"children":["m1","m2"]},"m1":{"type":"Metric","props":{"label":"吞吐","value":"2.4x","delta":"+140%","trend":"up"}},"m2":{"type":"Metric","props":{"label":"首屏","value":"0.86MB","delta":"-12%","trend":"down"}},"c":{"type":"Chart","props":{"chartType":"bar","xKey":"name","data":[{"name":"旧版","ms":120},{"name":"新版","ms":38}]}},"s":{"type":"Select","props":{"id":"plan","label":"推荐路径","defaultValue":"new","options":[{"value":"old","label":"维持旧版"},{"value":"new","label":"切至新版"}]}},"b":{"type":"Button","props":{"label":"确认执行","action":"submit"}}}}',
+  '{"title":"延迟压测面板","summary":"滑块调阈值 + 勾选优化项，端侧 0ms 联动","root":"r","state":{"threshold":420,"optimizations":["cache"]},"computed":{"bonus":"count(optimizations) * 18","euP95":"max(260, 445 - bonus)","over":"euP95 > threshold","statusLabel":"over ? \'超阈值\' : \'达标\'","statusTone":"over ? \'warning\' : \'success\'"},"elements":{"r":{"type":"Stack","children":["g","c","sl","ck","al","b"]},"g":{"type":"Grid","props":{"columns":2},"children":["m1","m2"]},"m1":{"type":"Metric","props":{"label":"欧区 P95","value":"{{euP95}}ms","delta":"-{{bonus}}ms","trend":"down"}},"m2":{"type":"Badge","props":{"label":"{{statusLabel}}","tone":"{{statusTone}}"}},"c":{"type":"Chart","props":{"chartType":"bar","xKey":"region","series":[{"key":"p95","label":"P95 (ms)"}],"thresholdKey":"threshold","thresholdLabel":"告警线","data":[{"region":"欧区","p95":"{{euP95}}"},{"region":"亚太","p95":390}]}},"sl":{"type":"Slider","props":{"id":"threshold","label":"P95 阈值 (ms)","min":250,"max":500,"step":10,"defaultValue":420}},"ck":{"type":"Checklist","props":{"id":"optimizations","label":"优化项","items":[{"id":"cache","label":"缓存 24h"},{"id":"warm","label":"预热扩容"}]}},"al":{"type":"Callout","visibleWhen":"over","props":{"tone":"warning","title":"超出阈值 {{threshold}}ms","content":"当前欧区 P95 {{euP95}}ms，建议勾选更多优化项。"}},"b":{"type":"Button","props":{"label":"重置参数","action":"reset"}}}}',
   '调用成功后，卡片已呈现全部图表与数据：正文仅写 2–3 句结论解读或下一步引导，勿再用 Markdown 表格把相同数据重复罗列一遍。',
 ].join('\n')
 
@@ -91,8 +92,8 @@ export async function callDocumentTool(name: string, context: ReaderVisualToolCo
   resources.montree_text_edit = 'text-edit'
   resources.montree_text_propose = 'text-propose'
   resources.montree_present = 'present'
-  resources.montree_docx_read = 'docx-read' as MontreeSnapshotResource
-  resources.montree_docx_edit_text = 'docx-edit' as MontreeSnapshotResource
+  resources.montree_docx_read = 'docx-read'
+  resources.montree_docx_edit_text = 'docx-edit'
   const resource = resources[name]
   if (!resource) throw new Error('未知文档工具')
   const operations: Record<string, string> = { montree_ppt_edit_text: 'text', montree_ppt_edit: 'update', montree_ppt_delete: 'delete', montree_ppt_chart_edit: 'chart', montree_ppt_design_edit: 'design', montree_ppt_animation_edit: 'animation' }

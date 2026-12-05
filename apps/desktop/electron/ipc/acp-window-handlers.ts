@@ -315,6 +315,9 @@ export function registerAcpWindowHandlers(): void {
   }))
   ipcMain.handle(ACP_V1_IPC.setMcpCodeMode, (event, mode) => withAcpWindow(event.sender, async () => ok(await setAcpMcpCodeMode(mode))))
   ipcMain.handle(ACP_V1_IPC.setMcpDocumentProfile, (event, profile) => withAcpWindow(event.sender, async () => ok(await setAcpMcpDocumentProfile(profile))))
+  ipcMain.handle(ACP_V1_IPC.recoverPresentOutputs, (event, items) =>
+    withAcpWindow(event.sender, () => ok(acpState.presentResultCache.recoverItems(Array.isArray(items) ? items : []))),
+  )
   const translation = <T>(event: IpcMainInvokeEvent, runtimeId: string, action: () => T) => {
     if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {
       return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口使用翻译' })

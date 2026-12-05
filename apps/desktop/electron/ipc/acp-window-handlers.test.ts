@@ -383,4 +383,26 @@ describe('window-owned ACP IPC', () => {
     await expect(bridged).rejects.toThrow('取消')
     expect(win.sent.some((item) => item.channel === ACP_V1_IPC.snapshotCancel && item.payload.requestId === req.payload.requestId)).toBe(true)
   })
+
+  it('recoverPresentOutputs restores cached MontreePresentResult scoped per window', async () => {
+    const a = window()
+    const b = window()
+    const genUi = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-win11111',
+      title: '窗口 A 卡片',
+      spec: { version: '0.10', root: 'r', elements: { r: { type: 'Text', props: { content: 'a' } } } },
+    })
+
+    withAcpWindow(a.webContents, () => {
+      acpState.presentResultCache.record(genUi, 'call-win-a')
+    })
+
+    const resA = await invoke(a, ACP_V1_IPC.recoverPresentOutputs, [{ toolCallId: 'call-win-a', contentText: 'truncated' }])
+    expect(resA).toEqual(ok([{ toolCallId: 'call-win-a', text: genUi }]))
+
+    const resB = await invoke(b, ACP_V1_IPC.recoverPresentOutputs, [{ toolCallId: 'call-win-a', contentText: 'truncated' }])
+    expect(resB).toEqual(ok([]))
+  })
 })

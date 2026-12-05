@@ -325,6 +325,14 @@ function forwardSessionUpdate(params: Record<string, unknown>, isReplay: boolean
     }
   }
 
+  if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+    const hydrated = acpState.presentResultCache.hydrateToolCallUpdate(update)
+    if (hydrated.hydrated) {
+      update = hydrated.update
+      logAcpDiagnostic('acp.present.hydrated', hydrated.hydrated)
+    }
+  }
+
   if (update.sessionUpdate === 'context_usage') {
     const maxTokens =
       typeof update.maxTokens === 'number' && Number.isFinite(update.maxTokens) && update.maxTokens > 0

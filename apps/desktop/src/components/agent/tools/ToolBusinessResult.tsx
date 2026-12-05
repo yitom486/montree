@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/api/query-keys'
 import { readingMarksApi } from '@/api/reading-marks-api'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
-import { useWebDocStore } from '@/stores/web-doc-store'
+import { useWebDocStore, openWebUrlInAppBrowser } from '@/stores/web-doc-store'
+import { appApi } from '@/api/app-api'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
 import { toast } from 'sonner'
 import { MermaidBlock } from '@/components/markdown/MermaidBlock'
@@ -567,9 +568,12 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
             colorScheme={colorScheme}
             onSubmit={onGenerativeSubmit}
             onOpenLink={(url) => {
-              useWebDocStore.getState().openPage(url)
-              useAppSettingsStore.getState().setLastWebDocUrl(url)
-              useActiveDocumentStore.getState().setActiveFilePath(null)
+              if (!/^https?:\/\//i.test(url.trim())) return
+              if (openWebUrlInAppBrowser(url)) {
+                useActiveDocumentStore.getState().setActiveFilePath(null)
+              } else {
+                void appApi.openExternal(url)
+              }
             }}
           />
         </div>

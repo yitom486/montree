@@ -7,6 +7,9 @@ import { ToolBusinessResult } from './ToolBusinessResult'
 import { buildDiagramHtml } from '@/lib/agent/context/present-diagram'
 import { toast } from 'sonner'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
+import { useWebDocStore } from '@/stores/web-doc-store'
+import { useActiveDocumentStore } from '@/stores/active-document-store'
+import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 
 vi.mock('@/components/markdown/MarkmapBlock', async () => {
   const { createElement } = await import('react')
@@ -317,5 +320,195 @@ describe('ToolBusinessResult present 分发', () => {
     expect(iframe).not.toBeNull()
     expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')
     expect(iframe.getAttribute('data-resource-uri')).toBe('ui://partner/dashboard')
+
+    // 经 ui/open-link 协议触发 onOpenLink：留在 Montree 原网页模式并关闭阅读馆
+    useActiveDocumentStore.setState({ filePath: '/tmp/book.epub' })
+    useReaderHudUiStore.setState({ isLibraryOpen: true })
+    useWebDocStore.setState({ pageUrl: null, viewMode: 'reader' })
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: iframe.contentWindow,
+          data: {
+            jsonrpc: '2.0',
+            id: 9,
+            method: 'ui/open-link',
+            params: { url: 'https://example.com/partner-docs' },
+          },
+        }),
+      )
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(useWebDocStore.getState().pageUrl).toBe('https://example.com/partner-docs')
+    expect(useWebDocStore.getState().viewMode).toBe('browser')
+    expect(useActiveDocumentStore.getState().filePath).toBeNull()
+    expect(useReaderHudUiStore.getState().isLibraryOpen).toBe(false)
+  })
+
+  it('gen-ui 支持本地 0ms reset 与自定义 action 兜底提交（无死按钮）', async () => {
+    const genUi = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-resp-02',
+      title: '响应性验证',
+      spec: {
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', children: ['sel', 'reset', 'confirm'] },
+          sel: {
+            type: 'Select',
+            props: {
+              id: 'env',
+              label: '环境',
+              defaultValue: 'staging',
+              options: [
+                { value: 'staging', label: '预发' },
+                { value: 'prod', label: '生产' },
+              ],
+            },
+          },
+          reset: { type: 'Button', props: { label: '重置', action: 'reset' } },
+          confirm: { type: 'Button', props: { label: '确认发布', action: 'confirm' } },
+        },
+      },
+    })
+    const onGenerativeSubmit = vi.fn()
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(ToolBusinessResult, {
+            message: toolMessage(genUi, 'montree_render_ui'),
+            threadId: 'thread-gen-ui-resp',
+            onGenerativeSubmit,
+          }),
+        ),
+      )
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    const prodBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '生产')!
+    const resetBtn = container.querySelector('[data-action="reset"]') as HTMLButtonElement
+    const confirmBtn = container.querySelector('[data-action="confirm"]') as HTMLButtonElement
+
+    await act(async () => {
+      prodBtn.click()
+    })
+    expect(prodBtn.getAttribute('aria-checked')).toBe('true')
+
+    await act(async () => {
+      resetBtn.click()
+    })
+    expect(prodBtn.getAttribute('aria-checked')).toBe('false')
+
+    await act(async () => {
+      confirmBtn.click()
+    })
+    expect(onGenerativeSubmit).toHaveBeenCalledTimes(1)
+    expect(onGenerativeSubmit.mock.calls[0]?.[0]).toMatchObject({
+      resultId: 'present-gen-ui-resp-02',
+      selections: { env: 'staging', action: 'confirm' },
+    })
+  })
+
+  it('gen-ui 端侧 0ms 联动：勾选优化项立即重算指标、显隐 Callout 与渲染阈值参考线，无需回调大模型', async () => {
+    const reactiveUi = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'gen-ui',
+      id: 'present-gen-ui-reactive-01',
+      title: '区域延迟联动面板',
+      spec: {
+        version: '0.10',
+        root: 'r',
+        state: { threshold: 420, optimizations: [] },
+        computed: {
+          bonus: 'count(optimizations) * 25',
+          euP95: 'max(300, 445 - bonus)',
+          over: 'euP95 > threshold',
+          statusLabel: "over ? '超阈值' : '达标'",
+          statusTone: "over ? 'warning' : 'success'",
+        },
+        elements: {
+          r: { type: 'Stack', children: ['m', 'b', 'c', 'ck', 'al', 'rst'] },
+          m: {
+            type: 'Metric',
+            props: { label: '欧区 P95', value: '{{euP95}}ms', delta: '-{{bonus}}ms', trend: 'down' },
+          },
+          b: { type: 'Badge', props: { label: '{{statusLabel}}', tone: '{{statusTone}}' } },
+          c: {
+            type: 'Chart',
+            props: {
+              chartType: 'bar',
+              xKey: 'region',
+              series: [{ key: 'p95', label: 'P95 (ms)' }],
+              thresholdKey: 'threshold',
+              thresholdLabel: '告警阈值',
+              data: [
+                { region: '欧区', p95: '{{euP95}}' },
+                { region: '亚太', p95: 380 },
+              ],
+            },
+          },
+          ck: {
+            type: 'Checklist',
+            props: {
+              id: 'optimizations',
+              label: '可选优化项',
+              items: [{ id: 'cache', label: '延长缓存 24h' }],
+            },
+          },
+          al: {
+            type: 'Callout',
+            visibleWhen: 'over',
+            props: { tone: 'warning', title: '超出阈值', content: '当前 {{euP95}}ms' },
+          },
+          rst: { type: 'Button', props: { label: '重置', action: 'reset' } },
+        },
+      },
+    })
+    const onGenerativeSubmit = vi.fn()
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(ToolBusinessResult, {
+            message: toolMessage(reactiveUi, 'montree_render_ui'),
+            threadId: 'thread-reactive',
+            onGenerativeSubmit,
+          }),
+        ),
+      )
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    expect(container.textContent).toContain('445ms')
+    expect(container.textContent).toContain('超阈值')
+    expect(container.textContent).toContain('超出阈值')
+    expect(container.querySelector('[data-testid="gen-ui-chart-threshold"]')).not.toBeNull()
+
+    const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement
+    expect(checkbox).not.toBeNull()
+    await act(async () => {
+      checkbox.click()
+    })
+
+    expect(onGenerativeSubmit).toHaveBeenCalledTimes(0)
+    expect(container.textContent).toContain('420ms')
+    expect(container.textContent).toContain('达标')
+    expect(container.textContent).not.toContain('超出阈值')
+    const itemSpan = [...container.querySelectorAll('span')].find((s) =>
+      s.textContent?.includes('延长缓存 24h'),
+    )
+    expect(itemSpan?.className ?? '').not.toContain('line-through')
+
+    const resetBtn = container.querySelector('[data-action="reset"]') as HTMLButtonElement
+    await act(async () => {
+      resetBtn.click()
+    })
+    expect(container.textContent).toContain('445ms')
+    expect(container.textContent).toContain('超出阈值')
+    expect(onGenerativeSubmit).toHaveBeenCalledTimes(0)
   })
 })

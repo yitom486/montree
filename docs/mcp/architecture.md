@@ -70,7 +70,7 @@ return { count: result.count, marks: result.marks }
 | 工具目录变更 | 文档档位和编排模式改变时，通过 SDK 通知工具目录变更。旧版连接走 `notifications/tools/list_changed`，新版的订阅方式按 SDK 协议路径处理。Agent 是否及时重拉仍取决于其客户端。 |
 | 进度与取消 | 请求携带 `progressToken` 时，提供进度的任务可发送 `notifications/progress`。`AbortSignal` 传入调用、沙箱和实现了取消的窗口快照路径。 |
 
-这里覆盖了 MCP 服务端的三类核心能力（工具、资源、提示词），加上结构化结果、变更、进度、取消和协议兼容。资源和提示词当前声明 `listChanged: false`。资源内容在读取时返回当前状态。上述范围之外，`montree_codemode` 是 Montree 提供的普通 MCP 工具，QuickJS 编排与 Antigravity 的 ACP 审批都由各自应用层实现。Tasks、MCP Apps 等可选扩展没有列入这套实现的覆盖范围。 [服务端能力与调用处理](https://github.com/yitom486/montree/blob/cc4b3a88b3225c16352efe7fa5381d988feddf68/apps/desktop/electron/services/acp/mcp/tool-server.ts#L128) · [资源和提示词定义](https://github.com/yitom486/montree/blob/cc4b3a88b3225c16352efe7fa5381d988feddf68/apps/desktop/electron/services/acp/mcp/present-guide.ts#L112)
+这里覆盖了 MCP 服务端的三类核心能力（工具、资源、提示词），加上结构化结果、变更、进度、取消和协议兼容。资源和提示词当前声明 `listChanged: false`。资源内容在读取时返回当前状态。上述范围之外，`montree_codemode` 是 Montree 提供的普通 MCP 工具，QuickJS 编排与 Antigravity 的 ACP 审批都由各自应用层实现。`v0.5.4` 进一步补齐了文档无关的零 `$ref` 声明式 GenUI（`montree_render_ui`）、Word 原子正文编辑（`montree_docx_read` / `montree_docx_edit_text`）、仅限本机回环开发站的只读 DevTools 诊断（`montree_browser_diagnostics`），并在渲染端接入了 SEP-1865 MCP Apps 沙箱宿主卡片（`McpAppCardLazy`）；外部 MCP Server 的 `ui://` 资源懒读取与反向工具代理转发将在后续版本接通。Tasks 等其余扩展尚未列入覆盖范围。 [服务端能力与调用处理](https://github.com/yitom486/montree/blob/cc4b3a88b3225c16352efe7fa5381d988feddf68/apps/desktop/electron/services/acp/mcp/tool-server.ts#L128) · [资源和提示词定义](https://github.com/yitom486/montree/blob/cc4b3a88b3225c16352efe7fa5381d988feddf68/apps/desktop/electron/services/acp/mcp/present-guide.ts#L112)
 
 ## 执行、审批和验证边界
 

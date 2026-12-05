@@ -191,7 +191,7 @@ function usesTextToolsForReader(provider = getDocumentTools()): boolean {
  * 全部取自渲染进程内存，不重新解析文件、不落盘。
  */
 export async function resolveMontreeSnapshot(
-  resource: MontreeSnapshotResource | 'docx-read' | 'docx-edit',
+  resource: MontreeSnapshotResource,
   args?: MontreeSnapshotArgs,
   options?: SnapshotResolveOptions,
 ): Promise<string> {

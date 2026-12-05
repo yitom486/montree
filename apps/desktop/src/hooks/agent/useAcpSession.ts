@@ -9,7 +9,7 @@ import type {
 } from '@yitom/contracts'
 import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
 import { acpApi, type AcpConnectResultWithCodeMode } from '@/api/acp-api'
-import { presentRecoveryToolCallIds, recoverPresentToolMessages } from '@yitom/chat-core'
+import { isTruncatedToolOutputText, presentRecoveryToolCallIds, recoverPresentToolMessages } from '@yitom/chat-core'
 import { buildMontreePromptPrefix } from '@/lib/agent/context/build-prompt-prefix'
 import {
   markSessionBootstrapSent,
@@ -918,6 +918,69 @@ export function useAcpSession(workspaceRoot?: string) {
     },
     [appendSystemMessage],
   )
+
+  const activeThreadId = useAcpUiStore((s) => s.activeThreadId)
+  const recoverySignature = useAcpUiStore((s) => {
+    const thread = s.threads.find((t) => t.id === s.activeThreadId)
+    if (!thread) return ''
+    return thread.messages
+      .filter(
+        (m) =>
+          m.role === 'tool' &&
+          m.toolStatus === 'completed' &&
+          !m.presentResult &&
+          Boolean(m.toolCallId) &&
+          (!m.toolContentText || m.toolContentText === m.toolTitle || isTruncatedToolOutputText(m.toolContentText)),
+      )
+      .slice(-20)
+      .map((m) => `${m.toolCallId}:${m.toolContentText?.length ?? 0}`)
+      .join('|')
+  })
+  const attemptedPresentRecoveryRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (!recoverySignature) return
+    const state = useAcpUiStore.getState()
+    const thread = state.threads.find((t) => t.id === state.activeThreadId)
+    if (!thread) return
+
+    const candidates = thread.messages
+      .filter(
+        (m) =>
+          m.role === 'tool' &&
+          m.toolStatus === 'completed' &&
+          !m.presentResult &&
+          Boolean(m.toolCallId) &&
+          (!m.toolContentText || m.toolContentText === m.toolTitle || isTruncatedToolOutputText(m.toolContentText)),
+      )
+      .slice(-20)
+      .filter((m) => !attemptedPresentRecoveryRef.current.has(`${thread.id}:${m.toolCallId}:${m.toolContentText?.length ?? 0}`))
+
+    if (candidates.length === 0) return
+
+    for (const m of candidates) {
+      attemptedPresentRecoveryRef.current.add(`${thread.id}:${m.toolCallId}:${m.toolContentText?.length ?? 0}`)
+    }
+
+    let cancelled = false
+    const targetThreadId = thread.id
+    const items = candidates.map((m) => ({
+      toolCallId: m.toolCallId!,
+      ...(m.toolContentText ? { contentText: m.toolContentText } : {}),
+      ...(m.toolTitle ? { title: m.toolTitle } : {}),
+    }))
+
+    void acpApi.recoverPresentOutputs(items).then((res) => {
+      if (cancelled || !isOk(res) || res.value.length === 0) return
+      const freshThread = useAcpUiStore.getState().threads.find((t) => t.id === targetThreadId)
+      if (!freshThread) return
+      updateOwnedChatThreadMessages(freshThread, recoverPresentToolMessages(freshThread.messages, res.value))
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeThreadId, recoverySignature])
 
   return {
     connect,

@@ -448,6 +448,21 @@ async function openSessionAfterAuth(
         restoreMethod: opened.restoreMethod,
       })
 
+    const recoveredOutputs: Array<{ toolCallId: string; text: string }> = opened.sessionRestored
+      ? [...(opened.recoveredToolOutputs ?? [])]
+      : []
+    if (opened.sessionRestored && acpState.pendingRecoverToolCallIds.length > 0) {
+      const seen = new Set(recoveredOutputs.map((item) => item.toolCallId))
+      for (const id of acpState.pendingRecoverToolCallIds) {
+        if (seen.has(id)) continue
+        const cached = acpState.presentResultCache.getByToolCallId(id)
+        if (cached) {
+          recoveredOutputs.push({ toolCallId: id, text: cached })
+          seen.add(id)
+        }
+      }
+    }
+
     return ok({
       phase: 'ready',
       runtimeId: acpState.runtimeId,
@@ -473,7 +488,7 @@ async function openSessionAfterAuth(
       rewindSupported: acpState.rewindSupported,
       quotaSupported: acpState.quotaSupported,
       sessionRestored: opened.sessionRestored,
-      recoveredToolOutputs: opened.sessionRestored ? opened.recoveredToolOutputs : undefined,
+      recoveredToolOutputs: opened.sessionRestored && recoveredOutputs.length > 0 ? recoveredOutputs : undefined,
       restoreMethod: opened.restoreMethod,
       requestedSessionId: opened.requestedSessionId,
       restoreAttempts:

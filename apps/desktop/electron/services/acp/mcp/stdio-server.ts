@@ -73,6 +73,9 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
       getCodeMode: () => acpState.mcpCodeMode,
       getDocumentProfile: () => acpState.mcpDocumentProfile,
       health,
+      onPresentResult: scope === 'full'
+        ? (json, toolCallId) => acpState.presentResultCache.record(json, toolCallId)
+        : undefined,
     },
   )
   const sockets = new Set<Socket>()

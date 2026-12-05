@@ -31,6 +31,8 @@ export type MontreeSnapshotResource =
   | 'table-edit'
   | 'slide-read'
   | 'slide-edit'
+  | 'docx-read'
+  | 'docx-edit'
   | 'document-save'
   | 'document-undo'
 
