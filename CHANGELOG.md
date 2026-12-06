@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.7] - 2026-12-06
+
 - **Generative UI 默认开启、声明式多轨渲染与 `@yitom/*@0.3.0` 升级**：
   - 升级 `@yitom/contracts`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`、`@yitom/chat` 至 `0.3.0`，默认开启 Agent 通用生成式 UI（`DEFAULT_MONTREE_GENERATIVE_UI_ENABLED = true`），并支持正文中内联 `gen-ui` 声明式卡片与工具返回卡片共享标题栏「复制 Markdown / 插入编辑器 / 沉淀知识卡片」动作（`GenUiPersistActions`）；
   - 按客观能力特征与位置顺序梳理生成式 UI 宿主提示词（原生交互卡 → MCP Apps / React Artifact → 静态图表），收敛文档工具与 `react-artifact` 引导，并加固 ACP 忙态重连与会话切换防串线保护。
@@ -938,7 +942,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.6...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.7...HEAD
+[0.5.7]: https://github.com/yitom486/montree/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/yitom486/montree/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/yitom486/montree/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/yitom486/montree/compare/v0.5.3...v0.5.4
