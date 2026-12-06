@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.8] - 2026-12-07
+
 - **Agent 阅读学习导师人设、积极可视化引导与内置规则自动同步**：
   - 在宿主静态规则（`MONTREE_STATIC_SKILL` / `AGENTS.md`）中新增「阅读与学习导师（`Role & style`）」双场景定位：阅读与概念学习场景优先以通俗语言、生活类比和原文案例讲清直觉与原理，编辑/工程场景保持干练精准；同时强化积极运用 Generative UI 形象化表达（不限定固定形态），并让 `native` 模式在长会话每 10 轮保留轻量渲染刷新；
   - 升级 `initializeAgentResources`：应用启动与连接时按字节比对并原子刷新 `~/.montree/AGENTS.md` 与内置 `skills/montree-render/SKILL.md`（同步补齐内联 `gen-ui` 与 `montree_patch_ui` 说明），同时保留用户额外新增的自定义技能目录与符号链接安全边界。
@@ -949,7 +953,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.7...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.8...HEAD
+[0.5.8]: https://github.com/yitom486/montree/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/yitom486/montree/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/yitom486/montree/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/yitom486/montree/compare/v0.5.4...v0.5.5
