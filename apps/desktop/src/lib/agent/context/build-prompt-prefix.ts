@@ -12,7 +12,13 @@ import {
 import { shouldRefreshRenderHint } from './render-hint-refresh'
 import { beginPromptSelectionCycle } from './reader-selection-registry'
 import { takeTurnContextDecision } from './should-attach-turn-context'
-import { documentKey, formatTurnContextBlock } from './turn-context'
+import {
+  documentKey,
+  formatTurnContextBlock,
+  MONTREE_UI_CONTEXT_CLOSE_TAG,
+  MONTREE_UI_CONTEXT_OPEN_TAG,
+} from './turn-context'
+import { getOwnedUiContextPrompt } from '@/lib/agent/chat-session-authority'
 import { getReaderContentProvider } from './reader-content-registry'
 import { getReaderViewportRect } from './reader-visual-context'
 
@@ -70,24 +76,32 @@ export function buildMontreePromptPrefix(
     collectReaderLocationKey(),
     options.generativeUiEnabled,
   )
-  if (!decision.attach) return blocks
+  if (decision.attach) {
+    const tocTopLevel = collectTocTopLevelForDocument(activeDocument)
+    const provider = getReaderContentProvider()
+    const visual = provider?.filePath === activeDocument?.path ? {
+      imageCount: provider?.getImageCount?.(), screenshotAvailable: Boolean(getReaderViewportRect()),
+    } : undefined
+    blocks.push({
+      type: 'text',
+      text: formatTurnContextBlock({
+        documentChanged: decision.documentChanged,
+        activeDocument,
+        reading: collectReadingState(activeDocument),
+        ...(hasSelection ? { hasSelection: true } : {}),
+        ...(tocTopLevel ? { tocTopLevel } : {}),
+        ...(visual ? { visual } : {}),
+        ...(options.generativeUiEnabled !== undefined ? { generativeUi: options.generativeUiEnabled } : {}),
+      }),
+    })
+  }
 
-  const tocTopLevel = collectTocTopLevelForDocument(activeDocument)
-  const provider = getReaderContentProvider()
-  const visual = provider?.filePath === activeDocument?.path ? {
-    imageCount: provider?.getImageCount?.(), screenshotAvailable: Boolean(getReaderViewportRect()),
-  } : undefined
-  blocks.push({
-    type: 'text',
-    text: formatTurnContextBlock({
-      documentChanged: decision.documentChanged,
-      activeDocument,
-      reading: collectReadingState(activeDocument),
-      ...(hasSelection ? { hasSelection: true } : {}),
-      ...(tocTopLevel ? { tocTopLevel } : {}),
-      ...(visual ? { visual } : {}),
-      ...(generativeUiEnabled ? {} : { generativeUi: false as const }),
-    }),
-  })
+  const uiContextPrompt = getOwnedUiContextPrompt(threadId)
+  if (uiContextPrompt) {
+    blocks.push({
+      type: 'text',
+      text: `${MONTREE_UI_CONTEXT_OPEN_TAG}\n${uiContextPrompt}\n${MONTREE_UI_CONTEXT_CLOSE_TAG}`,
+    })
+  }
   return blocks
 }

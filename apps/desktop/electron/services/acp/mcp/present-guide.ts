@@ -81,7 +81,7 @@ const REACT_ARTIFACT_GUIDE = [
   '## 5. kind="react-artifact"（单文件离线 React 交互组件）',
   '- `source`：单文件 JSX/TSX，须 `export default` 一个函数组件，UTF-8 不超过 96 KiB；可选 `css`（纯 CSS ≤ 16 KiB）。',
   '- 运行环境预置 `react`、`react/jsx-runtime`、`react-dom/client` 与 `lucide-react` 常用图标；内置跟随浅色/深色/护眼主题的 CSS 变量（`--bg`/`--fg`/`--surface`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--accent`/`--accent-fg`/`--success`/`--warning`/`--danger`/`--chart-1..5`）及窄屏自适应基础样式（`.stack`/`.row`/`.grid-2`/`.card`/`.kpi`/`.divider`/`.btn-primary`/`.btn-ghost`/`.badge`/`.pill`/`.table-wrap`）；无 CDN/网络、无文件系统/宿主直接 API；编译或缺少默认导出会返回带「修正提示」的错误信息供当轮自愈。',
-  '- 若需向当前会话提议追问，可在用户触发的事件处理器中调用 `window.montreeArtifact.requestAnalysis(text)`（≤ 1536 UTF-8 字节）；该方法仅预填待确认请求，须用户手动确认后才会发送。',
+  '- 若需与宿主或当前会话交互，可在用户触发的事件处理器中调用 `window.montreeArtifact`：`requestAnalysis(text)`（预填待确认追问，≤ 1536 UTF-8 字节）、`hostAction(action, payload?)`（触发宿主动作）、`callTool(toolName, args?)`（由宿主代理工具调用）、`updateModelContext({ state?, summary? })`（上报轻量交互状态供后续回合可见）、`openLink(url)`（通过宿主打开外链）。',
 ].join('\n')
 
 const TOPIC_SECTION: Record<Exclude<PresentGuideTopic, 'all'>, string> = {

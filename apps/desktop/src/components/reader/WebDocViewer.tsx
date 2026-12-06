@@ -416,6 +416,7 @@ export const WebDocViewer = forwardRef<WebDocViewerHandle, WebDocViewerProps>(
             onRetry={() => void selectionActions.retryTranslation()}
             onCopy={selectionActions.copyTranslation}
             onSave={() => void selectionActions.saveTranslationNote()}
+            onAskAgent={selectionActions.askTranslationInAgent}
           />
         ) : null}
 

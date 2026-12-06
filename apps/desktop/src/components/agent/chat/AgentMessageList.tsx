@@ -2,11 +2,16 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
 import {
   ChatMessageList,
+  InlineGenUiCard,
   currentRunStatus,
+  type ChatCardHostBridge,
   type ChatMessageListHandle,
   type ChatScrollSnapshot,
   type GenerativeSubmitPayload,
+  type InlineGenUiRenderProps,
 } from '@yitom/chat-ui'
+import { acpDevLog } from '@/lib/agent/acp-dev-log'
+import { getOwnedCardInitialState, updateOwnedCardUiContext } from '@/lib/agent/chat-session-authority'
 import {
   ChapterMarkPlanCard,
   type ChapterMarkPlanSelectPayload,
@@ -29,6 +34,7 @@ import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { ToolBusinessResult } from '@/components/agent/tools/ToolBusinessResult'
+import { GenUiPersistActions } from '@/components/agent/tools/GenUiPersistActions'
 import { MermaidBlock } from '@/components/markdown/MermaidBlock'
 import { AgentPlanCard } from '@/components/agent/tools/AgentPlanCard'
 import { AgentMark } from '@/components/agent/AgentMark'
@@ -146,6 +152,36 @@ const ThreadMessageList = memo(function ThreadMessageList({
   }, [])
   const prompting = useAcpUiStore((s) => s.prompting)
   const threadId = useAcpUiStore((s) => s.activeThreadId)
+  const threadIdRef = useRef(threadId)
+  threadIdRef.current = threadId
+  const cardHostBridge = useMemo<ChatCardHostBridge>(
+    () => ({
+      onOpenLink: (url) => handleLinkClick(url),
+      getInitialCardState: (cardId) => getOwnedCardInitialState(threadIdRef.current, cardId),
+      onUpdateModelContext: (snapshot) => updateOwnedCardUiContext(threadIdRef.current, snapshot),
+      onHostAction: async (action, payload, meta) => {
+        if (action === 'copy' && typeof payload?.text === 'string') {
+          try {
+            await navigator.clipboard?.writeText(payload.text)
+            toast.success('已复制')
+          } catch {
+            // 剪贴板写入受限时静默
+          }
+          return
+        }
+        if ((action === 'open-link' || action === 'openLink') && typeof payload?.url === 'string') {
+          handleLinkClick(payload.url)
+          return
+        }
+        if ((action === 'notify' || action === 'toast') && typeof payload?.message === 'string') {
+          toast.message(payload.message.slice(0, 200))
+          return
+        }
+        acpDevLog('card-host-action-unhandled', { action, cardId: meta.cardId, kind: meta.kind })
+      },
+    }),
+    [handleLinkClick],
+  )
   // 线程级用量（usage_update 落库）：存量引用，替换时才变，不抖动订阅
   const threadUsage = useAcpUiStore((s) => s.threads.find((t) => t.id === s.activeThreadId)?.usage)
   const navFlatIndex = useReaderNavigationStore((s) => s.nav.flatIndex)
@@ -203,6 +239,18 @@ const ThreadMessageList = memo(function ThreadMessageList({
       <MarkProposalFailureGuideBar message={rawMessage} navFlatIndex={navFlatIndex} />
     ),
     [navFlatIndex],
+  )
+
+  const renderInlineGenUi = useCallback(
+    (props: InlineGenUiRenderProps) => (
+      <InlineGenUiCard
+        {...props}
+        renderHeaderActions={({ result, state }) => (
+          <GenUiPersistActions result={result} state={state} />
+        )}
+      />
+    ),
+    [],
   )
 
   const renderMessageExtras = useCallback(
@@ -296,7 +344,9 @@ const ThreadMessageList = memo(function ThreadMessageList({
           />
         )}
         renderMermaid={(source) => <MermaidBlock source={source} />}
+        renderInlineGenUi={renderInlineGenUi}
         renderPlanCard={(message) => <AgentPlanCard message={message} />}
+        cardHostBridge={cardHostBridge}
         onGenerativeSubmit={onGenerativeSubmit}
         onEditMessage={onEditMessage}
         theme={theme}

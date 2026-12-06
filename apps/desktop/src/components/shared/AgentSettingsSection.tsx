@@ -226,7 +226,7 @@ export function AgentSettingsSection({ active }: { active: boolean }) {
 
       <SettingRow
         title="生成式 UI"
-        description="默认关闭以保持纯文本阅读并节省工具 Schema token；开启后 Agent 可自主渲染交互式声明 UI 与定制 React/HTML 小应用。关闭时仍保留章节对比、引文导览、阅读测验与图解预设。"
+        description="默认开启；Agent 可在正文中流式渲染交互式声明 UI，或调用工具呈现交互卡片与定制 React/HTML 小应用。关闭后切回纯文本回复并节省工具 Schema token（仍保留章节对比、引文导览、阅读测验与图解预设）。"
       >
         <ToggleSwitch
           checked={generativeUiEnabled}

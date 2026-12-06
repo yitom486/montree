@@ -1,16 +1,12 @@
-import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from 'react'
-import { BookmarkPlus, Check, Copy, FilePlus2 } from 'lucide-react'
-import type { PresentGenUi } from '@yitom/contracts'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { subscribeDocumentTools } from '@/lib/agent/context/document-tool-registry'
-import { buildMarkdownFromGenUi } from '@/lib/agent/gen-ui-markdown'
-import {
-  canInsertGenUiToActiveEditor,
-  canSaveGenUiAsBookCard,
-  insertMarkdownIntoActiveEditor,
-} from '@/lib/agent/gen-ui-persist'
 import { queryKeys } from '@/api/query-keys'
 import { readingMarksApi } from '@/api/reading-marks-api'
+import {
+  buildFallbackAnchor,
+  GenUiPersistActions,
+  resolveCurrentBookChapter,
+} from './GenUiPersistActions'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { useWebDocStore, openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { appApi } from '@/api/app-api'
@@ -48,10 +44,8 @@ import { checkPresentDocument } from '@/lib/agent/present-locate'
 import { extractPresentJsonEnvelope, isPresentToolTitle } from '@yitom/chat-core'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import { isOk } from '@montree/contracts'
-import { parsePresentResult, type MontreePresentResult } from '@yitom/contracts'
-import { toChapterKey, type ReadingAnchor } from '@montree/contracts'
-import { normalizeLoadKey } from '@montree/reader-core'
-import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
+import { parsePresentResult, type MontreePresentResult, type ReactArtifactBuildError } from '@yitom/contracts'
+import { acpDevWarn } from '@/lib/agent/acp-dev-log'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { fileApi } from '@/api/file-api'
 import { compileReactArtifact } from '@/api/react-artifact-api'
@@ -279,24 +273,6 @@ export function isUnparsablePresentResult(detail?: string, title?: string): bool
   return parsePresentPayload(detail, title) == null
 }
 
-function buildFallbackAnchor(
-  filePath: string,
-  selectedText?: string,
-  chapterHref?: string,
-): ReadingAnchor {
-  const lower = filePath.toLowerCase()
-  if (lower.endsWith('.pdf')) {
-    return { format: 'pdf', page: 1, selectedText }
-  }
-  if (lower.endsWith('.mobi') || lower.endsWith('.azw3')) {
-    return { format: 'mobi', chapterId: chapterHref || '', selectedText }
-  }
-  if (lower.startsWith('http://') || lower.startsWith('https://')) {
-    return { format: 'web', url: filePath, selectedText }
-  }
-  return { format: 'epub', cfi: '', href: chapterHref || undefined, selectedText }
-}
-
 /**
  * 阅读业务结果分发（R2/U3）：图表 / 跨章互引 / 内容审计 / 章节建议。
  * 只负责“富结果是什么、怎么交互”；通用折叠外壳与审批在调用方。
@@ -356,121 +332,23 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
       toast.error(`导出失败：${saved.error.message}`)
     }
   }
-  const [savedDiagramIds, setSavedDiagramIds] = useState<Set<string>>(new Set())
-  const [savedGenUiIds, setSavedGenUiIds] = useState<Set<string>>(new Set())
-  const [copiedGenUiId, setCopiedGenUiId] = useState<string | null>(null)
-  const [insertedGenUiIds, setInsertedGenUiIds] = useState<Set<string>>(new Set())
-
-  const canInsertActiveDoc = useSyncExternalStore(
-    subscribeDocumentTools,
-    () => canInsertGenUiToActiveEditor(activeFilePath),
-    () => false,
-  )
-  const canSaveBookCard = canSaveGenUiAsBookCard(activeFilePath)
-
-  const resolveCurrentBookChapter = () => {
-    const navState = useReaderNavigationStore.getState()
-    const currentUnit =
-      navState.nav.flatIndex >= 0
-        ? navState.units[navState.nav.flatIndex]
-        : navState.nav.current
-    const chapterLabel = currentUnit?.label || navState.nav.current?.label || '当前章节'
-    const rawHref =
-      (currentUnit && 'href' in currentUnit && currentUnit.href
-        ? currentUnit.href
-        : navState.nav.current?.href) || ''
-    const chapterKey = rawHref ? toChapterKey(normalizeLoadKey(rawHref)) : undefined
-    const chapterIndex = navState.nav.flatIndex >= 0 ? navState.nav.flatIndex : 0
-    const chapterRef = chapterKey
-      ? {
-          key: chapterKey,
-          label: chapterLabel,
-          index: chapterIndex,
-        }
-      : null
-    return { chapterLabel, rawHref, chapterRef }
-  }
-
-  const handleCopyGenUiMarkdown = async (
-    payload: PresentGenUi,
-    liveState?: Record<string, unknown>,
-  ): Promise<void> => {
-    const markdown = buildMarkdownFromGenUi(payload, liveState)
-    if (!markdown) {
-      toast.error('当前卡片暂无可复制的文本内容')
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(markdown)
-      setCopiedGenUiId(payload.id)
-      toast.success('已复制结构化 Markdown 到剪贴板')
-      setTimeout(() => {
-        setCopiedGenUiId((prev) => (prev === payload.id ? null : prev))
-      }, 2000)
-    } catch {
-      toast.error('写入剪贴板失败')
-    }
-  }
-
-  const handleInsertGenUiToEditor = (
-    payload: PresentGenUi,
-    liveState?: Record<string, unknown>,
-  ): void => {
-    if (!activeFilePath) {
-      toast.error('未检测到当前打开的文本文档')
-      return
-    }
-    const markdown = buildMarkdownFromGenUi(payload, liveState)
-    try {
-      const outcome = insertMarkdownIntoActiveEditor(activeFilePath, markdown)
-      setInsertedGenUiIds((prev) => new Set(prev).add(payload.id))
-      toast.success(
-        outcome === 'proposed'
-          ? '已生成文档插入建议，请在编辑器中确认'
-          : '已插入当前文档末尾',
-      )
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '插入当前文档失败')
-    }
-  }
-
-  const handleSaveGenUiAsKnowledgeCard = async (
-    payload: PresentGenUi,
-    liveState?: Record<string, unknown>,
-  ): Promise<void> => {
-    if (!activeFilePath) {
-      toast.error('未检测到当前打开的图书文档，无法沉淀知识卡片')
-      return
-    }
-    const markdown = buildMarkdownFromGenUi(payload, liveState)
-    if (!markdown) {
-      toast.error('当前卡片内容为空，无法存入知识卡片')
-      return
-    }
-    const { chapterLabel, rawHref, chapterRef } = resolveCurrentBookChapter()
-    const cardTitle = payload.title?.trim() || '交互式知识卡片'
-    const excerpt = (payload.summary?.trim() || markdown.slice(0, 140)).slice(0, 180)
-    const res = await readingMarksApi.create({
-      filePath: activeFilePath,
-      fileFingerprint: activeFilePath,
-      kind: 'note',
-      category: 'note',
-      title: cardTitle,
-      aiSummary: payload.summary?.trim() || undefined,
-      excerpt,
-      chapter: chapterRef,
-      anchor: buildFallbackAnchor(activeFilePath, excerpt, rawHref),
-      note: markdown,
-      tags: ['知识卡片', '生成式UI'],
+  const handleReactArtifactBuildError = (error: ReactArtifactBuildError) => {
+    acpDevWarn('react-artifact-build-error', error)
+    void appApi.logRendererError({
+      timestamp: new Date().toISOString(),
+      level: 'error',
+      source: 'react-artifact',
+      op: error.phase,
+      message: `[${error.title}] ${error.message}`,
+      data: {
+        resultId: error.resultId,
+        phase: error.phase,
+        committed: error.committed,
+        ...(error.code ? { code: error.code } : {}),
+      },
     })
-    if (!res.ok) {
-      toast.error(`存入知识卡片失败：${res.error.message}`)
-      return
-    }
-    setSavedGenUiIds((prev) => new Set(prev).add(payload.id))
-    void queryClient.invalidateQueries({ queryKey: queryKeys.readingMarks(activeFilePath) })
-    toast.success(`已将「${cardTitle}」存入本书知识卡片（${chapterLabel}）`)
   }
+  const [savedDiagramIds, setSavedDiagramIds] = useState<Set<string>>(new Set())
 
   const handleSaveAsKnowledgeCard = async (payload: DiagramPayload): Promise<boolean> => {
     if (!activeFilePath) {
@@ -652,7 +530,7 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
           )}
         </div>
       ) : null}
-      {presentPayload?.kind === 'react-artifact' ? <Suspense fallback={<p role="status">正在加载交互界面…</p>}><ReactArtifactCardLazy key={presentPayload.id} result={presentPayload} toolStreaming={message.streaming} toolStatus={message.toolStatus} threadId={threadId} prompting={prompting} colorScheme={colorScheme} onSubmit={onGenerativeSubmit} onCompile={compileReactArtifact} onExport={(html, title) => void handleArtifactExport(html, title)} /></Suspense> : null}
+      {presentPayload?.kind === 'react-artifact' ? <Suspense fallback={<p role="status">正在加载交互界面…</p>}><ReactArtifactCardLazy key={presentPayload.id} result={presentPayload} toolStreaming={message.streaming} toolStatus={message.toolStatus} threadId={threadId} prompting={prompting} colorScheme={colorScheme} onSubmit={onGenerativeSubmit} onCompile={compileReactArtifact} onExport={(html, title) => void handleArtifactExport(html, title)} onBuildError={handleReactArtifactBuildError} /></Suspense> : null}
       {presentPayload?.kind === 'gen-ui' ? (
         <div className="mt-1">
           <GenUiCardLazy
@@ -663,55 +541,7 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
             renderMermaid={(source) => <MermaidBlock source={source} />}
             onSubmit={onGenerativeSubmit}
             renderHeaderActions={({ result, state }) => (
-              <div
-                className="flex flex-wrap items-center gap-1"
-                data-testid="gen-ui-persist-actions"
-              >
-                <button
-                  type="button"
-                  title="复制结构化 Markdown（含当前交互状态）"
-                  onClick={() => void handleCopyGenUiMarkdown(result, state)}
-                  className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                >
-                  {copiedGenUiId === result.id ? (
-                    <Check className="size-3 text-emerald-500" />
-                  ) : (
-                    <Copy className="size-3" />
-                  )}
-                  <span>{copiedGenUiId === result.id ? '已复制' : '复制'}</span>
-                </button>
-                {canInsertActiveDoc ? (
-                  <button
-                    type="button"
-                    title="插入当前打开的 Markdown / TXT 文档末尾"
-                    onClick={() => handleInsertGenUiToEditor(result, state)}
-                    className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                  >
-                    {insertedGenUiIds.has(result.id) ? (
-                      <Check className="size-3 text-emerald-500" />
-                    ) : (
-                      <FilePlus2 className="size-3" />
-                    )}
-                    <span>{insertedGenUiIds.has(result.id) ? '已插入' : '插入'}</span>
-                  </button>
-                ) : null}
-                {canSaveBookCard ? (
-                  <button
-                    type="button"
-                    title="存为当前图书的知识卡片（含当前交互状态）"
-                    onClick={() => void handleSaveGenUiAsKnowledgeCard(result, state)}
-                    disabled={savedGenUiIds.has(result.id)}
-                    className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:cursor-default disabled:opacity-70"
-                  >
-                    {savedGenUiIds.has(result.id) ? (
-                      <Check className="size-3 text-emerald-500" />
-                    ) : (
-                      <BookmarkPlus className="size-3" />
-                    )}
-                    <span>{savedGenUiIds.has(result.id) ? '已存卡' : '存卡'}</span>
-                  </button>
-                ) : null}
-              </div>
+              <GenUiPersistActions result={result} state={state} />
             )}
           />
         </div>

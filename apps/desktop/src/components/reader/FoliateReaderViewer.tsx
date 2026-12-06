@@ -336,6 +336,7 @@ export function FoliateReaderViewer({
           onRetry={() => void interactions.selectionActions.retryTranslation()}
           onCopy={interactions.selectionActions.copyTranslation}
           onSave={() => void interactions.selectionActions.saveTranslationNote()}
+          onAskAgent={interactions.selectionActions.askTranslationInAgent}
         />
       ) : null}
 

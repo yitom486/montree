@@ -10,6 +10,12 @@ import {
 } from './montree-static-skill'
 import { resetRenderHintRefresh } from './render-hint-refresh'
 import { resetTurnContextTracker, takeTurnContextDecision } from './should-attach-turn-context'
+import {
+  clearOwnedCardUiContext,
+  ensureOwnedChatThread,
+  updateOwnedCardUiContext,
+} from '@/lib/agent/chat-session-authority'
+import { resetOwnedChatSessionStoreForTests } from '@/lib/agent/chat-session-owner'
 
 function joined(blocks: { type: string; text?: string }[]): string {
   return blocks.map((b) => b.text ?? '').join('\n')
@@ -83,18 +89,65 @@ describe('buildMontreePromptPrefix 会话模式', () => {
       expect(nativeFirst).toContain('<montree-turn-context>')
       expect(nativeFirst).toContain('"generativeUi":false')
 
-      // Mid-session toggle back ON emits fresh turn-context without generativeUi:false
+      // Mid-session toggle back ON emits fresh turn-context with generativeUi:true
       const nativeResumed = joined(buildMontreePromptPrefix(nativeId, {
         mode: 'native',
         generativeUiEnabled: true,
       }))
       expect(nativeResumed).toContain('<montree-turn-context>')
+      expect(nativeResumed).toContain('"generativeUi":true')
       expect(nativeResumed).not.toContain('"generativeUi":false')
+
+      // First-turn native mode with generativeUiEnabled: true also declares generativeUi:true
+      const nativeOnId = 'prefix-genui-on-native'
+      try {
+        const nativeOnFirst = joined(buildMontreePromptPrefix(nativeOnId, {
+          mode: 'native',
+          generativeUiEnabled: true,
+        }))
+        expect(nativeOnFirst).toContain('<montree-turn-context>')
+        expect(nativeOnFirst).toContain('"generativeUi":true')
+      } finally {
+        resetRenderHintRefresh(nativeOnId)
+        resetTurnContextTracker(nativeOnId)
+      }
     } finally {
       resetRenderHintRefresh(compatId)
       resetRenderHintRefresh(nativeId)
       resetTurnContextTracker(compatId)
       resetTurnContextTracker(nativeId)
+    }
+  })
+
+  it('存在交互卡片轻状态时在 native 与 compatibility 模式（含非首轮无 turn-context）均注入 <montree-ui-context>', () => {
+    const tid = 'prefix-ui-ctx-thread'
+    resetOwnedChatSessionStoreForTests()
+    try {
+      ensureOwnedChatThread({ id: tid, title: 'UI 上下文测试' })
+      updateOwnedCardUiContext(tid, {
+        cardId: 'present-gen-ui-demo',
+        kind: 'gen-ui',
+        title: '压测预算卡',
+        state: { qps: 500, region: 'eu' },
+        updatedAt: Date.now(),
+      })
+
+      const compatFirst = joined(buildMontreePromptPrefix(tid, { mode: 'compatibility' }))
+      expect(compatFirst).toContain('<montree-ui-context>')
+      expect(compatFirst).toContain('[ui-context]')
+      expect(compatFirst).toContain('present-gen-ui-demo')
+      expect(compatFirst).toContain('qps=500')
+
+      // 第二轮未切文档/无新选区：turn-context 不再附着，但 ui-context 仍独立注入（native 模式亦同）
+      const nativeSecond = joined(buildMontreePromptPrefix(tid, { mode: 'native' }))
+      expect(nativeSecond).not.toContain('<montree-turn-context>')
+      expect(nativeSecond).toContain('<montree-ui-context>')
+      expect(nativeSecond).toContain('[/ui-context]')
+    } finally {
+      clearOwnedCardUiContext(tid)
+      resetOwnedChatSessionStoreForTests()
+      resetRenderHintRefresh(tid)
+      resetTurnContextTracker(tid)
     }
   })
 })

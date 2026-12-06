@@ -151,7 +151,10 @@ export async function loginFeed(
     openExternalSafe(url)
   }
   win.webContents.on('will-navigate', guardNavigation)
-  win.webContents.on('will-redirect', guardNavigation)
+  win.webContents.on('will-redirect', (details) => {
+    if (!details.isMainFrame) return
+    guardNavigation(details, details.url)
+  })
   win.webContents.on('did-create-window', (childWindow) => {
     attachExternalPopupGuards(childWindow, {
       partition,

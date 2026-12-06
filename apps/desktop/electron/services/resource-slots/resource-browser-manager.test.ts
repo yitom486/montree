@@ -6,11 +6,11 @@ interface MockWebContentsInstance {
   once: (event: string, listener: (...args: unknown[]) => void) => void
   emit: (event: string, ...args: unknown[]) => boolean
   isDestroyed: () => boolean
-  close: () => void
+  close: ReturnType<typeof vi.fn>
   stop: () => void
   loadURL: (url: string) => Promise<void>
   send: (channel: string, ...args: unknown[]) => void
-  setWindowOpenHandler: (fn: unknown) => void
+  setWindowOpenHandler: ReturnType<typeof vi.fn>
   isLoadingMainFrame: () => boolean
   getZoomFactor: () => number
   setZoomFactor: (factor: number) => void
@@ -22,6 +22,8 @@ interface MockWebContentsInstance {
 
 const hoisted = vi.hoisted(() => {
   const createdViews: MockWebContentsInstance[] = []
+  const createdChromeWcs: MockWebContentsInstance[] = []
+  const createdWindows: Array<{ close: () => void }> = []
   let nextWcId = 100
 
   function makeEmitter() {
@@ -59,9 +61,9 @@ const hoisted = vi.hoisted(() => {
       ...base,
       id: nextWcId++,
       isDestroyed: () => destroyed,
-      close: () => {
+      close: vi.fn((_opts?: unknown) => {
         destroyed = true
-      },
+      }),
       stop: vi.fn(),
       loadURL: vi.fn().mockResolvedValue(undefined),
       send: vi.fn(),
@@ -91,7 +93,7 @@ const hoisted = vi.hoisted(() => {
     partitions: new Map<string, Record<string, unknown>>(),
   }
 
-  return { createdViews, makeEmitter, createMockWebContents, sessionMocks }
+  return { createdViews, createdChromeWcs, createdWindows, makeEmitter, createMockWebContents, sessionMocks }
 })
 
 vi.mock('electron', () => {
@@ -103,7 +105,10 @@ vi.mock('electron', () => {
     private readonly events = hoisted.makeEmitter()
     private readonly wc = hoisted.createMockWebContents()
     contentView = { addChildView: vi.fn() }
-    constructor(_opts?: unknown) {}
+    constructor(_opts?: unknown) {
+      hoisted.createdChromeWcs.push(this.wc.wc)
+      hoisted.createdWindows.push(this)
+    }
     on = this.events.on.bind(this.events)
     once = this.events.once.bind(this.events)
     get webContents() {
@@ -184,7 +189,7 @@ vi.mock('electron', () => {
       },
     },
     shell: {
-      openExternal: vi.fn(),
+      openExternal: vi.fn().mockResolvedValue(undefined),
     },
   }
 })
@@ -233,6 +238,8 @@ import {
 describe('resource-browser-manager', () => {
   beforeEach(() => {
     hoisted.createdViews.length = 0
+    hoisted.createdChromeWcs.length = 0
+    hoisted.createdWindows.length = 0
     disposeAllResourceBrowsers()
   })
 
@@ -361,5 +368,42 @@ describe('resource-browser-manager', () => {
     if (homePending.ok) {
       expect(homePending.value.currentUrl).toBe('https://example.com/')
     }
+  })
+
+  it('blocks non-http(s) main-frame redirects on embedded webView and guards chromeWindow navigation', async () => {
+    const opened = await openSlotBrowser('slot-1', '/tmp/workspace')
+    expect(opened.ok).toBe(true)
+    const viewWc = hoisted.createdViews[0]!
+    const chromeWc = hoisted.createdChromeWcs[0]!
+
+    // webView will-redirect: blocks file:// and custom schemes on main frame, allows https:// and sub-frame redirects
+    const preventFileRedirect = vi.fn()
+    viewWc.emit('will-redirect', { isMainFrame: true, url: 'file:///etc/passwd', preventDefault: preventFileRedirect })
+    expect(preventFileRedirect).toHaveBeenCalledTimes(1)
+
+    const preventHttpsRedirect = vi.fn()
+    viewWc.emit('will-redirect', { isMainFrame: true, url: 'https://cdn.example.com/auth', preventDefault: preventHttpsRedirect })
+    expect(preventHttpsRedirect).not.toHaveBeenCalled()
+
+    const preventSubframeRedirect = vi.fn()
+    viewWc.emit('will-redirect', { isMainFrame: false, url: 'about:blank', preventDefault: preventSubframeRedirect })
+    expect(preventSubframeRedirect).not.toHaveBeenCalled()
+
+    // chromeWindow will-navigate / will-redirect / setWindowOpenHandler: block external & file:// navigations
+    const preventChromeFileNav = vi.fn()
+    chromeWc.emit('will-navigate', { preventDefault: preventChromeFileNav }, 'file:///etc/passwd')
+    expect(preventChromeFileNav).toHaveBeenCalledTimes(1)
+
+    const preventChromeExtRedirect = vi.fn()
+    chromeWc.emit('will-redirect', { isMainFrame: true, url: 'https://evil.example.com/', preventDefault: preventChromeExtRedirect })
+    expect(preventChromeExtRedirect).toHaveBeenCalledTimes(1)
+
+    const openHandler = chromeWc.setWindowOpenHandler.mock.calls[0]?.[0] as ((details: { url: string }) => { action: string }) | undefined
+    expect(typeof openHandler).toBe('function')
+    expect(openHandler!({ url: 'https://example.com/popup' })).toEqual({ action: 'deny' })
+
+    // Closing chromeWindow disposes embedded webView with waitForBeforeUnload: false
+    hoisted.createdWindows[0]!.close()
+    expect(viewWc.close).toHaveBeenCalledWith({ waitForBeforeUnload: false })
   })
 })

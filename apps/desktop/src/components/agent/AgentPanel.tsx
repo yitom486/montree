@@ -159,6 +159,7 @@ export const AgentPanel = memo(function AgentPanel({
   const queryClient = useQueryClient()
   const [authHint, setAuthHint] = useState<string | null>(null)
   const composerInsertNonce = useAcpUiStore((s) => s.composerInsertNonce)
+  const composerDraftNonce = useAcpUiStore((s) => s.composerDraftNonce)
   const bottomRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<HTMLDivElement>(null)
   const theme = useEditorUiStore((s) => s.theme)
@@ -211,6 +212,12 @@ export const AgentPanel = memo(function AgentPanel({
     if (composerInsertNonce === 0) return
     setDraft((prev) => appendSelectionChatMarker(prev))
   }, [composerInsertNonce])
+
+  useEffect(() => {
+    if (composerDraftNonce === 0) return
+    const next = useAcpUiStore.getState().consumePendingComposerDraft()
+    if (next) setDraft(next)
+  }, [composerDraftNonce])
 
   const effectiveConfigOptions = useMemo(
     () => mergeFallbackSessionMode(view.configOptions, view.sessionModes),
@@ -903,12 +910,12 @@ export const AgentPanel = memo(function AgentPanel({
           draft={draft}
           onDraftChange={setDraft}
           onCancel={() => void cancel()}
-          onSteer={(payload) => {
-            void steerPrompt({
+          onSteer={(payload) =>
+            steerPrompt({
               text: payload.text,
               prompt: payload.prompt,
             })
-          }}
+          }
           onSubmit={(payload) => {
             void sendPrompt({
               text: payload.text,

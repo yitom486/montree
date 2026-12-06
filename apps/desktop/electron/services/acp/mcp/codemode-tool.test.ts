@@ -72,6 +72,7 @@ describe('montree_codemode tool filtering and annotations', () => {
     // Direct UI card / proposal tools excluded
     expect(selected).not.toContain('montree_present')
     expect(selected).not.toContain('montree_render_ui')
+    expect(selected).not.toContain('montree_patch_ui')
     expect(selected).not.toContain('montree_generate_diagram')
     expect(selected).not.toContain('montree_propose_mark')
     expect(selected).not.toContain('montree_suggest_chapters')
@@ -115,7 +116,7 @@ describe('montree_codemode tool filtering and annotations', () => {
 
     const reader = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'reader').tools.map(t => t.name)
     expect(reader).toEqual(expect.arrayContaining([
-      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', 'montree_render_ui', MONTREE_CODEMODE_TOOL_NAME,
+      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', 'montree_render_ui', 'montree_patch_ui', MONTREE_CODEMODE_TOOL_NAME,
     ]))
     expect(reader).not.toContain('montree_ppt_edit')
     expect(reader).not.toContain('montree_table_edit')
@@ -353,6 +354,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
         MONTREE_CODEMODE_TOOL_NAME,
         'montree_generate_diagram',
         'montree_get_selection',
+        'montree_patch_ui',
         'montree_present',
         'montree_propose_mark',
         'montree_read',
@@ -489,6 +491,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       const { tools, codemode } = createMontreeToolCatalog(ALL_FULL_TOOLS, mode, 'all', false)
       const names = tools.map((t) => t.name)
       expect(names).not.toContain('montree_render_ui')
+      expect(names).not.toContain('montree_patch_ui')
       expect(names).toContain('montree_generate_diagram')
       if (mode === 'off') {
         expect(names).toContain('montree_diagram_guide')
@@ -496,6 +499,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       } else {
         expect(codemode?.description).toContain('montree_diagram_guide')
         expect(codemode?.description).not.toContain('montree_render_ui')
+        expect(codemode?.description).not.toContain('montree_patch_ui')
       }
       const presentTool = tools.find((t) => t.name === 'montree_present')
       expect(presentTool).toBeTruthy()

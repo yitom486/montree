@@ -8,7 +8,7 @@ import { getAcpContext, runInAcpContext, forgetAcpContext } from './acp-context'
 import { getAcpState } from './acp-state'
 import { McpConnectionHealth } from './mcp/connection-health'
 import { restoreOrCreateAcpSession as restoreSession, type RuntimeErrorClassifier } from '@yitom/acp-client/plugin'
-import type { McpProcessRestartInput } from './mcp-session-recovery'
+import { bindSessionMcp, getSessionMcpBinding, type McpProcessRestartInput } from './mcp-session-recovery'
 
 const mocks = vi.hoisted(() => ({
   live: null as SpawnedAcpProcess | null,
@@ -236,12 +236,21 @@ describe('ACP reconnect', () => {
     const state = getAcpState(scope)
     state.processHandle = old
     state.activePromptSessionId = 'busy-session'
+    state.codeModeSupported = true
+    const health = new McpConnectionHealth()
+    const handle = { url: 'test-pipe', authToken: 'test-token', health, close: vi.fn(async () => {}) }
+    runInAcpContext(scope, () => bindSessionMcp('busy-session', handle, 'D:\\books'))
+    const prevGeneration = state.connectGeneration
+
     const result = await runInAcpContext(scope, () => connectAcp(payload))
     expect(result.ok).toBe(false)
     expect(old.kill).not.toHaveBeenCalled()
     expect(mocks.initialize).not.toHaveBeenCalled()
     expect(mocks.spawn).not.toHaveBeenCalled()
     expect(state.activePromptSessionId).toBe('busy-session')
+    expect(state.connectGeneration).toBe(prevGeneration)
+    expect(state.codeModeSupported).toBe(true)
+    expect(runInAcpContext(scope, () => getSessionMcpBinding('busy-session'))?.handle).toBe(handle)
   })
 
   it('新会话回显 native 必须对应真实 spawn 中的追加配置，恢复仍兼容', async () => {
@@ -458,24 +467,24 @@ describe('ACP reconnect', () => {
     expect(getAcpState(scope).mcpCodeMode).toBe('read-only')
   })
 
-  it('将 generativeUiEnabled 同步写入 acpState（默认 false）并支持运行时热切换通知', async () => {
+  it('将 generativeUiEnabled 同步写入 acpState（默认 true）并支持运行时热切换通知', async () => {
     mocks.initialize.mockResolvedValue({ ...initialized })
     mocks.restore.mockResolvedValue({ sessionId: 'genui-s1', restoreMethod: 'new', sessionRestored: false, restoreAttempts: [], configOptions: [] })
     const rDefault = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
     expect(rDefault.ok).toBe(true)
-    expect(getAcpState(scope).generativeUiEnabled).toBe(false)
-
-    const toggledOn = await runInAcpContext(scope, () => setAcpGenerativeUiEnabled(true))
-    expect(toggledOn).toEqual({ notified: 1 })
-    expect(getAcpState(scope).generativeUiEnabled).toBe(true)
-
-    const rExplicitOn = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek', generativeUiEnabled: true }))
-    expect(rExplicitOn.ok).toBe(true)
     expect(getAcpState(scope).generativeUiEnabled).toBe(true)
 
     const toggledOff = await runInAcpContext(scope, () => setAcpGenerativeUiEnabled(false))
     expect(toggledOff).toEqual({ notified: 1 })
     expect(getAcpState(scope).generativeUiEnabled).toBe(false)
+
+    const rExplicitOff = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek', generativeUiEnabled: false }))
+    expect(rExplicitOff.ok).toBe(true)
+    expect(getAcpState(scope).generativeUiEnabled).toBe(false)
+
+    const toggledOn = await runInAcpContext(scope, () => setAcpGenerativeUiEnabled(true))
+    expect(toggledOn).toEqual({ notified: 1 })
+    expect(getAcpState(scope).generativeUiEnabled).toBe(true)
   })
 
   it('auto-approves read-only Montree MCP tools by default on Antigravity and hot-toggles writes without restarting', async () => {

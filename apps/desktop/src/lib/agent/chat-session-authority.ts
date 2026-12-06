@@ -1,4 +1,4 @@
-import type { ChatFeedEvent, ChatFeedState, ChatMessage } from '@yitom/chat-core'
+import type { ChatCardUiContextSnapshot, ChatFeedEvent, ChatFeedState, ChatMessage } from '@yitom/chat-core'
 import type { ChatSessionStore, ChatThread } from '@yitom/chat-session'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import { getOwnedChatSessionStore } from './chat-session-owner'
@@ -79,4 +79,47 @@ export function reconcileOwnedChatThreadMetadata(
     metadataRoutingDepth--
   }
   if (threads.length) pkg.reconcileHostThreads(threads, host.activeThreadId)
+}
+
+export function updateOwnedCardUiContext(
+  hostThreadId: string | undefined,
+  snapshot: ChatCardUiContextSnapshot,
+): void {
+  if (!hostThreadId) return
+  const pkg = getOwnedChatSessionStore()
+  const owned = findOwnedChatThread(pkg, hostThreadId)
+  if (!owned) return
+  pkg.updateCardUiContext(snapshot, owned.id)
+}
+
+export function getOwnedCardInitialState(
+  hostThreadId: string | undefined,
+  cardId: string,
+): Record<string, unknown> | undefined {
+  if (!hostThreadId) return undefined
+  const pkg = getOwnedChatSessionStore()
+  const owned = findOwnedChatThread(pkg, hostThreadId)
+  return owned?.uiContextByCardId?.[cardId]?.state
+}
+
+export function getOwnedUiContextPrompt(
+  hostThreadId: string | undefined,
+  opts?: { maxCards?: number; maxChars?: number },
+): string {
+  if (!hostThreadId) return ''
+  const pkg = getOwnedChatSessionStore()
+  const owned = findOwnedChatThread(pkg, hostThreadId)
+  if (!owned) return ''
+  return pkg.getUiContextPrompt(owned.id, opts)
+}
+
+export function clearOwnedCardUiContext(
+  hostThreadId: string | undefined,
+  cardId?: string,
+): void {
+  if (!hostThreadId) return
+  const pkg = getOwnedChatSessionStore()
+  const owned = findOwnedChatThread(pkg, hostThreadId)
+  if (!owned) return
+  pkg.clearCardUiContext(cardId, owned.id)
 }

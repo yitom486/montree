@@ -1,6 +1,14 @@
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
-import { addSelectionMarkerToComposer } from '@/lib/agent/context/focus-agent-composer'
+import {
+  addSelectionMarkerToComposer,
+  openAgentComposerWithDraft,
+} from '@/lib/agent/context/focus-agent-composer'
+import {
+  buildTranslationFollowUpDraft,
+  type TranslationFollowUpFocus,
+} from '@/lib/reader/translation-highlight'
+import { useReaderTranslationStore } from '@/stores/reader-translation-store'
 import { copyTextToClipboard } from '@montree/reader-core'
 import type { HighlightColorId } from '@montree/reader-core'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
@@ -61,6 +69,7 @@ export interface ReaderSelectionActions {
   moveTranslation: (position: { x: number; y: number }) => void
   copyTranslation: () => void
   saveTranslationNote: () => Promise<void>
+  askTranslationInAgent: (focusItem?: TranslationFollowUpFocus) => void
   /**
    * AI 制卡（P1 菜单驱动）：选预设 → 本书会话调模型 → 落卡。
    * 调不通直接报错（无启发式兜底）；pending 期间调用方禁用菜单。
@@ -138,14 +147,31 @@ export function useReaderSelectionActions(
     dimTextSelection()
   }, [dimTextSelection])
 
+  const translationSourceKey = options.translationSourceKey ?? sessionKey
   const translationActions = useReaderTranslation({
     getSourceText: () => snapshotText ?? null,
     dimTextSelection,
     recoverSourceText: options.recoverTranslationText,
-    sourceKey: options.translationSourceKey ?? sessionKey,
+    sourceKey: translationSourceKey,
     captureNoteWriter: options.captureTranslationNote,
     onNoteSaved: () => useReaderHudUiStore.getState().setIsCardRailOpen(true),
   })
+
+  const askTranslationInAgent = useCallback(
+    (focusItem?: TranslationFollowUpFocus) => {
+      const current =
+        useReaderTranslationStore.getState().entries[translationSourceKey ?? 'reader:default']?.translation ??
+        translationActions.translation
+      if (!current?.sourceText.trim()) return
+      const draft = buildTranslationFollowUpDraft({
+        sourceText: current.sourceText,
+        translationText: current.text,
+        focusItem,
+      })
+      openAgentComposerWithDraft(draft)
+    },
+    [translationActions.translation, translationSourceKey],
+  )
 
   const [aiCardPending, setAiCardPending] = useState(false)
 
@@ -343,6 +369,7 @@ export function useReaderSelectionActions(
     moveTranslation: translationActions.move,
     copyTranslation: translationActions.copy,
     saveTranslationNote: translationActions.saveNote,
+    askTranslationInAgent,
     generateAiCard,
     aiCardPending,
     deepAnswer,

@@ -122,4 +122,62 @@ describe('community composer keyboard', () => {
     })
     expect(steer).toHaveBeenCalledTimes(2)
   })
+
+  it('异步 onSteer 返回 false 时保留草稿，返回 true 后才清空并防止重复提交', async () => {
+    let resolveFirst: ((ok: boolean) => void) | null = null
+    let resolveSecond: ((ok: boolean) => void) | null = null
+    const steer = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveFirst = resolve }))
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveSecond = resolve }))
+    const send = vi.fn(), cancel = vi.fn(), change = vi.fn()
+
+    await act(async () => {
+      root.render(
+        createElement(AgentComposer, {
+          draft: '保留我直到成功',
+          onDraftChange: change,
+          disabled: false,
+          prompting: true,
+          canSteer: true,
+          promptCapabilities: { image: false, audio: false, embeddedContext: false },
+          toolbarStart: null,
+          onSubmit: send,
+          onSteer: steer,
+          onCancel: cancel,
+        }),
+      )
+    })
+
+    const textarea = host.querySelector('textarea')!
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(steer).toHaveBeenCalledTimes(1)
+    expect(change).not.toHaveBeenCalled()
+
+    // In-flight steer ignores rapid duplicate submit
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(steer).toHaveBeenCalledTimes(1)
+
+    // Failure keeps draft intact
+    await act(async () => {
+      resolveFirst!(false)
+      await Promise.resolve()
+    })
+    expect(change).not.toHaveBeenCalled()
+
+    // Second attempt succeeds and clears draft
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(steer).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      resolveSecond!(true)
+      await Promise.resolve()
+    })
+    expect(change).toHaveBeenCalledExactlyOnceWith('')
+  })
 })

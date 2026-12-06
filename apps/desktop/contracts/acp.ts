@@ -19,7 +19,8 @@ export function normalizeMontreeMcpCodeMode(raw: unknown): MontreeMcpCodeMode {
   return DEFAULT_MONTREE_MCP_CODE_MODE
 }
 
-export const DEFAULT_MONTREE_GENERATIVE_UI_ENABLED = false
+/** 默认开启通用生成式 UI。 */
+export const DEFAULT_MONTREE_GENERATIVE_UI_ENABLED = true
 
 export function normalizeMontreeGenerativeUiEnabled(raw: unknown): boolean {
   if (typeof raw === 'boolean') return raw

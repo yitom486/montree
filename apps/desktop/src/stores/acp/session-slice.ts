@@ -51,7 +51,7 @@ export interface SessionSlice {
   threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
   mcpCodeMode: MontreeMcpCodeMode
-  /** 是否开启通用生成式 UI（持久化，默认关闭）。 */
+  /** 是否开启通用生成式 UI（持久化，默认开启）。 */
   generativeUiEnabled: boolean
   antigravityTrustMontreeMcp: boolean
   preferCodexAcpBridge: boolean

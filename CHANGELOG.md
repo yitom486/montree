@@ -6,6 +6,16 @@
 
 ## [未发布]
 
+- **Generative UI 默认开启、声明式多轨渲染与 `@yitom/*@0.3.0` 升级**：
+  - 升级 `@yitom/contracts`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`、`@yitom/chat` 至 `0.3.0`，默认开启 Agent 通用生成式 UI（`DEFAULT_MONTREE_GENERATIVE_UI_ENABLED = true`），并支持正文中内联 `gen-ui` 声明式卡片与工具返回卡片共享标题栏「复制 Markdown / 插入编辑器 / 沉淀知识卡片」动作（`GenUiPersistActions`）；
+  - 按客观能力特征与位置顺序梳理生成式 UI 宿主提示词（原生交互卡 → MCP Apps / React Artifact → 静态图表），收敛文档工具与 `react-artifact` 引导，并加固 ACP 忙态重连与会话切换防串线保护。
+- **划词翻译单轮流式 JSON 与卡片交互增强**：
+  - 将划词翻译升级为单轮流式 JSON 增量解析（首字流式译文 + 渐进产出关键短语与专有名词），减少一次往返延迟并保留完整断句容错；
+  - 优化 `TranslationCard`：支持原文摘录与关键短语 / 专有名词**双向悬停与点击锁定高亮**、专有名词紧凑胶囊排版、单条词项快捷拷贝，以及卡片底部与词条级「追问 / 深问」一键写入右侧 AI 对话草稿箱。
+- **在线文档主题零重载热切换与深色 SVG 图示护眼底板**：
+  - 重构 `useWebDocSession` 与 `applyWebDocThemeToDocument`，切换明暗主题、色板、字号或行距时原地热替换阅读器 iframe 样式与 Mermaid/Pele 主题，彻底消除整页 `srcdoc` 重载、重排与滚动跳动；
+  - 为未配对亮暗版本的深色 inline SVG 图示增加柔和浅纸底板（`.web-doc-svg-paper`），解决深色主题下教材/文档中黑色线条与文字图示看不清的问题，同时补齐受控外部浏览器重定向与窗口关闭清理防护。
+
 ---
 
 ## [0.5.6] - 2026-12-05

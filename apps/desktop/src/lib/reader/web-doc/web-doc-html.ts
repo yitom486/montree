@@ -1420,30 +1420,162 @@ function applyWebDocLayoutOptions(
   return next
 }
 
+export const WEB_DOC_THEME_STYLE_ID = 'montree-web-doc-theme'
+
+const THEME_IMAGE_WRAPPER_SELECTOR =
+  '.light-image, .only-light, .light-only, .dark-image, .only-dark, .dark-only, [data-theme="light"], [data-theme="dark"]'
+
+function stripSrcQueryAndHash(src: string): string {
+  return src.replace(/[?#].*$/, '').trim().toLowerCase()
+}
+
+/**
+ * 标记配对的 `.light.`/`.dark.` 主题切换图片（仅当页面同时存在配对变体时才按主题隐藏，避免误藏独苗 `.light.svg`）；
+ * 并为深色下缺乏暗色变体的透明 SVG 学术/技术插图标记 `web-doc-svg-paper`，供方案 A 柔光浅纸底板样式生效。
+ */
+export function normalizeWebDocThemeAndSvgImages(root: HTMLElement): void {
+  const images = Array.from(root.querySelectorAll('img'))
+  if (images.length === 0) return
+
+  const allSrcs = new Set<string>()
+  for (const img of images) {
+    const raw = (img.getAttribute('src') ?? '').trim()
+    if (raw) allSrcs.add(stripSrcQueryAndHash(raw))
+  }
+
+  for (const img of images) {
+    const rawSrc = (img.getAttribute('src') ?? '').trim()
+    if (!rawSrc) continue
+    const normSrc = stripSrcQueryAndHash(rawSrc)
+
+    let isThemePaired = false
+    if (/\.light\./.test(normSrc) && allSrcs.has(normSrc.replace(/\.light\./, '.dark.'))) {
+      img.classList.add('web-doc-theme-light-only')
+      isThemePaired = true
+    } else if (/\.dark\./.test(normSrc) && allSrcs.has(normSrc.replace(/\.dark\./, '.light.'))) {
+      img.classList.add('web-doc-theme-dark-only')
+      isThemePaired = true
+    }
+
+    if (isThemePaired || img.closest(THEME_IMAGE_WRAPPER_SELECTOR)) continue
+
+    const isSvg = /\.svg(?:[?#]|$)/i.test(rawSrc) || /^data:image\/svg\+xml/i.test(rawSrc)
+    if (!isSvg) continue
+    if (/(?:[._-]dark)\.svg(?:[?#]|$)/i.test(rawSrc)) continue
+
+    const w = Number(img.getAttribute('width') ?? NaN)
+    const h = Number(img.getAttribute('height') ?? NaN)
+    if (Number.isFinite(w) && Number.isFinite(h) && w <= 32 && h <= 32) continue
+
+    const imgClass = img.getAttribute('class') ?? ''
+    if (/\b(avatar|gravatar|emoji|favicon|icon|badge|shield)\b/i.test(imgClass)) continue
+    if (/(?:shields\.io|badgen\.net|\/avatars?\/)/i.test(rawSrc)) continue
+
+    img.classList.add('web-doc-svg-paper')
+  }
+}
+
+export function buildWebDocThemeStyles(
+  theme: EpubThemeMode,
+  typography: ReaderTypography = DEFAULT_READER_TYPOGRAPHY,
+  options?: WebDocReaderDocumentOptions,
+): string {
+  const colorScheme = theme === 'dark' ? 'dark' : 'light'
+  const layoutCss = applyWebDocLayoutOptions(
+    buildReaderLayoutCss(theme, typography),
+    theme,
+    options,
+  )
+  const themeImageCss =
+    theme === 'dark'
+      ? `
+    /* 自适应现代文档（如 React.dev / Next.js / GitHub）的深浅色模式配对图片切换 */
+    body .light-image,
+    body .only-light,
+    body .light-only,
+    body [data-theme="light"]:not(html):not(body),
+    body .web-doc-reader-content figure.web-doc-figure img.light-image,
+    body .web-doc-reader-content figure.web-doc-figure img.only-light,
+    body .web-doc-reader-content figure.web-doc-figure img.light-only,
+    body .web-doc-reader-content img.web-doc-theme-light-only,
+    body .web-doc-reader-content figure.web-doc-figure img.web-doc-theme-light-only {
+      display: none !important;
+    }
+    /* 方案 A：深色模式下为无暗色变体的透明 SVG 学术/技术插图垫柔和浅纸底板，保黑字公式与连线清晰 */
+    body .web-doc-reader-content img.web-doc-svg-paper {
+      background-color: #f4f4f1 !important;
+      border: 1px solid rgba(255, 255, 255, 0.14) !important;
+      border-radius: 0.375rem !important;
+      padding: 0.25rem 0.45rem !important;
+      box-sizing: border-box !important;
+      filter: brightness(0.95);
+    }
+    body .web-doc-reader-content figure.web-doc-figure img.web-doc-svg-paper,
+    body .web-doc-reader-content figure img.web-doc-svg-paper,
+    body .web-doc-reader-content img.web-doc-object-image.web-doc-svg-paper,
+    body .web-doc-reader-content img.fig.web-doc-svg-paper {
+      padding: 0.75rem 1rem !important;
+      border-radius: 0.625rem !important;
+    }
+    `
+      : `
+    body .dark-image,
+    body .only-dark,
+    body .dark-only,
+    body [data-theme="dark"]:not(html):not(body),
+    body .web-doc-reader-content figure.web-doc-figure img.dark-image,
+    body .web-doc-reader-content figure.web-doc-figure img.only-dark,
+    body .web-doc-reader-content figure.web-doc-figure img.dark-only,
+    body .web-doc-reader-content img.web-doc-theme-dark-only,
+    body .web-doc-reader-content figure.web-doc-figure img.web-doc-theme-dark-only {
+      display: none !important;
+    }
+    `
+
+  return [
+    layoutCss,
+    buildWebDocCodeBlockCss(theme),
+    buildWebDocInlineCodeCss(theme),
+    buildWebDocCalloutCss(theme),
+    buildWebDocBaselineCss(theme),
+    buildWebDocCompatTableCss(theme),
+    buildWebDocDocMetaCss(theme),
+    buildWebDocCardGridCss(theme),
+    buildWebDocStaticTabsCss(theme),
+    buildWebDocEmbedCss(theme),
+    buildWebDocPlaygroundCss(theme),
+    buildWebDocHnDiscussionCss(theme),
+    themeImageCss,
+    `html { color-scheme: ${colorScheme}; }`,
+  ].join('\n')
+}
+
+/** 原地热更新在线文档 iframe 内的主题、字号、行距与 color-scheme，避免重设 srcdoc 导致整页重载。 */
+export function applyWebDocThemeToDocument(
+  doc: Document,
+  theme: EpubThemeMode,
+  typography: ReaderTypography = DEFAULT_READER_TYPOGRAPHY,
+  options?: WebDocReaderDocumentOptions,
+): boolean {
+  const styleEl = doc.getElementById(WEB_DOC_THEME_STYLE_ID)
+  if (!styleEl) return false
+  styleEl.textContent = buildWebDocThemeStyles(theme, typography, options)
+  doc.documentElement.setAttribute('data-theme', theme)
+  const colorScheme = theme === 'dark' ? 'dark' : 'light'
+  const meta = doc.querySelector('meta[name="color-scheme"]')
+  if (meta) meta.setAttribute('content', colorScheme)
+  return true
+}
+
 export function buildWebDocReaderDocument(
   content: Pick<WebDocPageContent, 'title' | 'bodyHtml' | 'baseUrl'>,
   theme: EpubThemeMode,
   typography: ReaderTypography = DEFAULT_READER_TYPOGRAPHY,
   options?: WebDocReaderDocumentOptions,
 ): string {
-  const layoutCss = applyWebDocLayoutOptions(
-    buildReaderLayoutCss(theme, typography),
-    theme,
-    options,
-  )
   const colorScheme = theme === 'dark' ? 'dark' : 'light'
-  const codeBlockCss = buildWebDocCodeBlockCss(theme)
-  const inlineCodeCss = buildWebDocInlineCodeCss(theme)
-  const calloutCss = buildWebDocCalloutCss(theme)
-  const baselineCss = buildWebDocBaselineCss(theme)
-  const compatTableCss = buildWebDocCompatTableCss(theme)
-  const docMetaCss = buildWebDocDocMetaCss(theme)
-  const cardGridCss = buildWebDocCardGridCss(theme)
-  const staticTabsCss = buildWebDocStaticTabsCss(theme)
+  const themeCss = buildWebDocThemeStyles(theme, typography, options)
   const mathCss = buildWebDocMathCss()
-  const embedCss = buildWebDocEmbedCss(theme)
-  const playgroundCss = buildWebDocPlaygroundCss(theme)
-  const hnDiscussionCss = buildWebDocHnDiscussionCss(theme)
   const inlineSvgCss = buildWebDocInlineSvgCss()
   const safeTitle = DOMPurify.sanitize(content.title)
   // Query cache/HMR 可能让旧版 bodyHtml 在一次会话内继续存在；在最终生成
@@ -1462,6 +1594,7 @@ export function buildWebDocReaderDocument(
     normalizeWebDocFigureRows(root)
     normalizeWebDocCardGrids(root)
     normalizeWebDocStandaloneFigures(root)
+    normalizeWebDocThemeAndSvgImages(root)
     normalizeWebDocSandpackPlaygrounds(root)
     normalizeLatexmlTransformedBlocks(root)
     normalizeWebDocInlineSvgs(root)
@@ -1486,26 +1619,15 @@ export function buildWebDocReaderDocument(
   )
 
   return `<!DOCTYPE html>
-<html lang="zh-CN" ${WEB_DOC_READER_MARKER_ATTR}="${WEB_DOC_READER_MARKER_VALUE}">
+<html lang="zh-CN" data-theme="${theme}" ${WEB_DOC_READER_MARKER_ATTR}="${WEB_DOC_READER_MARKER_VALUE}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="${colorScheme}" />
   <title>${safeTitle}</title>
   ${buildWebDocKatexStyles()}
-  <style>${layoutCss}</style>
-  <style>${codeBlockCss}</style>
-  <style>${inlineCodeCss}</style>
-  <style>${calloutCss}</style>
-  <style>${baselineCss}</style>
-  <style>${compatTableCss}</style>
-  <style>${docMetaCss}</style>
-  <style>${cardGridCss}</style>
-  <style>${staticTabsCss}</style>
+  <style id="${WEB_DOC_THEME_STYLE_ID}">${themeCss}</style>
   <style>${mathCss}</style>
-  <style>${embedCss}</style>
-  <style>${playgroundCss}</style>
-  <style>${hnDiscussionCss}</style>
   <style>${inlineSvgCss}</style>
   <style>
     body { margin: 0; padding: 1.25rem 1.5rem 2rem; }
@@ -1523,24 +1645,6 @@ export function buildWebDocReaderDocument(
     pre { overflow-x: auto; }
     img { max-width: 100%; height: auto; }
     .web-doc-object-image { display: block; width: 100%; margin: 0 auto; }
-    /* 自适应现代文档（如 React.dev / Next.js / GitHub）的深浅色模式图片切换 */
-    ${theme === 'dark' ? `
-      body .light-image,
-      body .only-light,
-      body .light-only,
-      body [data-theme="light"]:not(html):not(body),
-      body img[src*=".light."] {
-        display: none !important;
-      }
-    ` : `
-      body .dark-image,
-      body .only-dark,
-      body .dark-only,
-      body [data-theme="dark"]:not(html):not(body),
-      body img[src*=".dark."] {
-        display: none !important;
-      }
-    `}
     body .web-doc-reader-content figure { margin: 1.5em 0; max-width: 100%; }
     body .web-doc-reader-content figure.web-doc-figure img,
     body .web-doc-reader-content figure.web-doc-figure picture {
@@ -1613,9 +1717,6 @@ export function buildWebDocReaderDocument(
     .people-daily-edition-nav a:hover {
       text-decoration: underline;
       opacity: 1;
-    }
-    html {
-      color-scheme: ${colorScheme};
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }

@@ -14,3 +14,8 @@ export function focusAgentComposerOnReaderSelection(): void {
 export function addSelectionMarkerToComposer(): void {
   useAcpUiStore.getState().insertComposerSelectionMarker()
 }
+
+/** 从阅读器浮窗（如划词翻译卡）带着预设问题草稿打开并聚焦右侧 AI 伴读输入框。 */
+export function openAgentComposerWithDraft(text: string): void {
+  useAcpUiStore.getState().openPanelWithComposerDraft(text)
+}

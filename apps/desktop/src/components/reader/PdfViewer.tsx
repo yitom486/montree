@@ -756,6 +756,7 @@ export function PdfViewer({ filePath, theme, workspaceRoot }: PdfViewerProps) {
           onRetry={() => void selectionActions.retryTranslation()}
           onCopy={selectionActions.copyTranslation}
           onSave={() => void selectionActions.saveTranslationNote()}
+          onAskAgent={selectionActions.askTranslationInAgent}
         />
       ) : null}
 

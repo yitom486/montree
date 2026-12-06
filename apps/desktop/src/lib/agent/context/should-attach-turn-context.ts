@@ -53,7 +53,7 @@ export function decideTurnContext(
   const generativeUiChanged = generativeUiEnabled !== undefined && (
     state.lastGenerativeUiEnabled !== undefined
       ? state.lastGenerativeUiEnabled !== generativeUiEnabled
-      : generativeUiEnabled === false
+      : true
   )
   const attach = documentChanged || intervalReached || hasSelection || locationChanged || generativeUiChanged
 

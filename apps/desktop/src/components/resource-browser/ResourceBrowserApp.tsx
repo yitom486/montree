@@ -45,6 +45,8 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
   const [browserState, setBrowserState] = useState<ResourceBrowserState | null>(null)
   const [addressInput, setAddressInput] = useState('')
   const [addressEditing, setAddressEditing] = useState(false)
+  const addressEditingRef = useRef(addressEditing)
+  addressEditingRef.current = addressEditing
   const [overlay, setOverlay] = useState<ActiveOverlay>(null)
   const [downloads, setDownloads] = useState<ResourceDownloadItem[]>([])
   const [bannerItem, setBannerItem] = useState<ResourceDownloadItem | null>(null)
@@ -109,7 +111,9 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
       if (cancelled) return
       if (isOk(stateRes)) {
         setBrowserState(stateRes.value)
-        setAddressInput(stateRes.value.currentUrl)
+        if (!addressEditingRef.current) {
+          setAddressInput(stateRes.value.currentUrl)
+        }
         syncEditableFields(stateRes.value)
       }
       if (isOk(downloadsRes)) {
@@ -125,7 +129,7 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
         }
         return nextState
       })
-      setAddressInput((prev) => (addressEditing ? prev : nextState.currentUrl))
+      setAddressInput((prev) => (addressEditingRef.current ? prev : nextState.currentUrl))
     })
 
     const unsubDownload = resourceSlotsApi.onDownloadEvent((item) => {
@@ -143,7 +147,7 @@ export default function ResourceBrowserApp({ slotId }: ResourceBrowserAppProps) 
       unsubState()
       unsubDownload()
     }
-  }, [addressEditing, slotId, syncEditableFields])
+  }, [slotId, syncEditableFields])
 
   const showBottomBar = Boolean(bannerItem && !overlay && !browserState?.loadError)
   const showNoticeBar = Boolean(notice && !overlay && !browserState?.loadError)

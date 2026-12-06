@@ -52,7 +52,7 @@ interface AgentComposerProps {
   draft: string
   onDraftChange: (value: string) => void
   onSubmit: (payload: AgentComposerSubmitPayload) => void
-  onSteer?: (payload: AgentComposerSubmitPayload) => void
+  onSteer?: (payload: AgentComposerSubmitPayload) => boolean | void | Promise<boolean | void>
   onCancel: () => void
   toolbarStart: ReactNode
 }
@@ -73,9 +73,20 @@ export function AgentComposer({
 }: AgentComposerProps) {
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
   const [cancelling, setCancelling] = useState(false)
+  const [steering, setSteering] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const attachmentsRef = useRef(attachments)
   attachmentsRef.current = attachments
+  const steeringRef = useRef(false)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const composerFocusNonce = useAcpUiStore((state) => state.composerFocusNonce)
 
   useEffect(() => {
@@ -111,24 +122,52 @@ export function AgentComposer({
     prompting &&
     canSteer &&
     !disabled &&
+    !steering &&
     Boolean(onSteer) &&
     (draft.trim().length > 0 || attachments.length > 0)
 
   const submitSteer = useCallback(() => {
-    if (!onSteer || disabled) return false
+    if (!onSteer || disabled || steeringRef.current) return false
+    const submittedDraft = draft
+    const submittedAttachments = attachments
     const prompt = buildAcpPromptBlocks({
-      text: draft,
-      attachments,
+      text: submittedDraft,
+      attachments: submittedAttachments,
       promptCapabilities,
     })
     if (prompt.length === 0) return false
-    onSteer({
-      text: draft.trim(),
+    const clearSubmittedSteer = () => {
+      for (const att of submittedAttachments) {
+        if (att.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(att.previewUrl)
+      }
+      if (!mountedRef.current) return
+      if (draftRef.current === submittedDraft) onDraftChange('')
+      if (submittedAttachments.length > 0) {
+        const ids = new Set(submittedAttachments.map((a) => a.id))
+        setAttachments((prev) => prev.filter((a) => !ids.has(a.id)))
+      }
+    }
+    const result = onSteer({
+      text: submittedDraft.trim(),
       prompt,
-      messageAttachments: attachments.map(attachmentToMessageMeta),
+      messageAttachments: submittedAttachments.map(attachmentToMessageMeta),
     })
-    onDraftChange('')
-    setAttachments([])
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      steeringRef.current = true
+      setSteering(true)
+      void Promise.resolve(result)
+        .then((ok) => {
+          if (ok !== false) clearSubmittedSteer()
+        })
+        .finally(() => {
+          steeringRef.current = false
+          if (mountedRef.current) setSteering(false)
+        })
+      return true
+    }
+    if (result !== false) {
+      clearSubmittedSteer()
+    }
     return true
   }, [attachments, disabled, draft, onDraftChange, onSteer, promptCapabilities])
 

@@ -266,16 +266,16 @@ describe('useAcpSession shared turn controller', () => {
     }))
   })
 
-  it('defaults generativeUiEnabled to false and forwards true when enabled', async () => {
+  it('defaults generativeUiEnabled to true and forwards false when disabled', async () => {
     useAcpUiStore.setState({ status: 'disconnected', sessionId: null })
     vi.mocked(acpApi.connect).mockResolvedValue(ok({
       phase: 'ready', runtimeId: 'deepseek', protocolVersion: 1, sessionId: 'genui-conn-1',
     }))
     await act(async () => { await session.connect('deepseek') })
-    expect(acpApi.connect).toHaveBeenCalledWith(expect.objectContaining({ generativeUiEnabled: false }))
+    expect(acpApi.connect).toHaveBeenCalledWith(expect.objectContaining({ generativeUiEnabled: true }))
 
-    useAcpUiStore.setState({ status: 'disconnected', sessionId: null, generativeUiEnabled: true })
+    useAcpUiStore.setState({ status: 'disconnected', sessionId: null, generativeUiEnabled: false })
     await act(async () => { await session.connect('deepseek') })
-    expect(acpApi.connect).toHaveBeenLastCalledWith(expect.objectContaining({ generativeUiEnabled: true }))
+    expect(acpApi.connect).toHaveBeenLastCalledWith(expect.objectContaining({ generativeUiEnabled: false }))
   })
 })

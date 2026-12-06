@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 const mockCapturePage = vi.hoisted(() => vi.fn())
+const mockGetURL = vi.hoisted(() => vi.fn(() => 'https://example.com/docs'))
+const mockLoadURL = vi.hoisted(() => vi.fn(async () => undefined))
 const mockSession = vi.hoisted(() => ({
   getUserAgent: vi.fn(() => 'Mozilla/5.0 Chrome/134.0.0.0'),
   setUserAgent: vi.fn(),
@@ -24,14 +26,14 @@ vi.mock('electron', () => ({
       on: vi.fn(),
       setWindowOpenHandler: vi.fn(),
       isDestroyed: vi.fn(() => false),
-      getURL: vi.fn(() => 'https://example.com/docs'),
+      getURL: mockGetURL,
       getTitle: vi.fn(() => 'Example Docs'),
       isLoading: vi.fn(() => false),
       isLoadingMainFrame: vi.fn(() => false),
       isDevToolsOpened: vi.fn(() => false),
       canGoBack: vi.fn(() => false),
       canGoForward: vi.fn(() => false),
-      loadURL: vi.fn(async () => undefined),
+      loadURL: mockLoadURL,
       close: vi.fn(),
       capturePage: mockCapturePage,
     }
@@ -279,5 +281,45 @@ describe('web-doc-browser-manager pure helpers', () => {
     expect(await captureWebDocBrowserBackdrop(fakeOwner)).toEqual({ ok: true, value: null })
 
     closeWebDocBrowser(fakeOwner)
+  })
+
+  it('preserves #hash fragments on openWebDocBrowser and cleans up owner closed listener on close', async () => {
+    mockLoadURL.mockClear()
+    mockGetURL.mockReturnValue('https://example.com/docs#section-2')
+    const onceMock = vi.fn()
+    const removeListenerMock = vi.fn()
+    const fakeOwner = {
+      id: 779,
+      isDestroyed: vi.fn(() => false),
+      once: onceMock,
+      removeListener: removeListenerMock,
+      getContentSize: vi.fn(() => [1280, 860]),
+      contentView: {
+        addChildView: vi.fn(),
+        removeChildView: vi.fn(),
+      },
+      webContents: {
+        id: 780,
+        isDestroyed: vi.fn(() => false),
+        getZoomFactor: vi.fn(() => 1),
+        send: vi.fn(),
+      },
+    } as unknown as Electron.BrowserWindow
+
+    const opened = await openWebDocBrowser(fakeOwner, {
+      url: 'https://example.com/docs#section-2',
+      bounds: { x: 240, y: 80, width: 800, height: 600 },
+      visible: true,
+    })
+    expect(opened.ok).toBe(true)
+    if (opened.ok) {
+      expect(opened.value.url).toBe('https://example.com/docs#section-2')
+    }
+    expect(mockLoadURL).not.toHaveBeenCalled()
+
+    closeWebDocBrowser(fakeOwner)
+    expect(onceMock).toHaveBeenCalledTimes(1)
+    expect(removeListenerMock).toHaveBeenCalledWith('closed', onceMock.mock.calls[0]![1])
+    mockGetURL.mockReturnValue('https://example.com/docs')
   })
 })

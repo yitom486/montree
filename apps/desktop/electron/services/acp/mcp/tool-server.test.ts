@@ -253,6 +253,7 @@ describe('SDK tool catalog', () => {
     await withTools('full', readSnapshot, async (client, { setGenerativeUi, notify }) => {
       const offTools = (await client.listTools()).tools.map((t) => t.name)
       expect(offTools).not.toContain('montree_render_ui')
+      expect(offTools).not.toContain('montree_patch_ui')
       expect(offTools).toContain('montree_present')
       expect(offTools).toContain('montree_generate_diagram')
 
@@ -261,6 +262,12 @@ describe('SDK tool catalog', () => {
         arguments: { title: 'x', root: 'r', elements: { r: { type: 'Text', props: { content: 'hi' } } } },
       })
       expect(blockedRender.isError).toBe(true)
+
+      const blockedPatch = await client.callTool({
+        name: 'montree_patch_ui',
+        arguments: { targetId: 'present-gen-ui-demo', state: { qps: 200 } },
+      })
+      expect(blockedPatch.isError).toBe(true)
 
       const blockedReact = await client.callTool({
         name: 'montree_present',
@@ -302,6 +309,38 @@ describe('SDK tool catalog', () => {
 
       const onTools = (await client.listTools()).tools.map((t) => t.name)
       expect(onTools).toContain('montree_render_ui')
+      expect(onTools).toContain('montree_patch_ui')
+
+      const forgivingRender = await client.callTool({
+        name: 'montree_render_ui',
+        arguments: {
+          title: '嵌套宽容解析',
+          type: 'Stack',
+          children: [{ type: 'Text', props: { text: '正文' } }],
+        },
+      })
+      expect(forgivingRender.isError).toBeUndefined()
+      const rendered = JSON.parse((forgivingRender.content as Array<{ text: string }>)[0]!.text)
+      expect(rendered.id).toMatch(/^present-gen-ui-/)
+
+      const patched = await client.callTool({
+        name: 'montree_patch_ui',
+        arguments: {
+          targetId: rendered.id,
+          summary: null,
+          state: { qps: 300 },
+          upsertElements: { badge: { type: 'Badge', props: { label: '已更新' } } },
+        },
+      })
+      expect(patched.isError).toBeUndefined()
+      expect(JSON.parse((patched.content as Array<{ text: string }>)[0]!.text)).toMatchObject({
+        kind: 'gen-ui-patch',
+        targetId: rendered.id,
+        patch: {
+          summary: null,
+          state: { qps: 300 },
+        },
+      })
     }, 'read-only', false)
   })
 })

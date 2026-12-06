@@ -24,7 +24,11 @@ import {
   sanitizeExternalBrowserUserAgent,
   sanitizeWebDocDownloadFilename,
 } from './browser-session-security'
-import { assertWebDocUrlAllowed, getWebDocLoopbackOrigin, normalizeWebDocUrl } from './url-policy'
+import { assertWebDocUrlAllowed, getWebDocLoopbackOrigin } from './url-policy'
+
+function normalizeWebDocBrowserUrl(raw: string, localOrigin?: string): string {
+  return assertWebDocUrlAllowed(raw, localOrigin).toString()
+}
 
 const MIN_ZOOM_FACTOR = 0.5
 const MAX_ZOOM_FACTOR = 2.0
@@ -44,6 +48,7 @@ interface ManagedWebDocBrowser {
   loadError: string | null
   lastRequestedUrl: string
   allowedLocalOrigin: string | undefined
+  onOwnerClosed: () => void
   consoleEntries: WebDocBrowserConsoleEntry[]
   networkErrors: WebDocBrowserNetworkErrorEntry[]
 }
@@ -520,6 +525,13 @@ function disposeManagedBrowser(windowId: number): void {
   activeBrowsers.delete(windowId)
   ownerWcToWindowId.delete(managed.ownerWcId)
   try {
+    if (!managed.ownerWindow.isDestroyed() && typeof managed.ownerWindow.removeListener === 'function') {
+      managed.ownerWindow.removeListener('closed', managed.onOwnerClosed)
+    }
+  } catch {
+    // 忽略移除监听器异常
+  }
+  try {
     if (!managed.ownerWindow.isDestroyed()) {
       managed.ownerWindow.contentView.removeChildView(managed.webView)
     }
@@ -736,6 +748,9 @@ function ensureManagedBrowser(
   })
   ownerWindow.contentView.addChildView(webView)
 
+  const onOwnerClosed = () => {
+    disposeManagedBrowser(ownerWindow.id)
+  }
   const managed: ManagedWebDocBrowser = {
     ownerWindow,
     ownerWcId: ownerWindow.webContents.id,
@@ -745,6 +760,7 @@ function ensureManagedBrowser(
     loadError: null,
     lastRequestedUrl: initialUrl,
     allowedLocalOrigin,
+    onOwnerClosed,
     consoleEntries: [],
     networkErrors: [],
   }
@@ -752,9 +768,7 @@ function ensureManagedBrowser(
   ownerWcToWindowId.set(ownerWindow.webContents.id, ownerWindow.id)
   attachBrowserListeners(managed)
 
-  ownerWindow.once('closed', () => {
-    disposeManagedBrowser(ownerWindow.id)
-  })
+  ownerWindow.once('closed', onOwnerClosed)
   return managed
 }
 
@@ -768,7 +782,7 @@ export async function openWebDocBrowser(
       return err({ code: 'INVALID_ARGUMENT', message: '原网页 URL 不能为空' })
     }
     const localOrigin = getWebDocLoopbackOrigin(rawUrl)
-    const normalizedUrl = normalizeWebDocUrl(rawUrl, localOrigin)
+    const normalizedUrl = normalizeWebDocBrowserUrl(rawUrl, localOrigin)
     const bounds = normalizeBrowserBounds(payload.bounds)
     const visible = payload.visible !== false
 

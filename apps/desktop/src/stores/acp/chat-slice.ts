@@ -16,6 +16,7 @@ import { pruneBlankThreads } from '@/lib/agent/acp-thread-prune'
 import { acpDevLog } from '@/lib/agent/acp-dev-log'
 import { emitThreadLifecycle } from '@/lib/agent/thread-lifecycle'
 import {
+  clearOwnedCardUiContext,
   dispatchOwnedChatEvent,
   reconcileOwnedChatThreadMetadata,
   updateOwnedChatThreadMessages,
@@ -243,6 +244,7 @@ export const createChatSlice: StateCreator<
       ...patchActiveThread(s, (t) => {
         const next = { ...t, messages: [] as AcpChatMessage[], title: '新对话', updatedAt: Date.now() }
         updateOwnedChatThreadMessages(next, next.messages, false)
+        clearOwnedCardUiContext(next.id)
         return next
       }),
     }))

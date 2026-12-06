@@ -121,35 +121,35 @@ async function handle(message) {
       const excerpt = (command.split('<text>\n')[1] || '').split('\n</text>')[0].trim()
       const configPrefix = process.env.E2E_ACP_TRANSLATION_CONFIG_TEST === '1'
         ? 'CONFIG:' + sessions.get(sessionId).configOptions.map(option => option.currentValue).join('|') + ' ' : ''
-      const body = JSON.stringify({ translation: `[${target}] ${configPrefix}MOCK译:${excerpt}`, sourceLanguage: '英语' })
+      const fullTranslationJson = JSON.stringify(`[${target}] ${configPrefix}MOCK译:${excerpt}`)
+      const headCut = fullTranslationJson.indexOf('MOCK译:') + 'MOCK译:'.length + 1
+      const translationHead = `{"translation":${fullTranslationJson.slice(0, headCut)}`
+      const remainingTranslation = fullTranslationJson.slice(headCut)
       send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'PRIVATE_THOUGHT: Translating text and formatting JSON.' } } } })
       text(sessionId, 'UNWANTED_PREAMBLE: Translating text to simplified Chinese.\n')
-      const cut = body.indexOf('MOCK译:') + 'MOCK译:A'.length
-      text(sessionId, body.slice(0, cut))
+      text(sessionId, translationHead)
       await translationGate('translation-tail')
-      for (let index = cut; index < body.length; index += 4) {
-        text(sessionId, body.slice(index, index + 4))
+      const midBody = `${remainingTranslation},"sourceLanguage":"英语","phrases":[`
+      for (let index = 0; index < midBody.length; index += 4) {
+        text(sessionId, midBody.slice(index, index + 4))
         await new Promise(resolve => setTimeout(resolve, 12))
       }
-      output = ''
-    }
-    if (command.startsWith('Explain the selected source text in')) {
-      const excerpt = (command.split('<text>\n')[1] || '').split('\n</text>')[0].trim()
-      const requestId = command.match(/<translation-request-id>([^<]+)<\/translation-request-id>/)?.[1]
-      const { mcp } = sessions.get(sessionId)
-      let sequence = 0
-      const emit = async (event) => {
-        const response = await mcpRequest(mcp, 'tools/call', { name: 'montree_translation_emit', arguments: { requestId, sequence: sequence++, ...event } })
-        if (response.error || response.result?.isError) throw new Error('translation tool rejected: ' + JSON.stringify(response))
-      }
-      text(sessionId, 'UNWANTED_DETAILS_NARRATION')
       await translationGate('phrase')
-      if (excerpt.includes('primitive types')) await emit({ type: 'phrase', text: 'primitive types', meaning: '基本类型，指语言内置的基础数据类型。'.repeat(process.env.E2E_TRANSLATION_GATE_DIR ? 8 : 1) })
+      if (excerpt.includes('primitive types')) {
+        text(sessionId, JSON.stringify({
+          text: 'primitive types',
+          meaning: '基本类型，指语言内置的基础数据类型。'.repeat(process.env.E2E_TRANSLATION_GATE_DIR ? 8 : 1),
+        }))
+      }
       await translationGate('term')
-      if (excerpt.includes('Rust')) await emit({ type: 'term', text: 'Rust', meaning: '文中提到的编程语言名称' })
-      else if (/sicp/i.test(excerpt)) await emit({ type: 'term', text: excerpt.match(/sicp/i)[0], meaning: '原文中的教材缩写，此处保留原文名称' })
+      text(sessionId, '],"terms":[')
+      if (excerpt.includes('Rust')) {
+        text(sessionId, JSON.stringify({ text: 'Rust', meaning: '文中提到的编程语言名称' }))
+      } else if (/sicp/i.test(excerpt)) {
+        text(sessionId, JSON.stringify({ text: excerpt.match(/sicp/i)[0], meaning: '原文中的教材缩写，此处保留原文名称' }))
+      }
       await translationGate('done')
-      await emit({ type: 'done' })
+      text(sessionId, ']}')
       output = ''
     }
     if (command.includes('[react-artifact-submit ') || command.includes('[react-artifact-repair ')) output = `ARTIFACT_REPLY:${sessionId}|${command}`

@@ -12,6 +12,8 @@ import {
   formatTurnContextBlock,
   MONTREE_TURN_CONTEXT_CLOSE_TAG,
   MONTREE_TURN_CONTEXT_OPEN_TAG,
+  MONTREE_UI_CONTEXT_CLOSE_TAG,
+  MONTREE_UI_CONTEXT_OPEN_TAG,
 } from './turn-context'
 import {
   hasReplayScaffoldingMarkers,
@@ -129,5 +131,17 @@ describe('bootstrap 稳定标记（前后文本一致性：包含关系）', () 
     })
     const replay = `${BOOTSTRAP_SKILL}\n${BOOTSTRAP_OVERVIEW}\n${turn}\n帮我总结`
     expect(stripReplayScaffolding(replay).text).toBe('帮我总结')
+  })
+
+  it('剥离整段及跨 chunk 撕裂的 <montree-ui-context> 脚手架块', () => {
+    const uiBlock = `${MONTREE_UI_CONTEXT_OPEN_TAG}\n[ui-context]\n- [预算卡 (present-gen-ui-1, gen-ui)]: qps=300\n[/ui-context]\n${MONTREE_UI_CONTEXT_CLOSE_TAG}`
+    expect(stripReplayScaffolding(`${uiBlock}\n继续`).text).toBe('继续')
+
+    const cut = Math.floor(uiBlock.length / 2)
+    const part1 = stripReplayScaffolding(uiBlock.slice(0, cut))
+    expect(part1.dangling).toBe(true)
+    const merged = stripReplayScaffolding(`${uiBlock.slice(0, cut)}${uiBlock.slice(cut)}\n问题二`)
+    expect(merged.dangling).toBe(false)
+    expect(merged.text).toBe('问题二')
   })
 })

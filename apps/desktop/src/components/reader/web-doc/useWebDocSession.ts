@@ -47,7 +47,10 @@ import { waitForDom } from '@/lib/reader/wait-for-dom'
 import { toast } from 'sonner'
 import { applyCopyButtonFeedback, getCodeBlockTextFromCopyButton } from '@/lib/preview/code-block-copy'
 import { activateWebDocCodeTab } from '@/lib/reader/web-doc/web-doc-code-blocks'
-import { buildWebDocReaderDocument } from '@/lib/reader/web-doc/web-doc-html'
+import {
+  applyWebDocThemeToDocument,
+  buildWebDocReaderDocument,
+} from '@/lib/reader/web-doc/web-doc-html'
 import { hydrateMermaidInElement } from '@/lib/preview/mermaid-hydrate'
 import {
   detectWebDocIframeEscape,
@@ -165,25 +168,30 @@ export function useWebDocSession({
   const lastInContentNavRef = useRef<{ href: string; at: number } | null>(null)
   const frameCleanupRef = useRef<(() => void) | null>(null)
 
-  const readerDocument = useMemo(() => {
-    if (!data) return ''
+  const themeConfig = useMemo(() => {
     const paletteOverride =
       themePreset !== DEFAULT_LIGHT_PRESET && themePreset !== DEFAULT_DARK_PRESET
         ? getThemePreset(themePreset).readerPalette
         : undefined
+    return {
+      theme,
+      typography: { fontSize: readerFontSize, lineHeight: readerLineHeight },
+      options: { paletteOverride, transparentBackground: applyReaderBg },
+    }
+  }, [applyReaderBg, readerFontSize, readerLineHeight, theme, themePreset])
+  const themeConfigRef = useRef(themeConfig)
+  themeConfigRef.current = themeConfig
+
+  const readerDocument = useMemo(() => {
+    if (!data) return ''
+    const { theme: currentTheme, typography, options } = themeConfigRef.current
     return buildWebDocReaderDocument(
       data.content,
-      theme,
-      {
-        fontSize: readerFontSize,
-        lineHeight: readerLineHeight,
-      },
-      {
-        paletteOverride,
-        transparentBackground: applyReaderBg,
-      },
+      currentTheme,
+      typography,
+      options,
     )
-  }, [applyReaderBg, data, readerFontSize, readerLineHeight, theme, themePreset])
+  }, [data])
 
   const readerDocumentRef = useRef(readerDocument)
   readerDocumentRef.current = readerDocument
@@ -234,10 +242,20 @@ export function useWebDocSession({
     useReaderNavigationStore.getState().setReady(true)
   }, [data, pageUrl, units])
 
+  // 主题、色板、字号或行距变化时原地热替换样式，不重建 readerDocument 与 iframe.srcdoc，消除整页重排与滚动跳动。
+  useEffect(() => {
+    const doc = iframeRef.current?.contentDocument
+    if (!iframeReady || !doc) return
+    if (applyWebDocThemeToDocument(doc, themeConfig.theme, themeConfig.typography, themeConfig.options)) {
+      scheduleWebMarkLayout()
+    }
+  }, [iframeReady, iframeRef, scheduleWebMarkLayout, themeConfig])
+
   // iframe 内由宿主渲染图表；切页或卸载后不再写入旧文档。
   useEffect(() => {
     const doc = iframeRef.current?.contentDocument
     if (!iframeReady || !doc?.body) return
+    if (!doc.body.querySelector('.web-doc-mermaid')) return
     let alive = true
     const cancelled = () => !alive || iframeRef.current?.contentDocument !== doc
     void hydrateMermaidInElement(doc.body, theme, { force: true, cancelled, reason: 'web-doc' })
@@ -554,7 +572,11 @@ export function useWebDocSession({
         bodyTextLen: iframe.contentDocument?.body?.textContent?.trim().length ?? 0,
       })
       setIframeReady(true)
-      if (iframe.contentDocument) loadedPageRef.current = { url: pageUrl, doc: iframe.contentDocument }
+      if (iframe.contentDocument) {
+        loadedPageRef.current = { url: pageUrl, doc: iframe.contentDocument }
+        const { theme: currentTheme, typography, options } = themeConfigRef.current
+        applyWebDocThemeToDocument(iframe.contentDocument, currentTheme, typography, options)
+      }
       bindIframeFrameRef.current(iframe)
 
       const fragment = resolveWebDocFragment(pageUrl, documentUrl)

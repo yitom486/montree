@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "@yitom/contracts": "0.2.5"
+    "@yitom/contracts": "0.3.0"
   },
   "exports": {
     ".": "./src/index.ts",

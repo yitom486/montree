@@ -22,6 +22,7 @@ const DIRECT_ONLY_UI_TOOLS = new Set([
   MONTREE_CODEMODE_TOOL_NAME,
   'montree_present',
   'montree_render_ui',
+  'montree_patch_ui',
   'montree_generate_diagram',
   'montree_propose_mark',
   'montree_suggest_chapters',
@@ -62,13 +63,13 @@ const DOCX_WRITE_TOOLS = new Set([
   'montree_docx_edit_text',
 ])
 
-const GENERATIVE_UI_ONLY_TOOLS = new Set(['montree_render_ui'])
+const GENERATIVE_UI_ONLY_TOOLS = new Set(['montree_render_ui', 'montree_patch_ui'])
 const GENERATIVE_UI_PRESENT_KINDS = new Set(['react-artifact', 'html-artifact', 'component-ui'])
 const READING_ONLY_PRESENT_DESCRIPTION = '在聊天中呈现阅读专属预设卡片或参数化图解（纯展示、不改文件）。支持：1) kind="preset"：书籍原文对照/导览/测验（chapter-comparison / citation-guide / reading-quiz）及参数化 SVG 图解（preset="diagram"，先按需读 montree_diagram_guide）；2) kind="chapter-comparison"（2–6 个已读章节多维度对比）。成功后可用独立 ```montree-present 围栏仅写返回 id 嵌入正文段落之间（未写围栏也会自动附着到本回合主回答）。'
 
 export function isGenerativeUiBlockedCall(name: string, args?: Record<string, unknown>): string | null {
-  if (name === 'montree_render_ui') {
-    return '当前已在 Agent 配置中关闭「生成式 UI」，无法调用 montree_render_ui。请改用纯 Markdown 回答，或使用阅读预设（chapter-comparison / citation-guide / reading-quiz / diagram）与 montree_generate_diagram。'
+  if (name === 'montree_render_ui' || name === 'montree_patch_ui') {
+    return `当前已在 Agent 配置中关闭「生成式 UI」，无法调用 ${name}。请改用纯 Markdown 回答，或使用阅读预设（chapter-comparison / citation-guide / reading-quiz / diagram）与 montree_generate_diagram。`
   }
   if (name === 'montree_present' && typeof args?.kind === 'string' && GENERATIVE_UI_PRESENT_KINDS.has(args.kind)) {
     return '当前已在 Agent 配置中关闭「生成式 UI」，montree_present 当前仅允许阅读预设与图解（kind="preset" / "chapter-comparison"）。请改用纯 Markdown 回答或使用阅读预设。'

@@ -60,3 +60,69 @@ describe('montree_docx tools', () => {
     expect(edit?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
   })
 })
+
+describe('montree_render_ui & montree_patch_ui', () => {
+  it('montree_render_ui exposes 25-component catalog description and supports single-root nested specs', async () => {
+    const readSnapshot = vi.fn(async () => '')
+    const renderUiTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_render_ui')!
+    expect(renderUiTool.description).toContain('可用组件目录（共 25 种）')
+    expect(renderUiTool.description).toContain('Callout')
+    expect(renderUiTool.description).toContain('FlipCard')
+
+    const res = await callDocumentTool(
+      'montree_render_ui',
+      { readSnapshot },
+      {
+        title: '单根嵌套视图',
+        type: 'Stack',
+        children: [{ type: 'Text', props: { text: '你好' } }],
+      },
+    )
+    const parsed = JSON.parse(res.content[0].text)
+    expect(parsed.kind).toBe('gen-ui')
+    expect(parsed.id).toMatch(/^present-gen-ui-/)
+    expect(parsed.spec.root).toBe('root')
+    expect(Object.keys(parsed.spec.elements).length).toBe(2)
+  })
+
+  it('montree_patch_ui uses readOnlyAnnotations, returns gen-ui-patch envelope, and validates targetId/fields', async () => {
+    const readSnapshot = vi.fn(async () => '')
+    const patchTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_patch_ui')
+    expect(patchTool?.annotations).toEqual({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+
+    const res = await callDocumentTool(
+      'montree_patch_ui',
+      { readSnapshot },
+      {
+        targetId: 'present-gen-ui-demo',
+        summary: null,
+        state: { threshold: 350 },
+        upsertElements: { note: { type: 'Callout', props: { text: '更新说明' } } },
+      },
+    )
+    const parsed = JSON.parse(res.content[0].text)
+    expect(parsed).toEqual({
+      schemaVersion: 1,
+      kind: 'gen-ui-patch',
+      targetId: 'present-gen-ui-demo',
+      patch: {
+        summary: null,
+        state: { threshold: 350 },
+        upsertElements: { note: { type: 'Callout', props: { text: '更新说明' } } },
+      },
+    })
+
+    await expect(
+      callDocumentTool('montree_patch_ui', { readSnapshot }, { targetId: 'bad id', state: { x: 1 } }),
+    ).rejects.toThrow(/targetId/)
+
+    await expect(
+      callDocumentTool('montree_patch_ui', { readSnapshot }, { targetId: 'present-gen-ui-demo' }),
+    ).rejects.toThrow(/至少需要提供一个更新字段/)
+  })
+})

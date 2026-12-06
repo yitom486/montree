@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { ArrowRight, BookmarkPlus, Check, Copy, Loader2, RefreshCw, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, BookmarkPlus, Check, Copy, Loader2, MessageSquarePlus, RefreshCw, X } from 'lucide-react'
 import {
   AssistantRuntimeProvider,
   MessagePrimitive,
@@ -7,10 +7,18 @@ import {
   useExternalStoreRuntime,
   type TextMessagePartProps,
 } from '@assistant-ui/react'
+import { copyTextToClipboard } from '@montree/reader-core'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { TranslationSurface } from './TranslationSurface'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { ReaderTranslationState } from '@/hooks/reader/useReaderTranslation'
+import {
+  normalizeTranslationMatchKey,
+  splitSourceTextWithHighlights,
+  type TranslationFollowUpFocus,
+} from '@/lib/reader/translation-highlight'
 
 /**
  * 划词翻译卡：非模态锚定浮层，主译文是唯一视觉重点。
@@ -45,6 +53,7 @@ export function TranslationCard({
   onCopy,
   onSave,
   onMove,
+  onAskAgent,
 }: {
   translation: ReaderTranslationState
   onClose: () => void
@@ -52,8 +61,39 @@ export function TranslationCard({
   onCopy: () => void
   onSave: () => void
   onMove: (position: { x: number; y: number }) => void
+  onAskAgent?: (focusItem?: TranslationFollowUpFocus) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const [hoveredMatchKey, setHoveredMatchKey] = useState<string | null>(null)
+  const [pinnedMatchKey, setPinnedMatchKey] = useState<string | null>(null)
+  const [copiedItemKey, setCopiedItemKey] = useState<string | null>(null)
+
+  const activeMatchKey = hoveredMatchKey ?? pinnedMatchKey
+
+  useEffect(() => {
+    setHoveredMatchKey(null)
+    setPinnedMatchKey(null)
+    setCopiedItemKey(null)
+  }, [translation.requestId])
+
+  useEffect(() => {
+    if (!copiedItemKey) return
+    const timer = window.setTimeout(() => {
+      setCopiedItemKey(null)
+    }, 1200)
+    return () => window.clearTimeout(timer)
+  }, [copiedItemKey])
+
+  const sourceSegments = useMemo(
+    () =>
+      splitSourceTextWithHighlights(
+        translation.sourceText,
+        translation.details?.phrases ?? [],
+        translation.details?.terms ?? [],
+      ),
+    [translation.sourceText, translation.details?.phrases, translation.details?.terms],
+  )
+
   const messages = useMemo(
     () => [
       {
@@ -76,6 +116,18 @@ export function TranslationCard({
     onCopy()
     setCopied(true)
     window.setTimeout(() => setCopied(false), 1200)
+  }
+
+  const copyItemText = (key: string, text: string) => {
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok) return
+      setCopiedItemKey(key)
+      toast.success(`已复制「${text}」`)
+    })
+  }
+
+  const togglePin = (key: string) => {
+    setPinnedMatchKey((prev) => (prev === key ? null : key))
   }
 
   const pending = translation.phase === 'recognizing' || translation.phase === 'preparing' || translation.phase === 'streaming' || translation.phase === 'enriching'
@@ -108,9 +160,37 @@ export function TranslationCard({
           viewport?.scrollTo({ top: event.key === 'Home' ? 0 : viewport.scrollHeight })
           event.preventDefault()
         }}
-        className="min-h-0 space-y-2 overflow-y-auto px-3 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
-        <p className="line-clamp-2 border-l-2 border-border/70 pl-2 text-[11px] leading-relaxed text-muted-foreground">
-          {translation.sourceText}
+        className="min-h-0 space-y-2.5 overflow-y-auto px-3 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
+        <p
+          data-testid="translation-source-excerpt"
+          className={cn(
+            'border-l-2 border-border/70 pl-2 text-[11px] leading-relaxed text-muted-foreground',
+            activeMatchKey ? 'line-clamp-4' : 'line-clamp-2',
+          )}
+        >
+          {sourceSegments.map((segment, index) => {
+            if (!segment.matchKey) {
+              return <span key={index}>{segment.text}</span>
+            }
+            const matchKey = segment.matchKey
+            const isMatched = activeMatchKey === matchKey
+            return (
+              <span
+                key={`${matchKey}-${index}`}
+                data-translation-match={matchKey}
+                data-highlighted={isMatched ? 'true' : undefined}
+                onMouseEnter={() => setHoveredMatchKey(matchKey)}
+                onMouseLeave={() => setHoveredMatchKey((prev) => (prev === matchKey ? null : prev))}
+                onClick={() => togglePin(matchKey)}
+                className={cn(
+                  'cursor-pointer rounded-sm px-0.5 underline decoration-dotted decoration-primary/45 underline-offset-2 transition-colors',
+                  isMatched && 'bg-primary/15 font-medium text-foreground decoration-primary',
+                )}
+              >
+                {segment.text}
+              </span>
+            )
+          })}
         </p>
 
         {translation.phase === 'recognizing' || translation.phase === 'preparing' ? (
@@ -132,28 +212,140 @@ export function TranslationCard({
         ) : null}
         {translation.details?.phrases.length ? (
           <section aria-label="关键短语" className="border-t border-border/60 pt-2">
-            <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">关键短语</h3>
-            <dl className="space-y-1.5 text-xs leading-relaxed">
-              {translation.details.phrases.map((item) => (
-                <div key={item.text}>
-                  <dt className="font-medium text-foreground">{item.text}</dt>
-                  <dd className="mt-0.5 text-muted-foreground">{item.meaning}</dd>
-                </div>
-              ))}
+            <h3 className="mb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground">关键短语</h3>
+            <dl className="space-y-1 text-xs leading-snug">
+              {translation.details.phrases.map((item) => {
+                const matchKey = normalizeTranslationMatchKey(item.text)
+                const isMatched = activeMatchKey === matchKey
+                const itemCopyKey = `phrase:${matchKey}`
+                return (
+                  <div
+                    key={item.text}
+                    data-translation-item={matchKey}
+                    data-highlighted={isMatched ? 'true' : undefined}
+                    onMouseEnter={() => setHoveredMatchKey(matchKey)}
+                    onMouseLeave={() => setHoveredMatchKey((prev) => (prev === matchKey ? null : prev))}
+                    onClick={() => togglePin(matchKey)}
+                    className={cn(
+                      'group cursor-pointer rounded-md px-2 py-1.5 transition-colors',
+                      isMatched
+                        ? 'bg-primary/10 ring-1 ring-primary/30'
+                        : 'bg-muted/35 hover:bg-muted/65',
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-1.5">
+                      <dt className="min-w-0 flex-1 font-medium text-foreground">{item.text}</dt>
+                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="size-5 cursor-pointer text-muted-foreground hover:text-foreground"
+                          aria-label={`拷贝 ${item.text}`}
+                          title="拷贝原文词条"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            copyItemText(itemCopyKey, item.text)
+                          }}
+                        >
+                          {copiedItemKey === itemCopyKey ? (
+                            <Check className="text-primary" />
+                          ) : (
+                            <Copy />
+                          )}
+                        </Button>
+                        {onAskAgent ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            className="size-5 cursor-pointer text-muted-foreground hover:text-foreground"
+                            aria-label={`深问 ${item.text}`}
+                            title="在右侧 AI 伴读中深问"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              onAskAgent({ text: item.text, meaning: item.meaning, kind: 'phrase' })
+                            }}
+                          >
+                            <MessageSquarePlus />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <dd className="mt-0.5 text-muted-foreground">{item.meaning}</dd>
+                  </div>
+                )
+              })}
             </dl>
           </section>
         ) : null}
         {translation.details?.terms.length ? (
           <section aria-label="专有名词" className="border-t border-border/60 pt-2">
-            <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">专有名词</h3>
-            <dl className="space-y-1.5 text-xs leading-relaxed">
-              {translation.details.terms.map((item) => (
-                <div key={item.text}>
-                  <dt className="font-medium text-foreground">{item.text}</dt>
-                  <dd className="mt-0.5 text-muted-foreground">{item.meaning}</dd>
-                </div>
-              ))}
-            </dl>
+            <h3 className="mb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground">专有名词</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {translation.details.terms.map((item) => {
+                const matchKey = normalizeTranslationMatchKey(item.text)
+                const isMatched = activeMatchKey === matchKey
+                const itemCopyKey = `term:${matchKey}`
+                return (
+                  <div
+                    key={item.text}
+                    data-translation-item={matchKey}
+                    data-highlighted={isMatched ? 'true' : undefined}
+                    onMouseEnter={() => setHoveredMatchKey(matchKey)}
+                    onMouseLeave={() => setHoveredMatchKey((prev) => (prev === matchKey ? null : prev))}
+                    onClick={() => togglePin(matchKey)}
+                    className={cn(
+                      'group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border px-1.5 py-1 text-xs transition-colors',
+                      isMatched
+                        ? 'border-primary/40 bg-primary/10'
+                        : 'border-border/70 bg-muted/30 hover:bg-muted/60',
+                    )}
+                  >
+                    <span className="shrink-0 rounded border border-border/60 bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-foreground">
+                      {item.text}
+                    </span>
+                    <span className="min-w-0 break-words leading-snug text-muted-foreground">{item.meaning}</span>
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        className="size-5 cursor-pointer text-muted-foreground hover:text-foreground"
+                        aria-label={`拷贝 ${item.text}`}
+                        title="拷贝原文词条"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          copyItemText(itemCopyKey, item.text)
+                        }}
+                      >
+                        {copiedItemKey === itemCopyKey ? (
+                          <Check className="text-primary" />
+                        ) : (
+                          <Copy />
+                        )}
+                      </Button>
+                      {onAskAgent ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="size-5 cursor-pointer text-muted-foreground hover:text-foreground"
+                          aria-label={`深问 ${item.text}`}
+                          title="在右侧 AI 伴读中深问"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onAskAgent({ text: item.text, meaning: item.meaning, kind: 'term' })
+                          }}
+                        >
+                          <MessageSquarePlus />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </section>
         ) : null}
       </div>
@@ -168,6 +360,19 @@ export function TranslationCard({
             {translation.saving ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
               : translation.saved ? <Check className="size-3.5 text-primary" /> : <BookmarkPlus className="size-3.5" />}
             {translation.saved ? '已存批注' : translation.saving ? '保存中…' : '存为批注'}
+          </Button>
+        ) : null}
+        {onAskAgent ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="h-7 gap-1 text-xs"
+            disabled={pending || !translation.text.trim()}
+            onClick={() => onAskAgent()}
+          >
+            <MessageSquarePlus className="size-3.5" />
+            追问
           </Button>
         ) : null}
         <Button

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BrowserWindow, WebContentsView, app, session, shell, type WebContents } from 'electron'
 import { err, ok, type AppError, type Result } from '@montree/contracts'
 import {
@@ -16,6 +17,7 @@ import {
   type ResourceSlot,
 } from '../../../contracts/resource-slots'
 import { resolveAppIconPath } from '../app-paths'
+import { decideNavigation } from '../../window/navigation-policy'
 import { getWindowSession } from '../../window/window-session'
 import {
   attachExternalPopupGuards,
@@ -270,6 +272,13 @@ function attachWebViewListeners(managed: ManagedResourceBrowser, partition: stri
     }
   })
 
+  wc.on('will-redirect', (details) => {
+    if (!details.isMainFrame) return
+    if (!/^https?:\/\//i.test(details.url)) {
+      details.preventDefault()
+    }
+  })
+
   wc.setWindowOpenHandler(({ url, disposition }) => {
     if (!/^https?:\/\//i.test(url)) {
       return { action: 'deny' }
@@ -433,6 +442,29 @@ export async function openSlotBrowser(
   })
   chromeWindow.removeMenu()
 
+  const appEntryUrl = pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  const handleChromeNavigation = (url: string, preventDefault: () => void): void => {
+    const decision = decideNavigation(url, appEntryUrl, process.env['ELECTRON_RENDERER_URL'])
+    if (decision === 'allow') return
+    preventDefault()
+    if (decision === 'external') {
+      void Promise.resolve(shell.openExternal(url)).catch(() => undefined)
+    }
+  }
+  chromeWindow.webContents.on('will-navigate', (event, url) => {
+    handleChromeNavigation(url, () => event.preventDefault())
+  })
+  chromeWindow.webContents.on('will-redirect', (details) => {
+    if (!details.isMainFrame) return
+    handleChromeNavigation(details.url, () => details.preventDefault())
+  })
+  chromeWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (decideNavigation(url, appEntryUrl, process.env['ELECTRON_RENDERER_URL']) === 'external') {
+      void Promise.resolve(shell.openExternal(url)).catch(() => undefined)
+    }
+    return { action: 'deny' }
+  })
+
   // 嵌入的外部网页 WebContentsView：严格禁用 preload，仅使用该槽位固定的 persist 分区
   const webView = new WebContentsView({
     webPreferences: {
@@ -481,7 +513,7 @@ export async function openSlotBrowser(
     viewWebContentsToSlot.delete(managed.viewWcId)
     try {
       if (!webView.webContents.isDestroyed()) {
-        webView.webContents.close()
+        webView.webContents.close({ waitForBeforeUnload: false })
       }
     } catch {
       // 忽略已销毁 webContents

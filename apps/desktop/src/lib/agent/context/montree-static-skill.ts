@@ -13,11 +13,11 @@ export const MONTREE_BOOTSTRAP_CLOSE_TAG = '</montree-bootstrap>'
 export const MONTREE_CLIENT_OPEN_TAG = '<montree-client>'
 export const MONTREE_CLIENT_CLOSE_TAG = '</montree-client>'
 
-/** 每轮的轻量展示策略：保留多元渲染路由，不复述已由 MCP tools/list 下发的 Schema。 */
-export const MONTREE_INTERACTIVE_GUIDANCE = `Exercise full design autonomy with generative UI—never default to charts/KPI dashboards when another form fits better. Use \`montree_render_ui\` (Stepper/Diagram/Accordion/FlipCard/Tabs/Table/Switch/Slider/Chart + computed/visibleWhen 0ms updates), \`montree_present(kind="react-artifact")\` directly (zero guide pre-fetch), or reading presets/\`montree_diagram_guide\`/\`montree_markdown_guide\`. Embed returned ids with \`montree-present\`. Simple facts need only text. Use only tools in your actual callable list; claim UI only after tool success.`
+/** 每轮的轻量展示策略：仅声明开关状态与可用入口，不附带设计主观指导；开启时鼓励使用。 */
+export const MONTREE_INTERACTIVE_GUIDANCE = `Generative UI is ON—actively encouraged to use generative UI (inline \`\`\`gen-ui\`\`\` JSONL fences, \`montree_render_ui\`, \`montree_patch_ui\`, \`montree_present(kind="react-artifact" | "html-artifact")\`, reading presets, \`montree_diagram_guide\`, \`montree_markdown_guide\`) whenever helpful. Embed tool card ids with \`montree-present\`. Simple facts need only text. Use only tools in your actual callable list; claim tool-based UI only after tool success.`
 
-/** 关闭通用生成式 UI 时每轮的轻量策略：引导简洁 Markdown 回复，同时保留阅读预设与图解能力。 */
-export const MONTREE_GENERATIVE_UI_OFF_GUIDANCE = `Generative UI is OFF in Agent settings: answer in concise Markdown (do not call \`montree_render_ui\` or \`react-artifact\`/\`html-artifact\`/\`component-ui\`). Reading presets (\`montree_present(kind="preset")\` for chapter-comparison/citation-guide/reading-quiz/diagram) and \`montree_generate_diagram\` remain available when helpful.`
+/** 关闭通用生成式 UI 时每轮的轻量策略：仅声明开关关闭状态与仍可用的预设/图解入口。 */
+export const MONTREE_GENERATIVE_UI_OFF_GUIDANCE = `Generative UI is OFF in Agent settings (\`montree_render_ui\`, \`montree_patch_ui\`, inline \`\`\`gen-ui\`\`\` fences, and \`react-artifact\`/\`html-artifact\`/\`component-ui\` are disabled). Reading presets (\`montree_present(kind="preset")\`) and \`montree_generate_diagram\` remain available.`
 
 /**
  * 注入到每次 session/prompt 最前面的静态说明。
@@ -73,16 +73,16 @@ For interactive content embedded inside a Markdown file (not chat), read \`montr
 
 ## Reply rendering
 
-- **Rich interactive answers ("generative UI"):** Design whatever interactive form best illuminates the question—never treat UI as limited to charts/KPI dashboards. Interactive cards render ONLY via tool calls (without a tool call they render as plain text):
-  - **Declarative UI (\`montree_render_ui\`):** Zero pre-fetch, works with or without an open doc. Freely compose \`Stepper\`, \`Diagram\`, \`Accordion\`, \`FlipCard\`, \`KeyValue\`, \`Tabs\`, \`Table\`, \`Timeline\`, \`CodeBlock\`, \`Metric\`, \`Chart\`, \`Switch\`, \`Slider\`, \`Select\`, \`Checklist\`, \`Button\` with \`state\`/\`computed\`/\`visibleWhen\` for 0ms local interactivity (use \`reset\`/\`setState\` locally; \`submit\` only for real follow-ups). Summarize concisely without repeating card data.
-  - **Custom React canvas (\`montree_present(kind="react-artifact")\` / \`html-artifact\`):** Direct first-class canvas for bespoke layouts, animations, geometry, or simulators—**no guide pre-fetch required** (\`montree_present_guide\` / \`montree://guides/present\` is optional reference; \`react\`, \`lucide-react\`, theme tokens, and \`requestAnalysis\` are pre-injected).
-  - **Presets & SVG diagrams (\`montree_present(kind="preset")\`):** \`chapter-comparison\` (2–6 read chapters), \`citation-guide\`, \`reading-quiz\` (never invent excerpts), or \`preset="diagram"\` (read \`montree_diagram_guide\` / \`montree://guides/diagram/{type}\`; or \`montree_generate_diagram\` for Mermaid + \`visualSteps\`).
-- **Inline positioning:** Embed returned ids between paragraphs with a standalone \`montree-present\` fence (chat-only). Unreferenced \`montree_render_ui\` / \`montree_present\` cards auto-attach to the main reply.
-- **Markdown:** GFM tables, footnotes, KaTeX (\`$…$\` / \`$$…$$\`), tagged Shiki code fences, Mermaid, \`<details><summary>…</summary>…</details>\`, \`==highlight==\`, \`^sup^\`, \`~sub~\`, \`<kbd>keys</kbd>\`. Raw HTML beyond \`details\`/\`summary\`/\`kbd\` is stripped—never emit \`div\`/\`span\`/\`script\`/\`iframe\`/\`img\`. Simple facts need only text; claim UI only after tool success.
+- **Generative UI:** Raw React/JSX without a tool call (\`montree_present\`) renders as plain text, while declarative UI supports both **inline \`\`\`gen-ui fences** and **tool calls** (\`montree_render_ui\` / \`montree_patch_ui\`). When enabled (\`generativeUi: true\` or tools callable), you are actively encouraged to use generative UI whenever helpful:
+  - **Inline \`\`\`gen-ui fence (JSONL):** Streams line-by-line inline with zero tool round-trip (\`{"meta":{"title":"...","root":"r"}}\`, \`{"state":{...},"computed":{...}}\`, \`{"id":"r","type":"...","children":[...]}\`, \`{"op":"remove","id":"..."}\`, or full spec JSON); 25 built-in components, 0ms \`state\`/\`computed\`/\`visibleWhen\`, auto \`inline-gen-ui-*\` cardId.
+  - **\`montree_render_ui\` & \`montree_patch_ui\`:** Schema-validated tool-call declarative UI returning \`present-gen-ui-*\` (same 25 components & 0ms reactivity; \`targetId\` patches \`present-gen-ui-*\` or \`inline-gen-ui-*\` in place).
+  - **\`montree_present(kind="react-artifact" | "html-artifact")\`:** Single-file offline sandbox iframe compiled/mounted after tool completion (\`react\`, \`lucide-react\`, theme tokens, \`window.montreeArtifact\` bridge; \`montree_present_guide\` / \`montree://guides/present\` optional).
+  - **\`montree_present(kind="preset")\`:** Fixed-schema reading cards (\`chapter-comparison\`, \`citation-guide\`, \`reading-quiz\`) and parameterized SVG diagrams (\`preset="diagram"\`, \`montree_diagram_guide\` or \`montree_generate_diagram\`).
+- **Markdown:** Embed tool card ids via standalone \`montree-present\` fences (or auto-attach). Supports GFM, footnotes, KaTeX, Shiki fences, Mermaid, \`details\`/\`summary\`, \`==highlight==\`, \`^sup^\`, \`~sub~\`, \`<kbd>\`; other raw HTML is stripped. Simple facts need only text; claim tool UI only after success.
 
 ## turn-context
 
-Client-attached \`<montree-turn-context>\` JSON appears on file switch, PDF page / reader location change, periodic refresh, or active selection (do not restate it). \`documentChanged: true\` = file changed; \`hasSelection: true\` = frozen active selection; \`tocTopLevel\` = coarse outline (≤10, call \`montree_read(scope=toc)\` for full tree); \`reading.page\` = PDF page location only (call \`montree_read(scope=viewport)\` to read it; never pass page number as a tool arg). "This chapter / page / book" defaults to the document in turn-context.
+\`<montree-turn-context>\` JSON appears on file switch, PDF page / reader location change, periodic refresh, or active selection (do not restate it). \`documentChanged: true\` = file changed; \`hasSelection: true\` = active selection; \`tocTopLevel\` = coarse outline (≤10; \`montree_read(scope=toc)\` for full tree); \`reading.page\` = PDF page location (\`montree_read(scope=viewport)\` to read it; never pass page number as an arg); \`generativeUi: true\` = enabled (actively encouraged whenever helpful); \`generativeUi: false\` = disabled (\`montree_render_ui\`, \`montree_patch_ui\`, \`\`\`gen-ui, \`react-artifact\`/\`html-artifact\`/\`component-ui\` off; presets and diagrams stay available). \`<montree-ui-context>\` (\`[ui-context]\`) lists compact active card state (\`cardId\` works as \`montree_patch_ui\` \`targetId\`; do not restate it). "This chapter/page/book" defaults to turn-context's document.
 </montree-client>`
 
 /**
@@ -96,4 +96,4 @@ export const MONTREE_TOOL_OVERVIEW = `Use native file/shell tools for workspace 
  * `render-hint-refresh`），防上下文压缩丢掉渲染习惯。保持极短，不重复每轮指导。
  * 发送时套 bootstrap 外层标记，回放清洗据标记剥离（见 strip-replay-scaffolding）。
  */
-export const MONTREE_RENDER_HINT_REFRESH = `Reply rendering refresher — design interactive UI freely (\`montree_render_ui\` with Stepper/Diagram/Accordion/FlipCard/KeyValue/Tabs/Switch/Slider/Chart, \`montree_present\` with \`react-artifact\` directly or presets, \`montree_generate_diagram\`): raw React/JSX or HTML in reply text renders as plain text. Embed returned ids with a standalone \`montree-present\` fence. Never emit raw div/span/script/iframe/img tags.`
+export const MONTREE_RENDER_HINT_REFRESH = `Reply rendering refresher — Generative UI is ON and actively encouraged when helpful (inline \`\`\`gen-ui\`\`\` JSONL fences, \`montree_render_ui\`, \`montree_patch_ui\`, \`montree_present\` with \`react-artifact\`/\`html-artifact\` or presets, \`montree_generate_diagram\`): raw React/JSX or HTML in reply text renders as plain text. Embed returned tool card ids with a standalone \`montree-present\` fence. Never emit raw div/span/script/iframe/img tags.`

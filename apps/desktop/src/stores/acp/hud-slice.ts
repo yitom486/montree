@@ -11,6 +11,8 @@ export interface HudSlice {
   hudDisplayMode: AcpHudDisplayMode
   composerFocusNonce: number
   composerInsertNonce: number
+  composerDraftNonce: number
+  pendingComposerDraft: string | null
 
   setHudDisplayMode: (mode: AcpHudDisplayMode) => void
   setPanelOpen: (open: boolean) => void
@@ -18,6 +20,8 @@ export interface HudSlice {
   requestComposerFocus: () => void
   openPanelAndFocusComposer: () => void
   insertComposerSelectionMarker: () => void
+  openPanelWithComposerDraft: (text: string) => void
+  consumePendingComposerDraft: () => string | null
 }
 
 export const createHudSlice: StateCreator<
@@ -30,6 +34,8 @@ export const createHudSlice: StateCreator<
   hudDisplayMode: 'docked',
   composerFocusNonce: 0,
   composerInsertNonce: 0,
+  composerDraftNonce: 0,
+  pendingComposerDraft: null,
 
   setHudDisplayMode: (mode) => {
     if (mode === 'docked') useReaderHudUiStore.setState({ workspacePanelTab: 'chat' })
@@ -96,5 +102,31 @@ export const createHudSlice: StateCreator<
       composerInsertNonce: s.composerInsertNonce + 1,
     }))
     reconcileOwnedChatThreadMetadata(getOwnedChatSessionStore(), get())
+  },
+
+  openPanelWithComposerDraft: (text) => {
+    const trimmed = text.trim()
+    if (!trimmed) {
+      get().openPanelAndFocusComposer()
+      return
+    }
+    useReaderHudUiStore.setState({ workspacePanelTab: 'chat' })
+    set((s) => ({
+      ...(s.panelOpen
+        ? { panelOpen: true }
+        : { panelOpen: true, ...openPanelPreservingThread(s) }),
+      hudDisplayMode: s.hudDisplayMode === 'capsule' ? 'floating' : s.hudDisplayMode,
+      pendingComposerDraft: trimmed,
+      composerFocusNonce: s.composerFocusNonce + 1,
+      composerDraftNonce: s.composerDraftNonce + 1,
+    }))
+    reconcileOwnedChatThreadMetadata(getOwnedChatSessionStore(), get())
+  },
+
+  consumePendingComposerDraft: () => {
+    const draft = get().pendingComposerDraft
+    if (draft == null) return null
+    set({ pendingComposerDraft: null })
+    return draft
   },
 })

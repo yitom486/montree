@@ -111,7 +111,7 @@ export interface AcpUiStore {
   threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
   mcpCodeMode: MontreeMcpCodeMode
-  /** 是否开启通用生成式 UI（持久化，默认关闭） */
+  /** 是否开启通用生成式 UI（持久化，默认开启） */
   generativeUiEnabled: boolean
   antigravityTrustMontreeMcp: boolean
   /** 兼容模式：即使本机已安装 codex CLI，也使用 bunx codex-acp 桥接。 */
@@ -164,6 +164,10 @@ export interface AcpUiStore {
   composerFocusNonce: number
   /** 递增以在输入框追加「选区」短标记（不持久化） */
   composerInsertNonce: number
+  /** 递增以在输入框写入预设追问草稿（不持久化） */
+  composerDraftNonce: number
+  /** 待消费的预设追问草稿（不持久化） */
+  pendingComposerDraft: string | null
   /**
    * 子会话（制卡/测验）的连接请求信令：nonce，0=无请求（不持久化）。
    * `useAcpSession` 监听并驱动完整 connect（含认证弹窗），子会话只发信号。
@@ -185,6 +189,10 @@ export interface AcpUiStore {
   openPanelAndFocusComposer: () => void
   /** 打开面板、聚焦，并通知输入框插入选区短标记 */
   insertComposerSelectionMarker: () => void
+  /** 打开面板、聚焦，并将给定草稿预填至输入框 */
+  openPanelWithComposerDraft: (text: string) => void
+  /** 读取并清空待写入输入框的预设草稿 */
+  consumePendingComposerDraft: () => string | null
   setHistoryOpen: (open: boolean) => void
   setSelectedRuntimeId: (id: string) => void
   setPreferCodexAcpBridge: (enabled: boolean) => void

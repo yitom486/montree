@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToolBusinessResult } from './ToolBusinessResult'
 import { buildDiagramHtml } from '@/lib/agent/context/present-diagram'
 import { toast } from 'sonner'
+import { appApi } from '@/api/app-api'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import { useWebDocStore } from '@/stores/web-doc-store'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
@@ -510,5 +511,45 @@ describe('ToolBusinessResult present 分发', () => {
     expect(container.textContent).toContain('445ms')
     expect(container.textContent).toContain('超出阈值')
     expect(onGenerativeSubmit).toHaveBeenCalledTimes(0)
+  })
+
+  it('ReactArtifactCard 编译失败通过 onBuildError 上报 appApi.logRendererError', async () => {
+    const logSpy = vi.spyOn(appApi, 'logRendererError').mockResolvedValue()
+    const reactArtifact = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'react-artifact',
+      id: 'present-react-artifact-err-1',
+      title: '演示小组件',
+      source: 'export default function App(){return <div>hello</div>}',
+    })
+    try {
+      await act(async () => {
+        root.render(
+          createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            createElement(ToolBusinessResult, {
+              message: toolMessage(reactArtifact, 'montree_present'),
+              threadId: 't-react',
+            }),
+          ),
+        )
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(logSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'error',
+          source: 'react-artifact',
+          op: 'compile',
+          data: expect.objectContaining({
+            resultId: 'present-react-artifact-err-1',
+            phase: 'compile',
+            committed: false,
+          }),
+        }),
+      )
+    } finally {
+      logSpy.mockRestore()
+    }
   })
 })

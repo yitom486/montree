@@ -143,6 +143,7 @@ export function WebDocBrowserView({
   const targetVisibleRef = useRef(false)
   const pendingHideRef = useRef(false)
   const visibilitySeqRef = useRef(0)
+  const openedRef = useRef(false)
 
   const syncBounds = useCallback(() => {
     const bounds = readHostBounds(hostRef.current)
@@ -301,6 +302,8 @@ export function WebDocBrowserView({
 
   // 打开 / 导航原网页视图，并在组件卸载时销毁 WebContentsView
   useEffect(() => {
+    if (openedRef.current && pageUrl === lastNavigatedUrlRef.current) return
+    openedRef.current = true
     let active = true
     lastNavigatedUrlRef.current = pageUrl
     latestUrlRef.current = pageUrl
@@ -331,6 +334,7 @@ export function WebDocBrowserView({
 
   useEffect(() => {
     return () => {
+      openedRef.current = false
       ++visibilitySeqRef.current
       pendingHideRef.current = false
       isNativeVisibleRef.current = false

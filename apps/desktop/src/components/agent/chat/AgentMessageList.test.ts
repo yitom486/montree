@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentMessageList, formatUsageText } from './AgentMessageList'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
-import { updateOwnedChatThreadMessages } from '@/lib/agent/chat-session-authority'
+import { getOwnedUiContextPrompt, updateOwnedChatThreadMessages } from '@/lib/agent/chat-session-authority'
 import { getOwnedChatSessionStore, resetOwnedChatSessionStoreForTests } from '@/lib/agent/chat-session-owner'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 
@@ -180,6 +180,95 @@ describe('AgentMessageList 宿主接线', () => {
     })
     expect(useAcpUiStore.getState().chatScrollByThread['t1']?.scrollTop).toBe(456)
     expect(useAcpUiStore.getState().chatScrollByThread['t2']).toBeUndefined()
+  })
+
+  it('助手正文内联 gen-ui 渲染、支持 montree_patch_ui 原地更新并将交互状态同步至 ui-context', async () => {
+    const inlineFence = [
+      '```gen-ui',
+      '{"meta":{"title":"内联成本面板","root":"r"}}',
+      '{"state":{"enabled":false},"computed":{"label":"enabled ? \'已启用\' : \'已停用\'"}}',
+      '{"id":"r","type":"Stack","children":["sw","txt"]}',
+      '{"id":"sw","type":"Switch","props":{"id":"enabled","label":"启用缓存"}}',
+      '{"id":"txt","type":"Text","props":{"content":"状态：{{label}}"}}',
+      '```',
+    ].join('\n')
+
+    const patchPayload = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'gen-ui-patch',
+      targetId: 'inline-gen-ui-a1-0',
+      patch: {
+        title: '内联成本面板（已更新）',
+        state: { enabled: true },
+      },
+    })
+
+    seedThread('t1', [
+      { id: 'u1', role: 'user', text: '看看预算', createdAt: 1 },
+      { id: 'a1', role: 'agent', text: inlineFence, createdAt: 2, streaming: false },
+      {
+        id: 't-patch',
+        role: 'tool',
+        text: patchPayload,
+        createdAt: 3,
+        updatedAt: 4,
+        streaming: false,
+        toolCallId: 'tc-patch-1',
+        toolKind: 'other',
+        toolTitle: 'montree_patch_ui',
+        toolStatus: 'completed',
+        toolContentText: patchPayload,
+      },
+    ] as AcpChatMessage[])
+
+    await renderList()
+    // InlineGenUiCard 是 lazy 加载，等待 Suspense settle
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    expect(container.querySelectorAll('[data-testid="inline-gen-ui"]')).toHaveLength(1)
+    expect(container.textContent).toContain('内联成本面板（已更新）')
+    expect(container.textContent).toContain('状态：已启用')
+
+    // 通过 Switch 交互回写 cardHostBridge.onUpdateModelContext -> chatSessionStore
+    const switchEl = container.querySelector('[role="switch"]') as HTMLElement | null
+    expect(switchEl).not.toBeNull()
+    await act(async () => {
+      switchEl!.click()
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    expect(container.textContent).toContain('状态：已停用')
+    const uiPrompt = getOwnedUiContextPrompt('t1')
+    expect(uiPrompt).toContain('[ui-context]')
+    expect(uiPrompt).toContain('inline-gen-ui-a1-0')
+    expect(uiPrompt).toContain('enabled=false')
+  })
+
+  it('正文内联 gen-ui 卡片闭合后渲染 GenUiPersistActions（复制/持久化动作组）', async () => {
+    const inlineFence = [
+      '```gen-ui',
+      '{"meta":{"title":"测试卡片","root":"r"}}',
+      '{"id":"r","type":"Text","props":{"content":"内容"}}',
+      '```',
+    ].join('\n')
+
+    seedThread('t-persist', [
+      { id: 'u1', role: 'user', text: '生成卡片', createdAt: 1 },
+      { id: 'a1', role: 'agent', text: inlineFence, createdAt: 2, streaming: false },
+    ] as AcpChatMessage[])
+
+    await renderList()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    const card = container.querySelector('[data-testid="gen-ui-card"]')
+    expect(card).not.toBeNull()
+    const actions = container.querySelector('[data-testid="gen-ui-persist-actions"]')
+    expect(actions).not.toBeNull()
+    expect(actions?.textContent).toContain('复制')
   })
 })
 

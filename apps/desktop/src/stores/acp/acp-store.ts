@@ -153,6 +153,8 @@ export const useAcpUiStore = create<AcpUiStore>()(
           prompting: false,
           composerFocusNonce: 0,
           composerInsertNonce: 0,
+          composerDraftNonce: 0,
+          pendingComposerDraft: null,
           status: 'disconnected',
           sessionId: null,
           configOptions: [],

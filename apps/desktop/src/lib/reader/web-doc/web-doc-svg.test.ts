@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { buildWebDocReaderDocument } from './web-doc-html'
+import {
+  applyWebDocThemeToDocument,
+  buildWebDocReaderDocument,
+  WEB_DOC_THEME_STYLE_ID,
+} from './web-doc-html'
 import { buildWebDocInlineSvgCss, normalizeWebDocInlineSvgs } from './web-doc-svg'
 
 function parseRoot(html: string): HTMLElement {
@@ -226,5 +230,67 @@ describe('normalizeWebDocInlineSvgs', () => {
     expect(layoutStyle).toContain('color: #f8f8f2 !important;')
     expect(layoutStyle).toContain('color: #bd93f9 !important;')
     expect(styles[styles.length - 1]).not.toContain('background: transparent !important;')
+  })
+
+  it('无配对暗色版的 .light.svg 学术插图保留显示并获方案 A 柔光纸底板；配对变体才按主题切换', () => {
+    const bodyHtml = `
+      <figure><img class="fig" src="https://joyofcryptography.com/otp/naive-enc.light.svg" /></figure>
+      <img src="https://example.com/diagram.light.svg" />
+      <img src="https://example.com/diagram.dark.svg" />
+      <img class="icon" width="16" height="16" src="https://example.com/edit.svg" />
+      <img src="https://img.shields.io/badge/build-passing-green.svg" />
+      <img src="https://example.com/hero.dark.svg" />
+    `
+    const darkHtml = buildWebDocReaderDocument(
+      { title: 'Crypto OTP', bodyHtml, baseUrl: 'https://joyofcryptography.com/otp/' },
+      'dark',
+    )
+    const doc = new DOMParser().parseFromString(darkHtml, 'text/html')
+
+    const figImg = doc.querySelector('img[src*="naive-enc.light.svg"]')!
+    expect(figImg.classList.contains('web-doc-svg-paper')).toBe(true)
+    expect(figImg.classList.contains('web-doc-theme-light-only')).toBe(false)
+
+    const pairedLight = doc.querySelector('img[src*="diagram.light.svg"]')!
+    const pairedDark = doc.querySelector('img[src*="diagram.dark.svg"]')!
+    expect(pairedLight.classList.contains('web-doc-theme-light-only')).toBe(true)
+    expect(pairedLight.classList.contains('web-doc-svg-paper')).toBe(false)
+    expect(pairedDark.classList.contains('web-doc-theme-dark-only')).toBe(true)
+    expect(pairedDark.classList.contains('web-doc-svg-paper')).toBe(false)
+
+    expect(doc.querySelector('img.icon')?.classList.contains('web-doc-svg-paper')).toBe(false)
+    expect(doc.querySelector('img[src*="shields.io"]')?.classList.contains('web-doc-svg-paper')).toBe(false)
+    expect(doc.querySelector('img[src*="hero.dark.svg"]')?.classList.contains('web-doc-svg-paper')).toBe(false)
+
+    const themeStyle = doc.getElementById(WEB_DOC_THEME_STYLE_ID)?.textContent ?? ''
+    expect(themeStyle).toContain('img.web-doc-svg-paper')
+    expect(themeStyle).toContain('#f4f4f1')
+    expect(themeStyle).not.toContain('img[src*=".light."]')
+  })
+
+  it('applyWebDocThemeToDocument 原地热更新主题样式与 color-scheme，不重建正文 DOM 节点', () => {
+    const html = buildWebDocReaderDocument(
+      {
+        title: 'Hot Theme',
+        bodyHtml: '<p id="para">Keep identity</p><img class="fig" src="https://example.com/a.svg" />',
+        baseUrl: 'https://example.com/',
+      },
+      'light',
+    )
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const paraBefore = doc.getElementById('para')
+    const styleBefore = doc.getElementById(WEB_DOC_THEME_STYLE_ID)
+
+    expect(styleBefore?.textContent).not.toContain('#f4f4f1')
+    expect(doc.documentElement.getAttribute('data-theme')).toBe('light')
+
+    const updated = applyWebDocThemeToDocument(doc, 'dark', { fontSize: 20, lineHeight: 1.85 })
+    expect(updated).toBe(true)
+    expect(doc.getElementById('para')).toBe(paraBefore)
+    expect(doc.getElementById(WEB_DOC_THEME_STYLE_ID)).toBe(styleBefore)
+    expect(doc.documentElement.getAttribute('data-theme')).toBe('dark')
+    expect(doc.querySelector('meta[name="color-scheme"]')?.getAttribute('content')).toBe('dark')
+    expect(styleBefore?.textContent).toContain('#f4f4f1')
+    expect(styleBefore?.textContent).toContain('20px')
   })
 })

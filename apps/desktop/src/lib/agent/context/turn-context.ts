@@ -39,13 +39,17 @@ export interface MontreeTurnContext {
   /** 目录顶层标题（最多约 10 条），便于记住全书结构；完整目录仍走 montree_get_toc */
   tocTopLevel?: string[]
   visual?: { imageCount?: number; screenshotAvailable: boolean }
-  /** Agent 配置关闭通用生成式 UI 时置为 false，原生/兼容模式均可见 */
-  generativeUi?: false
+  /** Agent 配置中生成式 UI 开关状态（原生/兼容模式均可见） */
+  generativeUi?: boolean
 }
 
 /** turn-context 块的稳定首尾标记：回放清洗（strip-replay-scaffolding）据此剥离 */
 export const MONTREE_TURN_CONTEXT_OPEN_TAG = '<montree-turn-context>'
 export const MONTREE_TURN_CONTEXT_CLOSE_TAG = '</montree-turn-context>'
+
+/** 交互卡片轻量上下文块的首尾标记：供提示词注入与回放清洗使用 */
+export const MONTREE_UI_CONTEXT_OPEN_TAG = '<montree-ui-context>'
+export const MONTREE_UI_CONTEXT_CLOSE_TAG = '</montree-ui-context>'
 
 const OPEN_TAG = MONTREE_TURN_CONTEXT_OPEN_TAG
 const CLOSE_TAG = MONTREE_TURN_CONTEXT_CLOSE_TAG
@@ -72,7 +76,7 @@ export function formatTurnContextBlock(
 ): string {
   const reading = context.reading ? compactReading(context.reading) : undefined
 
-  const generativeUiFlag = context.generativeUi === false ? { generativeUi: false as const } : {}
+  const generativeUiFlag = context.generativeUi !== undefined ? { generativeUi: context.generativeUi } : {}
   const candidates: MontreeTurnContext[] = [
     { ...context, reading },
     // 退化 1：丢掉顶层目录（可选、体积最大）

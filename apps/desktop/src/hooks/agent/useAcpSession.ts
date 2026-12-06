@@ -857,8 +857,13 @@ export function useAcpSession(workspaceRoot?: string) {
     async (payload: { text: string; prompt: AcpContentBlock[] }): Promise<boolean> => {
       const state = useAcpUiStore.getState()
       const sid = state.sessionId
+      const threadId = state.activeThreadId
       if (!sid || state.status !== 'connected') {
         toast.error('请先连接 Agent')
+        return false
+      }
+      if (!state.prompting) {
+        toast.error('当前没有进行中的回答，无需中途引导')
         return false
       }
       const result = await acpApi.steerSession({ sessionId: sid, prompt: payload.prompt })
@@ -866,12 +871,15 @@ export function useAcpSession(workspaceRoot?: string) {
         toast.error(result.error.message)
         return false
       }
-      const preview = payload.text.trim()
-      useAcpUiStore.getState().setProviderNotice({
-        kind: 'info',
-        message: preview ? `已注入中途引导：${preview}` : '已发送补充指令',
-        receivedAt: Date.now(),
-      })
+      const current = useAcpUiStore.getState()
+      if (current.status === 'connected' && current.sessionId === sid && current.activeThreadId === threadId) {
+        const preview = payload.text.trim()
+        current.setProviderNotice({
+          kind: 'info',
+          message: preview ? `已注入中途引导：${preview}` : '已发送补充指令',
+          receivedAt: Date.now(),
+        })
+      }
       toast.success('已注入补充引导')
       return true
     },

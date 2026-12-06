@@ -34,7 +34,7 @@ BeUI 来源为 `https://beui.dev/r/` 下 message-bubble、streaming-response、a
 
 | 文件 | 功能 |
 |------|------|
-| `AgentMessageList` | 消息列表宿主薄适配（C6）：只保留包 feed/宿主元数据订阅、滚动快照落盘、空态/usage 文案、业务槽位（`ToolBusinessResult`/`AgentPlanCard`）、权限执行、章节/批注/恢复/生成式/编辑/引用回调、右键外壳与外部 ref；通用编排（assistant-ui runtime/viewport、历史窗口与分页、时间线/气泡编排、贴底跟滚/上滑保持/滚动恢复、回到底部、运行状态行）由 `@yitom/chat-ui` 的 `ChatMessageList` 实现，切线程改 `key` 重挂载 |
+| `AgentMessageList` | 消息列表宿主薄适配（C6）：只保留包 feed/宿主元数据订阅、滚动快照落盘、空态/usage 文案、业务槽位（`ToolBusinessResult`/`AgentPlanCard`/`renderInlineGenUi` 注入 `GenUiPersistActions`）、权限执行、章节/批注/恢复/生成式/编辑/引用回调、右键外壳与外部 ref；通用编排（assistant-ui runtime/viewport、历史窗口与分页、时间线/气泡编排、贴底跟滚/上滑保持/滚动恢复、回到底部、运行状态行）由 `@yitom/chat-ui` 的 `ChatMessageList` 实现，切线程改 `key` 重挂载 |
 | `AgentContextMenu` | 聊天/输入框右键：选区快照、复制原文、引用草稿、剪切/粘贴文本/全选与回底；异步编辑校验线程与当前草稿 |
 | `chat/AgentMessageList.test.ts` | 宿主接线回归（包 feed 渲染、空态、图表业务槽单次渲染、孤立审批单次、章节点选回调、ref/右键接线、滚动快照按线程落盘；`formatUsageText` 纯函数） |
 | `chat/AgentWorkLog.test.ts` | 结果入口组件回归（单次渲染、失败摘要、审批外置；工作记录行为已随宿主适配器退出，由包侧工作记录测试覆盖） |
@@ -55,7 +55,8 @@ BeUI 来源为 `https://beui.dev/r/` 下 message-bubble、streaming-response、a
 | 文件 | 功能 |
 |------|------|
 | `AgentToolCallCard` | 通用工具 UI（社区 `ai-elements/Tool` 折叠外壳 + Montree 状态/中文标题映射；运行/成功/失败默认收起，保留用户展开选择；失败摘要行内可见、提议恢复操作在折叠外；审批经 `ToolApprovalSlot` 外挂且唯一；`detailsOnly` 让工作记录一次点击直接查看详情；`suppressBusinessResult`/`bare` 供结果入口复用过程行，业务卡不双挂；工作记录行目标 chip pill 借 Beautiful UI ToolChips 语法）（已迁 `@yitom/chat-ui`，见包内 `agent-tool-call-card`；`pending` 改 prop + `onRespond` 回宿主，恢复操作改 `onRecoverChapter/onPromptSelectText` + `navFlatIndex`，业务卡改 `businessResultSlot`；宿主 `AgentMessageList` 传原 store 值与 `ToolBusinessResult` 槽） |
-| `ToolBusinessResult` | 阅读业务结果渲染（图表/跨章互引/内容审计/章节建议/章节比较/HTML Artifact/思维导图/声明式 GenUI 卡/MCP Apps 宿主卡/生成式 UI 卡 + 知识卡片沉淀/原文定位；`compactResults` 下图表默认紧凑预览；思维导图快照交给 `MindmapPresentCard`，其余 HTML Artifact 走隔离 iframe；`gen-ui` 经 `@yitom/chat-ui` 的 `GenUiCardLazy` 渲染 19 类组件与零依赖 SVG 图表；`mcp-app` 经 `McpAppCardLazy` 承载 SEP-1865 `ui://` 沙箱交互应用与实时主题同步；`component-ui` 经 `ComponentUiCardLazy` 渲染，选择提交与定位回调透传） |
+| `ToolBusinessResult` | 阅读业务结果渲染（图表/跨章互引/内容审计/章节建议/章节比较/HTML Artifact/思维导图/声明式 GenUI 卡/MCP Apps 宿主卡/生成式 UI 卡 + 知识卡片沉淀/原文定位；`compactResults` 下图表默认紧凑预览；思维导图快照交给 `MindmapPresentCard`，其余 HTML Artifact 走隔离 iframe；`gen-ui` 经 `@yitom/chat-ui` 的 `GenUiCardLazy` 渲染 25 类组件与零依赖 SVG 图表并复用 `GenUiPersistActions`；`mcp-app` 经 `McpAppCardLazy` 承载 SEP-1865 `ui://` 沙箱交互应用与实时主题同步；`component-ui` 经 `ComponentUiCardLazy` 渲染，选择提交与定位回调透传） |
+| `GenUiPersistActions` | 声明式 GenUI 卡片头部的持久化操作组（复制结构化 Markdown / 插入当前打开文本 / 存为本书知识卡片），同时服务于 `ToolBusinessResult` 与 `AgentMessageList` 内联 ` ```gen-ui ` 流式卡片 |
 | `MindmapPresentCard` / `.test.ts` | 对话内思维导图卡：把 `mindmap-artifact` 还原的大纲交给懒加载 `MarkmapBlock`（树布局、自动 fit、缩放拖拽、节点折叠、全屏、导出 SVG），解析失败时由 `ToolBusinessResult` 回退 `HtmlArtifactCard` |
 | `generative/ComponentUiCard` + `.lazy` + `.test.ts` | 生成式 UI 卡（官方 `GenerativeUIRender` + 白名单 Card/Row/Column/Text/Select/Button/Evidence，shadcn/主题复用；本地选择态按结果 ID 隔离；提交/定位只经宿主回调；未知组件 Fallback + 卡内错误边界；懒加载约 7KB，首屏不进包。详见 `generative/README.md`）（M3d 已迁 `@yitom/chat-ui`，见包内 `component-ui-card`；宿主 `ToolBusinessResult`/`MarkdownArtifact` 改引 barrel，props 零增） |
 | `ChapterComparisonCard` / `.test.ts` | 章节比较卡（章节筛选、证据展开、原文定位；按结果 ID 隔离局部状态；已从通用 `@yitom/chat-ui` 迁回 Montree 宿主） |

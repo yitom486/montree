@@ -531,7 +531,7 @@ type ConnectPayload = {
   codeMode?: boolean
   /** Montree MCP 沙箱工具编排模式（off / read-only / full）。 */
   mcpCodeMode?: MontreeMcpCodeMode
-  /** 是否开启通用生成式 UI（默认关闭）。 */
+  /** 是否开启通用生成式 UI（默认开启）。 */
   generativeUiEnabled?: boolean
   /** Antigravity 下是否同时放行 Montree 写入类 MCP 工具（只读默认免确认）。 */
   antigravityTrustMontreeMcp?: boolean
@@ -586,6 +586,7 @@ type AcpConnectReadyResultWithCodeMode = Extract<AcpConnectResult, { phase: 'rea
 type AcpConnectResultWithCodeMode = AcpConnectResult & AcpConnectExtraFields
 
 const connectionQueues = new WeakMap<AcpContext, Promise<unknown>>()
+const connectRequestSeqs = new WeakMap<AcpContext, number>()
 const pendingConnections = new WeakMap<AcpContext, { key: string; promise: Promise<Result<AcpConnectResultWithCodeMode, AppError>> }>()
 
 function enqueueConnection<T>(operation: () => Promise<T>): Promise<T> {
@@ -601,9 +602,16 @@ export function connectAcp(payload: ConnectPayload): Promise<Result<AcpConnectRe
   const key = JSON.stringify([payload.runtimeId, payload.cwd, payload.resumeSessionId, payload.hasLocalHistory, payload.codeMode === true, normalizeMontreeMcpCodeMode(payload.mcpCodeMode), normalizeMontreeGenerativeUiEnabled(payload.generativeUiEnabled), payload.antigravityTrustMontreeMcp === true])
   const pending = pendingConnections.get(context)
   if (pending?.key === key) return pending.promise
-  const gen = ++acpState.connectGeneration
-  cancelMcpRecovery()
-  const promise = enqueueConnection(() => connectAcpAttempt(payload, gen))
+  const requestSeq = (connectRequestSeqs.get(context) ?? 0) + 1
+  connectRequestSeqs.set(context, requestSeq)
+  const busy = acpState.activePromptSessionId !== null
+  const gen = busy ? acpState.connectGeneration : ++acpState.connectGeneration
+  if (!busy) {
+    cancelMcpRecovery()
+  }
+  const promise = enqueueConnection(() =>
+    connectAcpAttempt(payload, gen, true, undefined, { committed: !busy, requestSeq }),
+  )
   pendingConnections.set(context, { key, promise })
   void promise.finally(() => { if (pendingConnections.get(context)?.promise === promise) pendingConnections.delete(context) }).catch(() => undefined)
   return promise
@@ -659,12 +667,21 @@ export function restartAcpForMcp(input: McpProcessRestartInput): Promise<void> {
   })
 }
 
-async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm = true,
-  recovery?: McpProcessRestartInput): Promise<Result<AcpConnectResultWithCodeMode, AppError>> {
+async function connectAcpAttempt(
+  payload: ConnectPayload,
+  initialGen: number,
+  allowWarm = true,
+  recovery?: McpProcessRestartInput,
+  options?: { committed: boolean; requestSeq?: number },
+): Promise<Result<AcpConnectResultWithCodeMode, AppError>> {
+  let gen = initialGen
+  let committed = options?.committed ?? true
+  const isSuperseded = () =>
+    gen !== acpState.connectGeneration
+    || (options?.requestSeq !== undefined && connectRequestSeqs.get(currentAcpContext()) !== options.requestSeq)
+
   if (currentAcpContext().closed) return err({ code: 'ACP_NOT_CONNECTED', message: 'Agent 所属窗口已关闭' })
-  if (gen !== acpState.connectGeneration) return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
-  acpState.pendingCodeMode = payload.codeMode === true
-  acpState.codeModeSupported = false
+  if (isSuperseded()) return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
   // spawn 模板一律取自 findBuiltinAcpRuntime（经 resolveRuntimeTemplate），
   // 禁写死 codex bunx；command/args 缺失即判错，不触达 spawn。
   let runtime = resolveRuntimeTemplate(payload.runtimeId)
@@ -673,8 +690,6 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
   }
   const antigravity = runtime.id === 'antigravity-cli' || runtime.id === 'agy'
 
-  // 新连接开始即 disarm：旧 load 的定居窗口到此结束，后续 updates 均为新连接的真实增量
-  disarmSuppressSettle()
   console.info('[acp] connect start', {
     gen,
     runtimeId: payload.runtimeId,
@@ -730,6 +745,16 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
       return err({ code: 'ACP_PROTOCOL_ERROR', message: 'Agent 正在回答，规则更新将在回答结束后重新连接时应用' })
     }
   }
+  if (isSuperseded()) {
+    return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
+  }
+  if (!committed) {
+    gen = ++acpState.connectGeneration
+    committed = true
+    cancelMcpRecovery()
+  }
+  // 新连接开始即 disarm：旧 load 的定居窗口到此结束，后续 updates 均为新连接的真实增量
+  disarmSuppressSettle()
   logAcpDiagnostic('acp.binding.prepared', describeBindingForLog({
     runtimeId: runtime.id,
     mode: 'compatibility',
@@ -755,6 +780,7 @@ async function connectAcpAttempt(payload: ConnectPayload, gen: number, allowWarm
   acpState.runtimeId = runtime.id
   acpState.dialect = adapter.dialect ?? null
   acpState.pendingCodeMode = payload.codeMode === true
+  acpState.codeModeSupported = false
   acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(payload.mcpCodeMode)
   acpState.generativeUiEnabled = normalizeMontreeGenerativeUiEnabled(payload.generativeUiEnabled)
   acpState.antigravityTrustMontreeWrites = payload.antigravityTrustMontreeMcp === true
