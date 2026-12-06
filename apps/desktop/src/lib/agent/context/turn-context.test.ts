@@ -115,11 +115,14 @@ describe('MONTREE_STATIC_SKILL', () => {
 
   it('明确禁止 Agent 自行解析电子书，并区分纯文本走原生读', () => {
     expect(MONTREE_STATIC_SKILL).toContain('.epub')
+    expect(MONTREE_STATIC_SKILL).toContain('## Role & style')
+    expect(MONTREE_STATIC_SKILL).toContain('learning mentor')
     expect(MONTREE_STATIC_SKILL).toContain('turn-context')
     expect(MONTREE_STATIC_SKILL).toContain('Soft cues')
     expect(MONTREE_STATIC_SKILL).toContain('Native workspace tools')
     expect(MONTREE_STATIC_SKILL).toContain('No user workspace folder')
     expect(MONTREE_STATIC_SKILL).toContain('Do **not** call tools only to "prove"')
+    expect(MONTREE_STATIC_SKILL).toContain('reading/retrieval; generative UI stays encouraged')
     expect(MONTREE_STATIC_SKILL).toContain('montree_read')
     expect(MONTREE_STATIC_SKILL).toContain('local `.html`')
     expect(MONTREE_STATIC_SKILL).toContain('do not read the `.html` source with native file tools')
@@ -128,6 +131,7 @@ describe('MONTREE_STATIC_SKILL', () => {
     expect(MONTREE_STATIC_SKILL).toContain('Chapter-level highlighting')
     expect(MONTREE_STATIC_SKILL).toContain('Reply rendering')
     expect(MONTREE_STATIC_SKILL).toContain('generative UI')
+    expect(MONTREE_STATIC_SKILL).toContain('proactively use generative UI')
     expect(MONTREE_STATIC_SKILL).toContain('generativeUi: true')
     expect(MONTREE_STATIC_SKILL).not.toContain('limited to charts')
     expect(MONTREE_STATIC_SKILL).toContain('without a tool call')

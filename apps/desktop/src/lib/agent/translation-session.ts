@@ -176,6 +176,13 @@ export async function sendTranslationPrompt(options: {
   }, buildTranslationPrompt(text, options.targetLang))
   const translated = await stream.finish(first.reply)
   if (!translated) {
+    console.warn('[translation] empty-or-invalid-reply', {
+      runtimeId: options.runtimeId,
+      status: first.status,
+      replyChars: first.reply.length,
+      receivedText,
+      errorCode: first.errorCode,
+    })
     return {
       status: first.status === 'auth-required' ? 'auth-required' : 'failed',
       reply: '',

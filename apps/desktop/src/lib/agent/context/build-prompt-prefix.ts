@@ -26,9 +26,9 @@ import { getReaderViewportRect } from './reader-visual-context'
  * 每次 session/prompt 的前缀：静态 Skill（可被上游缓存） + 可选的 turn-context。
  * 这些块不会进入本地聊天时间线，用户看不到。
  *
- * mode === 'native' 时静态块（首轮 Skill、每轮工具概览/交互偏好、周期渲染
- * 速览）全部省略——它们已由原生 developer_instructions 下发；
- * 动态 turn-context 照常发送。缺席/compatibility 保持原有行为。
+ * mode === 'native' 时省略首轮静态 Skill 与每轮工具概览/交互偏好——它们已由原生 developer_instructions 下发；
+ * 开启生成式 UI 时仍保留每 N 轮一次的轻量渲染速览刷新（防长会话压缩遗忘），以及动态
+ * turn-context / ui-context。缺席/compatibility 保持原有行为。
  */
 export function buildMontreePromptPrefix(
   threadId: string,
@@ -56,9 +56,9 @@ export function buildMontreePromptPrefix(
 
   // 长会话渲染速览：每隔 N 轮重贴一次（回放清洗据外层标记剥离，不污染时间线）。
   // 与 turn-context 相互独立；计数按线程，见 render-hint-refresh。
-  // 计数每轮照常推进（native 也推进，切回兼容不断档）；贴块与否按模式与开关切。
+  // 前 N-1 轮静默以保护原生提示词前缀缓存，第 N 轮在开启生成式 UI 时（含 native）重贴提醒。
   const refreshDue = shouldRefreshRenderHint(threadId)
-  if (!native && generativeUiEnabled && refreshDue) {
+  if (generativeUiEnabled && refreshDue) {
     blocks.push({
       type: 'text',
       text: `${MONTREE_BOOTSTRAP_OPEN_TAG}\n${MONTREE_RENDER_HINT_REFRESH}\n${MONTREE_BOOTSTRAP_CLOSE_TAG}`,

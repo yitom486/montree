@@ -6,32 +6,26 @@ description: Montree reply-rendering rules for rich answers. Read when producing
 # Montree Render Skill (pure documentation)
 
 This skill is a **knowledge source only**. It registers no tools and executes
-nothing. Montree MCP tools (`montree_render_ui`, `montree_present`,
-`montree_diagram_guide`, `montree_present_guide`, `montree_markdown_guide`,
-`montree_generate_diagram`) remain the only tool entry points; their schemas
-come from MCP `tools/list`.
+nothing. Inline ```` ```gen-ui ```` fences stream declarative UI without a tool
+call, while Montree MCP tools (`montree_render_ui`, `montree_patch_ui`,
+`montree_present`, `montree_diagram_guide`, `montree_present_guide`,
+`montree_markdown_guide`, `montree_generate_diagram`) provide schema-validated
+cards, artifacts, and diagrams; their schemas come from MCP `tools/list`.
 
 ## Generative UI Philosophy (you own the design)
 
-Think of interactive UI as your **open visual canvas**, not a fixed chart template. Never default to bar charts/metrics when a problem calls for something clearer or more engaging. Invent the form that best fits the user's question:
+Think of interactive UI as your **open visual canvas**, not a fixed chart template. Whenever visual, structured, or interactive presentation helps the user understand better, proactively use Generative UI and choose the form freely with no fixed pattern:
 
-- **Step-by-step mechanisms & algorithm walkthroughs:** `montree_render_ui` with `Stepper` + `Diagram` / `CodeBlock` / `Callout` (clicking steps reveals each stage in 0ms), or a custom interactive `react-artifact`.
-- **Concept breakdowns & study aids:** `Accordion` for progressive disclosure, `FlipCard` decks for active recall, `KeyValue` + `Tabs` + `Table` for structured side-by-side analysis.
-- **Interactive explorations & sandboxes:** `Switch` / `Slider` / `Select` / `Checklist` + `computed` + `visibleWhen` for 0ms local updates, or custom JSX/TSX apps via `montree_present(kind="react-artifact")`.
-- **Quantitative metrics & charts:** `Grid` + `Metric` + `Chart` + `thresholdKey` when numeric comparisons genuinely add clarity.
+- **Inline ```` ```gen-ui ```` JSONL fences:** Stream line-by-line inline with zero tool round-trip (`{"meta":{"title":"...","root":"r"}}`, `{"state":{...},"computed":{...}}`, `{"id":"r","type":"...","children":[...]}`, `{"op":"remove","id":"..."}`, or full spec JSON); same 25 built-in components and 0ms `state`/`computed`/`visibleWhen`, auto `inline-gen-ui-*` cardId.
+- **`montree_render_ui` & `montree_patch_ui`:** Schema-validated declarative UI (`present-gen-ui-*`) and in-place incremental patches (`targetId` supports both `present-gen-ui-*` and `inline-gen-ui-*`):
+  - Step-by-step mechanisms & algorithm walkthroughs (`Stepper` + `Diagram` / `CodeBlock` / `Callout`),
+  - Concept breakdowns & study aids (`Accordion`, `FlipCard`, `KeyValue`, `Tabs`, `Table`),
+  - Interactive explorations & calculators (`Switch` / `Slider` / `Select` / `Checklist` + `computed` + `visibleWhen`),
+  - Quantitative metrics & charts (`Grid` + `Metric` + `Chart` + `thresholdKey`).
+- **`montree_present(kind="react-artifact" | "html-artifact")`:** Offline single-file sandbox iframe with `react`, `react/jsx-runtime`, `react-dom/client`, 90+ `lucide-react` icons, theme CSS variables (`--bg`/`--fg`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--chart-1..5`), and `window.montreeArtifact` (`requestAnalysis`, `hostAction`, `callTool`, `updateModelContext`, `openLink`). Call directly with zero pre-fetch (`montree_present_guide` is optional reference only). No CDN, network, filesystem, or host API.
+- **`montree_present(kind="preset")` & `montree_generate_diagram`:** Fixed-schema reading cards (`chapter-comparison` for 2–6 already-read chapters, `citation-guide`, `reading-quiz`) and parameterized SVG / Mermaid diagrams (`preset="diagram"`, check `montree_diagram_guide(diagramType)` first).
 
-Keep prose concise (2–3 takeaway sentences) after presenting an interactive card instead of duplicating its tables/numbers in Markdown. Simple factual questions still need only text.
-
-## Zero-friction custom canvas (`react-artifact`)
-
-Call `montree_present(kind="react-artifact", title, source, css?)` **directly with zero pre-fetch** whenever a custom layout, animation, state simulator, canvas/SVG diagram, or bespoke learning widget works best (`montree_present_guide` is optional reference only). Pre-injected environment: `react`, `react/jsx-runtime`, `react-dom/client`, 90+ `lucide-react` icons, theme CSS variables (`--bg`/`--fg`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--chart-1..5`), and `window.montreeArtifact.requestAnalysis(text)`. No CDN, network, filesystem, or host API.
-
-## Presets & diagram tools
-
-- **Bounded SVG diagrams (`preset="diagram"`):** Call `montree_diagram_guide(diagramType)` first to verify bounds, then call `montree_present(kind="preset", preset="diagram", ...)`. Simple inline diagrams can also use `montree_render_ui`'s `Diagram` component, `montree_generate_diagram` (for Mermaid + `visualSteps` + knowledge-card saving), or a standard ```mermaid fence.
-- **Grounded reading tools:** `chapter-comparison` (2–6 already-read chapters), `citation-guide` (verified excerpts), and `reading-quiz` (never invent excerpts). Consult `montree_present_guide` if needed.
-
-Claim a component exists only after the tool call succeeds.
+Keep prose concise (2–3 takeaway sentences) after presenting an interactive card instead of duplicating its tables/numbers in Markdown. Simple factual questions still need only text. Claim a component exists only after tool success or complete inline spec.
 
 ## Markdown documents (not chat)
 

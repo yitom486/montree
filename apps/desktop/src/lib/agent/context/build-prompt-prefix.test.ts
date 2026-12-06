@@ -150,4 +150,32 @@ describe('buildMontreePromptPrefix 会话模式', () => {
       resetTurnContextTracker(tid)
     }
   })
+
+  it('native 模式在开启生成式 UI 时前 9 轮静默，第 10 轮保留轻量渲染速览刷新；关闭时始终不发', () => {
+    const onId = 'prefix-native-refresh-on'
+    const offId = 'prefix-native-refresh-off'
+    try {
+      for (let turn = 1; turn <= 10; turn += 1) {
+        const text = joined(buildMontreePromptPrefix(onId, { mode: 'native', generativeUiEnabled: true }))
+        expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
+        expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+        if (turn < 10) {
+          expect(text).not.toContain('<montree-bootstrap>')
+          expect(text).not.toContain(MONTREE_RENDER_HINT_REFRESH)
+        } else {
+          expect(text).toContain('<montree-bootstrap>')
+          expect(text.split(MONTREE_RENDER_HINT_REFRESH).length - 1).toBe(1)
+        }
+
+        const offText = joined(buildMontreePromptPrefix(offId, { mode: 'native', generativeUiEnabled: false }))
+        expect(offText).not.toContain(MONTREE_RENDER_HINT_REFRESH)
+        expect(offText).not.toContain('<montree-bootstrap>')
+      }
+    } finally {
+      resetRenderHintRefresh(onId)
+      resetRenderHintRefresh(offId)
+      resetTurnContextTracker(onId)
+      resetTurnContextTracker(offId)
+    }
+  })
 })

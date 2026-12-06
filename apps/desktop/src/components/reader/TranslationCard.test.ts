@@ -77,7 +77,11 @@ describe('TranslationCard UI enhancements', () => {
     expect(dialog?.querySelector('section[aria-label="关键短语"]')).not.toBeNull()
     expect(dialog?.querySelector('section[aria-label="专有名词"]')).not.toBeNull()
 
-    // Hover phrase row -> source excerpt span highlights
+    // Hover phrase row -> source excerpt span highlights without height or font-weight reflow
+    const excerpt = dialog?.querySelector('[data-testid="translation-source-excerpt"]') as HTMLElement | null
+    expect(excerpt?.className).toContain('line-clamp-4')
+    expect(excerpt?.className).not.toContain('line-clamp-2')
+
     const phraseRow = dialog?.querySelector('[data-translation-item="called the plaintext"]') as HTMLElement | null
     const sourcePhrase = dialog?.querySelector('[data-translation-match="called the plaintext"]') as HTMLElement | null
     expect(phraseRow).not.toBeNull()
@@ -87,12 +91,16 @@ describe('TranslationCard UI enhancements', () => {
       phraseRow!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     })
     expect(sourcePhrase?.getAttribute('data-highlighted')).toBe('true')
+    expect(sourcePhrase?.className).toContain('bg-primary/15')
+    expect(sourcePhrase?.className).not.toContain('font-medium')
+    expect(excerpt?.className).toContain('line-clamp-4')
     expect(phraseRow?.getAttribute('data-highlighted')).toBe('true')
 
     await act(async () => {
       phraseRow!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
     })
     expect(sourcePhrase?.getAttribute('data-highlighted')).toBeNull()
+    expect(excerpt?.className).toContain('line-clamp-4')
 
     // Hover source term span -> compact term pill highlights
     const sourceTerm = dialog?.querySelector('[data-translation-match="enc"]') as HTMLElement | null

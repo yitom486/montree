@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, BookmarkPlus, Check, Copy, Loader2, MessageSquarePlus, RefreshCw, X } from 'lucide-react'
 import {
   AssistantRuntimeProvider,
@@ -45,6 +45,48 @@ function TranslationMessage() {
 }
 
 const TRANSLATION_MESSAGE_COMPONENTS = { Message: TranslationMessage }
+
+type TranslationMessageItem = {
+  id: string
+  role: 'assistant'
+  content: [{ type: 'text'; text: string }]
+}
+
+const convertTranslationMessage = (message: TranslationMessageItem) => message
+const noopAsync = async () => {}
+
+const TranslationBody = memo(function TranslationBody({
+  text,
+  isRunning,
+}: {
+  text: string
+  isRunning: boolean
+}) {
+  const messages = useMemo<TranslationMessageItem[]>(
+    () => [
+      {
+        id: 'translation',
+        role: 'assistant',
+        content: [{ type: 'text', text }],
+      },
+    ],
+    [text],
+  )
+  const runtime = useExternalStoreRuntime({
+    messages,
+    convertMessage: convertTranslationMessage,
+    isRunning,
+    onNew: noopAsync,
+    onCancel: noopAsync,
+  })
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <ThreadPrimitive.Root>
+        <ThreadPrimitive.MessageByIndex index={0} components={TRANSLATION_MESSAGE_COMPONENTS} />
+      </ThreadPrimitive.Root>
+    </AssistantRuntimeProvider>
+  )
+})
 
 export function TranslationCard({
   translation,
@@ -93,24 +135,6 @@ export function TranslationCard({
       ),
     [translation.sourceText, translation.details?.phrases, translation.details?.terms],
   )
-
-  const messages = useMemo(
-    () => [
-      {
-        id: 'translation',
-        role: 'assistant' as const,
-        content: [{ type: 'text' as const, text: translation.text }],
-      },
-    ],
-    [translation.text],
-  )
-  const runtime = useExternalStoreRuntime({
-    messages,
-    convertMessage: (message) => message,
-    isRunning: translation.phase === 'recognizing' || translation.phase === 'preparing' || translation.phase === 'streaming',
-    onNew: async () => {},
-    onCancel: async () => {},
-  })
 
   const handleCopy = () => {
     onCopy()
@@ -163,10 +187,7 @@ export function TranslationCard({
         className="min-h-0 space-y-2.5 overflow-y-auto px-3 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
         <p
           data-testid="translation-source-excerpt"
-          className={cn(
-            'border-l-2 border-border/70 pl-2 text-[11px] leading-relaxed text-muted-foreground',
-            activeMatchKey ? 'line-clamp-4' : 'line-clamp-2',
-          )}
+          className="line-clamp-4 border-l-2 border-border/70 pl-2 text-[11px] leading-relaxed text-muted-foreground"
         >
           {sourceSegments.map((segment, index) => {
             if (!segment.matchKey) {
@@ -184,7 +205,7 @@ export function TranslationCard({
                 onClick={() => togglePin(matchKey)}
                 className={cn(
                   'cursor-pointer rounded-sm px-0.5 underline decoration-dotted decoration-primary/45 underline-offset-2 transition-colors',
-                  isMatched && 'bg-primary/15 font-medium text-foreground decoration-primary',
+                  isMatched && 'bg-primary/15 text-foreground decoration-solid decoration-primary',
                 )}
               >
                 {segment.text}
@@ -201,11 +222,10 @@ export function TranslationCard({
         ) : translation.phase === 'error' ? (
           <p className="whitespace-pre-line py-1 text-xs leading-relaxed text-destructive">{translation.error || '翻译失败，请重试'}</p>
         ) : (
-          <AssistantRuntimeProvider runtime={runtime}>
-            <ThreadPrimitive.Root>
-              <ThreadPrimitive.MessageByIndex index={0} components={TRANSLATION_MESSAGE_COMPONENTS} />
-            </ThreadPrimitive.Root>
-          </AssistantRuntimeProvider>
+          <TranslationBody
+            text={translation.text}
+            isRunning={translation.phase === 'streaming'}
+          />
         )}
         {translation.phase === 'enriching' ? (
           <p role="status" className="text-xs text-muted-foreground">正在补充词句解读…</p>

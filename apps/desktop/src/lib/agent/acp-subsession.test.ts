@@ -388,3 +388,52 @@ describe('drainTrailingUpdates（prompt 应答先于尾部增量到达）', () =
     expect(Date.now() - started).toBeLessThan(1500)
   })
 })
+
+describe('并发 ensure 与在途会话保护', () => {
+  it('同一 purpose/key 并发调用 ensureSubsessionSession 只建一次会话并复用同一 sessionId', async () => {
+    let resolveNew!: (value: ReturnType<typeof ok<{ sessionId: string; configOptions: [] }>>) => void
+    mockedSessionNew.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveNew = resolve
+        }),
+    )
+    const opts = baseOpts({ purpose: 'translate', key: 'opencode:shared' })
+    const p1 = ensureSubsessionSession(opts)
+    const p2 = ensureSubsessionSession(opts)
+    await Promise.resolve()
+    await Promise.resolve()
+    resolveNew(ok({ sessionId: 'sid-shared', configOptions: [] }))
+    const [r1, r2] = await Promise.all([p1, p2])
+    expect(sidOf(r1)).toBe('sid-shared')
+    expect(sidOf(r2)).toBe('sid-shared')
+    expect(mockedSessionNew).toHaveBeenCalledTimes(1)
+  })
+
+  it('在途 prompt 期间即使 mapKey 被重置/覆盖，原 sessionId 的流式增量仍不丢失', async () => {
+    const deltas: string[] = []
+    mockedSessionNew.mockResolvedValueOnce(ok({ sessionId: 'sid-flight', configOptions: [] }))
+    mockedPrompt.mockImplementationOnce(async () => {
+      accumulateSubsessionUpdateFor('translate', 'sid-flight', {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '{"translation":"' },
+      })
+      resetSubsession('translate', 'opencode:race')
+      accumulateSubsessionUpdateFor('translate', 'sid-flight', {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '对手。"}' },
+      })
+      return ok({ stopReason: 'end_turn' })
+    })
+    const result = await sendSubsessionPrompt(
+      {
+        ...baseOpts({ purpose: 'translate', key: 'opencode:race' }),
+        onDelta: (delta) => deltas.push(delta),
+      },
+      'adversary.',
+    )
+    expect(result.status).toBe('ok')
+    expect(result.reply).toBe('{"translation":"对手。"}')
+    expect(deltas.join('')).toBe('{"translation":"对手。"}')
+  })
+})

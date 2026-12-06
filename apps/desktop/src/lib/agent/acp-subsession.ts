@@ -98,6 +98,12 @@ interface SubsessionEntry extends SubsessionPersistedState {
 }
 
 const entries = new Map<string, SubsessionEntry>()
+const pendingEnsures = new Map<string, Promise<SubsessionEnsureResult>>()
+const activePrompts = new Set<SubsessionEntry>()
+
+function collectSubsessionTargets(): SubsessionEntry[] {
+  return Array.from(new Set([...entries.values(), ...activePrompts.values()]))
+}
 
 
 function entryKey(purpose: string, key: string): string {
@@ -136,7 +142,7 @@ function resolvePreferredAgentCwd(): string | undefined {
 export function subsessionOwnsSessionId(sessionId: string): boolean {
   const sid = sessionId.trim()
   if (!sid) return false
-  for (const entry of entries.values()) {
+  for (const entry of collectSubsessionTargets()) {
     if (entry.isolated) continue
     if (entry.sessionId === sid) return true
   }
@@ -147,7 +153,7 @@ export function subsessionOwnsSessionId(sessionId: string): boolean {
 export function subsessionOwnsSessionFor(purpose: string, sessionId: string): boolean {
   const sid = sessionId.trim()
   if (!sid) return false
-  for (const entry of entries.values()) {
+  for (const entry of collectSubsessionTargets()) {
     if (entry.purpose === purpose && entry.sessionId === sid) return true
   }
   return false
@@ -258,7 +264,7 @@ export function accumulateSubsessionUpdate(
 ): void {
   const sid = sessionId.trim()
   if (!sid) return
-  for (const entry of entries.values()) {
+  for (const entry of collectSubsessionTargets()) {
     if (entry.isolated) continue
     if (entry.sessionId !== sid && !entry.prompting) continue
     const text = !update.sessionUpdate || update.sessionUpdate === 'agent_message_chunk' ? extractTextFromContent(update.content) : ''
@@ -280,7 +286,7 @@ export function accumulateSubsessionUpdateFor(
 ): void {
   const sid = sessionId.trim()
   if (!sid) return
-  for (const entry of entries.values()) {
+  for (const entry of collectSubsessionTargets()) {
     if (entry.purpose !== purpose) continue
     if (entry.isolated && !runtimeId) continue
     if (runtimeId && entry.runtimeId !== runtimeId) continue
@@ -297,7 +303,7 @@ export function accumulateSubsessionUpdateFor(
 
 /** 任一（或指定 purpose）entry.prompting */
 export function isSubsessionPrompting(purpose?: string): boolean {
-  for (const entry of entries.values()) {
+  for (const entry of collectSubsessionTargets()) {
     if (entry.isolated && purpose === undefined) continue
     if (purpose !== undefined && entry.purpose !== purpose) continue
     if (entry.prompting) return true
@@ -375,60 +381,84 @@ export async function ensureSubsessionSession(
 ): Promise<SubsessionEnsureResult> {
   const { purpose, key, rotation } = opts
   const mapKey = entryKey(purpose, key)
+  const alwaysNew = isAlwaysNew(rotation)
 
-  const transport = await (opts.ensureTransport ? opts.ensureTransport() : ensureAcpTransport(12000, opts.runtimeId))
-  if (transport !== 'connected') {
-    console.info(`[subsession] ensure:abort purpose=${purpose} key=${keyTail(key)} reason=${transport}`)
-    return { error: transport }
-  }
-  const now = Date.now()
-
-  // 内存 entry 未过期即复用（always-new 跳过内存与 store 的读路径）
-  if (!isAlwaysNew(rotation)) {
+  if (!alwaysNew) {
     const existing = entries.get(mapKey)
-    if (existing && !isEntryExpired(existing, rotation, now)) {
-      existing.lastUsedAt = now
+    if (existing && !isEntryExpired(existing, rotation, Date.now())) {
+      existing.lastUsedAt = Date.now()
       console.info(
         `[subsession] ensure:reuse purpose=${purpose} key=${keyTail(key)} session=${existing.sessionId.slice(0, 8)}`,
       )
       return { sessionId: existing.sessionId, configOptions: existing.configOptions, fresh: false }
     }
-    // store 有且未过期则 loadSession 复用（沿制卡逻辑），失败回落新建
-    if (opts.store) {
-      const stored = await opts.store.load(purpose, key)
-      if (
-        stored &&
-        now - stored.lastUsedAt <= rotation.idleMs &&
-        stored.promptCount < rotation.maxPrompts
-      ) {
-        const loaded = await (opts.client ?? acpApi).loadSession({
-          sessionId: stored.sessionId,
-          cwd: resolvePreferredAgentCwd(),
-          secondary: true,
-        })
-        if (isOk(loaded)) {
-          const configOptions = loaded.value.configOptions ?? []
-          entries.set(mapKey, {
-            purpose,
-            key,
+    const inflight = pendingEnsures.get(mapKey)
+    if (inflight) return inflight
+  }
+
+  const runEnsure = async (): Promise<SubsessionEnsureResult> => {
+    const transport = await (opts.ensureTransport ? opts.ensureTransport() : ensureAcpTransport(12000, opts.runtimeId))
+    if (transport !== 'connected') {
+      console.info(`[subsession] ensure:abort purpose=${purpose} key=${keyTail(key)} reason=${transport}`)
+      return { error: transport }
+    }
+    const now = Date.now()
+
+    // 内存 entry 未过期即复用（always-new 跳过内存与 store 的读路径）
+    if (!isAlwaysNew(rotation)) {
+      const existing = entries.get(mapKey)
+      if (existing && !isEntryExpired(existing, rotation, now)) {
+        existing.lastUsedAt = now
+        console.info(
+          `[subsession] ensure:reuse purpose=${purpose} key=${keyTail(key)} session=${existing.sessionId.slice(0, 8)}`,
+        )
+        return { sessionId: existing.sessionId, configOptions: existing.configOptions, fresh: false }
+      }
+      // store 有且未过期则 loadSession 复用（沿制卡逻辑），失败回落新建
+      if (opts.store) {
+        const stored = await opts.store.load(purpose, key)
+        if (
+          stored &&
+          now - stored.lastUsedAt <= rotation.idleMs &&
+          stored.promptCount < rotation.maxPrompts
+        ) {
+          const loaded = await (opts.client ?? acpApi).loadSession({
             sessionId: stored.sessionId,
-            promptCount: stored.promptCount,
-            lastUsedAt: now,
-            replyBuffer: '',
-            prompting: false,
-            fresh: false,
-            configOptions,
+            cwd: resolvePreferredAgentCwd(),
+            secondary: true,
           })
-          console.info(
-            `[subsession] ensure:load purpose=${purpose} key=${keyTail(key)} session=${stored.sessionId.slice(0, 8)}`,
-          )
-          return { sessionId: stored.sessionId, configOptions, fresh: false }
+          if (isOk(loaded)) {
+            const configOptions = loaded.value.configOptions ?? []
+            entries.set(mapKey, {
+              purpose,
+              key,
+              sessionId: stored.sessionId,
+              promptCount: stored.promptCount,
+              lastUsedAt: now,
+              replyBuffer: '',
+              prompting: false,
+              fresh: false,
+              configOptions,
+            })
+            console.info(
+              `[subsession] ensure:load purpose=${purpose} key=${keyTail(key)} session=${stored.sessionId.slice(0, 8)}`,
+            )
+            return { sessionId: stored.sessionId, configOptions, fresh: false }
+          }
         }
       }
     }
+
+    return createSubsessionSession(opts, mapKey, now)
   }
 
-  return createSubsessionSession(opts, mapKey, now)
+  if (alwaysNew) return runEnsure()
+
+  const task = runEnsure().finally(() => {
+    if (pendingEnsures.get(mapKey) === task) pendingEnsures.delete(mapKey)
+  })
+  pendingEnsures.set(mapKey, task)
+  return task
 }
 
 type PromptOnceResult =
@@ -462,6 +492,7 @@ async function promptOnce(
   entry.replyBuffer = ''
   entry.onDelta = opts.onDelta
   entry.prompting = true
+  activePrompts.add(entry)
   try {
     const attachments: ComposerAttachment[] = (opts.images ?? []).map((image) => ({
       id: image.id,
@@ -513,6 +544,7 @@ async function promptOnce(
   } finally {
     entry.prompting = false
     entry.onDelta = undefined
+    activePrompts.delete(entry)
   }
 }
 
@@ -598,13 +630,17 @@ export async function sendSubsessionPrompt(
 
 /** 删内存 entry（store 行保留，下次 ensure 覆盖） */
 export function resetSubsession(purpose: string, key: string): void {
-  entries.delete(entryKey(purpose, key))
+  const mapKey = entryKey(purpose, key)
+  entries.delete(mapKey)
+  pendingEnsures.delete(mapKey)
   useSubsessionProgressStore.getState().clearProgress(purpose)
 }
 
 /** 仅单测用，清空内存表 */
 export function clearSubsessionSessions(): void {
   entries.clear()
+  pendingEnsures.clear()
+  activePrompts.clear()
   useSubsessionProgressStore.setState({ progressByPurpose: {} })
 }
 

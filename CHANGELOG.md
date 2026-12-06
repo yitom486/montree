@@ -6,6 +6,13 @@
 
 ## [未发布]
 
+- **Agent 阅读学习导师人设、积极可视化引导与内置规则自动同步**：
+  - 在宿主静态规则（`MONTREE_STATIC_SKILL` / `AGENTS.md`）中新增「阅读与学习导师（`Role & style`）」双场景定位：阅读与概念学习场景优先以通俗语言、生活类比和原文案例讲清直觉与原理，编辑/工程场景保持干练精准；同时强化积极运用 Generative UI 形象化表达（不限定固定形态），并让 `native` 模式在长会话每 10 轮保留轻量渲染刷新；
+  - 升级 `initializeAgentResources`：应用启动与连接时按字节比对并原子刷新 `~/.montree/AGENTS.md` 与内置 `skills/montree-render/SKILL.md`（同步补齐内联 `gen-ui` 与 `montree_patch_ui` 说明），同时保留用户额外新增的自定义技能目录与符号链接安全边界。
+- **修复划词翻译并发丢流与卡片悬停跳动**：
+  - 修复 `acp-subsession` 中并发调用 `ensureSubsessionSession`（如设置页读取配置与划词翻译同时触发）创建双会话互相覆盖导致流式分片丢失、误报「翻译服务返回了无效结果」的竞态 Bug（新增 `pendingEnsures` 并发去重与 `activePrompts` 在途会话保活）；
+  - 优化 `TranslationCard` 交互流畅度：固定顶部原文摘要为 `line-clamp-4`、取消命中短语字重切换并抽离 `React.memo` 化的 `TranslationBody`，彻底消除悬停词条时的纵向/横向重排跳动与主译文运行时重建。
+
 ---
 
 ## [0.5.7] - 2026-12-06
