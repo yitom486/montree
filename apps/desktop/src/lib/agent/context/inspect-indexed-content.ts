@@ -122,12 +122,12 @@ export async function inspectIndexedContentForAgent(
   if (fingerprint) {
     const result = await resolved.callInspect(fingerprint, query, limit)
     if (!isOk(result)) throw new Error(result.error.message || '内容审计失败')
-    return JSON.stringify(result.value, null, 2)
+    return JSON.stringify(result.value)
   }
   // P3.1：无指纹 + EPUB/MOBI → 章节单元内存取证（不读库、不读工作区）
   const ebookUnits = resolved.getEbookUnits()
   if (ebookUnits) {
-    return JSON.stringify(await inspectEbookSections(ebookUnits, validQuery, validLimit), null, 2)
+    return JSON.stringify(await inspectEbookSections(ebookUnits, validQuery, validLimit))
   }
   // P3.2：在线网页文档 → 网页正文内存取证
   const webText = await resolved.getWebText?.()
@@ -141,17 +141,13 @@ export async function inspectIndexedContentForAgent(
         lineStart: hit.locator.lineStart,
       },
     }))
-    return JSON.stringify(
-      {
-        query: validQuery,
-        total: bufferResult.total,
-        truncated: bufferResult.truncated,
-        limit: validLimit,
-        hits: webHits,
-      },
-      null,
-      2,
-    )
+    return JSON.stringify({
+      query: validQuery,
+      total: bufferResult.total,
+      truncated: bufferResult.truncated,
+      limit: validLimit,
+      hits: webHits,
+    })
   }
   // P2.1：无指纹 + markdown 活动文档 → 检索编辑器内存
   const text = await resolved.getBufferText()
@@ -160,9 +156,9 @@ export async function inspectIndexedContentForAgent(
   // P2.2：有工作区根则合并其他已保存 markdown（buffer 在前，workspace 在后）；
   // 无根或检索失败都降级为纯内存结果，永不整次失败
   const workspaceRoot = resolved.getWorkspaceRoot()
-  if (!workspaceRoot) return JSON.stringify(bufferResult, null, 2)
+  if (!workspaceRoot) return JSON.stringify(bufferResult)
   const workspaceResult = await resolved.searchWorkspace(workspaceRoot, validQuery, activePath)
-  if (!isOk(workspaceResult)) return JSON.stringify(bufferResult, null, 2)
+  if (!isOk(workspaceResult)) return JSON.stringify(bufferResult)
   const pending = workspaceResult.value.hits.slice(
     0,
     Math.max(0, validLimit - bufferResult.hits.length),
@@ -187,9 +183,5 @@ export async function inspectIndexedContentForAgent(
   })
   const hits = [...bufferResult.hits, ...workspaceHits]
   const total = bufferResult.total + workspaceResult.value.total
-  return JSON.stringify(
-    { query: validQuery, total, truncated: hits.length < total, limit: validLimit, hits },
-    null,
-    2,
-  )
+  return JSON.stringify({ query: validQuery, total, truncated: hits.length < total, limit: validLimit, hits })
 }

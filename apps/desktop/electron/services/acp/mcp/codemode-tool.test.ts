@@ -338,6 +338,10 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       expect(readSnapshot).toHaveBeenLastCalledWith('search', { query: '关键词', limit: 8 })
       await client.callTool(argumentsFor("return await tools.montree_read({ scope: 'search', query: '关键词', limit: 20 })"))
       expect(readSnapshot).toHaveBeenLastCalledWith('search', { query: '关键词', limit: 20 })
+      await client.callTool(argumentsFor("return await tools.montree_read({ scope: 'toc' })"))
+      expect(readSnapshot).toHaveBeenLastCalledWith('toc.json', { full: true })
+      await client.callTool(argumentsFor("return await tools.montree_read({ scope: 'toc', flatIndex: 10 })"))
+      expect(readSnapshot).toHaveBeenLastCalledWith('toc.json', { flatIndex: 10 })
     })
   }, 20_000)
 

@@ -96,12 +96,16 @@ function parseMarkProposalArgs(args?: MontreeSnapshotArgs): MarkProposalPayload 
 
 /** 目录条目上限：整本书目录再大也不该一次灌满 Agent 上下文 */
 export const TOC_ENTRY_LIMIT = 600
+/** 目录自动折叠阈值：超过该条数时默认返回粗粒度顶层目录，按需用 flatIndex/query/maxLevel 展开 */
+export const TOC_AUTO_FOLD_THRESHOLD = 80
 
 export interface MontreeTocEntry {
   href?: string
   index: number
   level: number
   label: string
+  /** 折叠或筛选状态下该条目隐藏的后代条目数（可用 flatIndex 展开） */
+  childCount?: number
 }
 
 export interface MontreeTocSnapshot {
@@ -111,6 +115,10 @@ export interface MontreeTocSnapshot {
   /** 当前所在条目下标，未知为 -1 */
   currentIndex: number
   truncated: boolean
+  folded?: boolean
+  maxLevelReturned?: number
+  matchedCount?: number
+  hint?: string
   entries: MontreeTocEntry[]
 }
 
@@ -125,27 +133,226 @@ interface TocSourceUnit {
   level?: number
 }
 
+function compactTocHref(href?: string): string | undefined {
+  const trimmed = href?.trim()
+  if (!trimmed) return undefined
+  if (/^https?:\/\//i.test(trimmed) || /^\d+$/.test(trimmed)) return trimmed
+  return undefined
+}
+
+function computeDescendantCounts(units: readonly TocSourceUnit[]): number[] {
+  const counts = new Array<number>(units.length).fill(0)
+  const stack: number[] = []
+  for (let i = units.length - 1; i >= 0; i--) {
+    const level = units[i]!.level ?? 0
+    while (stack.length > 0 && (units[stack[stack.length - 1]!]!.level ?? 0) > level) {
+      stack.pop()
+    }
+    const nextIdx = stack.length > 0 ? stack[stack.length - 1]! : units.length
+    counts[i] = nextIdx - i - 1
+    stack.push(i)
+  }
+  return counts
+}
+
+export interface BuildFilteredTocOptions {
+  flatIndex?: number
+  query?: string
+  maxLevel?: number
+  full?: boolean
+  limit?: number
+}
+
+export interface BuildFilteredTocResult {
+  entries: MontreeTocEntry[]
+  truncated: boolean
+  folded?: boolean
+  maxLevelReturned?: number
+  matchedCount?: number
+  hint?: string
+}
+
+export function buildFilteredTocEntries(
+  units: readonly TocSourceUnit[],
+  options: BuildFilteredTocOptions = {},
+): BuildFilteredTocResult {
+  const limit =
+    typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+      ? Math.trunc(options.limit)
+      : TOC_ENTRY_LIMIT
+  const descendants = computeDescendantCounts(units)
+
+  const toEntry = (idx: number, hiddenChildren?: number): MontreeTocEntry => {
+    const unit = units[idx]!
+    const href = compactTocHref(unit.href)
+    return {
+      index: idx,
+      level: unit.level ?? 0,
+      label: unit.label,
+      ...(href ? { href } : {}),
+      ...(hiddenChildren && hiddenChildren > 0 ? { childCount: hiddenChildren } : {}),
+    }
+  }
+
+  const maxLevelOpt =
+    typeof options.maxLevel === 'number' && Number.isFinite(options.maxLevel) && options.maxLevel >= 0
+      ? Math.trunc(options.maxLevel)
+      : undefined
+
+  // 1) 指定章节子树展开（flatIndex）
+  if (typeof options.flatIndex === 'number' && Number.isFinite(options.flatIndex)) {
+    const idx = Math.trunc(options.flatIndex)
+    if (idx < 0 || idx >= units.length) {
+      throw new Error(`flatIndex 越界：有效范围 0..${Math.max(0, units.length - 1)}，收到 ${idx}`)
+    }
+    const end = idx + descendants[idx]!
+    const subtreeIndices: number[] = []
+    for (let k = idx; k <= end; k++) {
+      if (maxLevelOpt === undefined || (units[k]!.level ?? 0) <= maxLevelOpt) {
+        subtreeIndices.push(k)
+      }
+    }
+    const sliced = subtreeIndices.slice(0, limit)
+    const filteredDesc = maxLevelOpt !== undefined ? computeDescendantCounts(sliced.map((i) => units[i]!)) : null
+    const entries = sliced.map((origIdx, pos) =>
+      toEntry(origIdx, filteredDesc ? Math.max(0, descendants[origIdx]! - filteredDesc[pos]!) : undefined),
+    )
+    return {
+      entries,
+      truncated: subtreeIndices.length > limit,
+      folded: false,
+      ...(maxLevelOpt !== undefined ? { maxLevelReturned: maxLevelOpt } : {}),
+    }
+  }
+
+  // 2) 关键词过滤（query）
+  const query = typeof options.query === 'string' ? options.query.trim().toLowerCase() : ''
+  if (query) {
+    const matched: number[] = []
+    for (let i = 0; i < units.length; i++) {
+      const levelOk = maxLevelOpt === undefined || (units[i]!.level ?? 0) <= maxLevelOpt
+      if (levelOk && units[i]!.label.toLowerCase().includes(query)) {
+        matched.push(i)
+      }
+    }
+    const entries = matched.slice(0, limit).map((i) => toEntry(i, descendants[i]))
+    return {
+      entries,
+      truncated: matched.length > limit,
+      matchedCount: matched.length,
+      folded: false,
+    }
+  }
+
+  // 3) 显式最大层级过滤（maxLevel）
+  if (maxLevelOpt !== undefined) {
+    const matched: number[] = []
+    for (let i = 0; i < units.length; i++) {
+      if ((units[i]!.level ?? 0) <= maxLevelOpt) matched.push(i)
+    }
+    const sliced = matched.slice(0, limit)
+    const includedDesc = computeDescendantCounts(sliced.map((i) => units[i]!))
+    const entries = sliced.map((origIdx, pos) =>
+      toEntry(origIdx, Math.max(0, descendants[origIdx]! - includedDesc[pos]!)),
+    )
+    return {
+      entries,
+      truncated: matched.length > limit,
+      folded: entries.length < units.length,
+      maxLevelReturned: maxLevelOpt,
+    }
+  }
+
+  // 4) 显式 full=true 或小目录（<= 80 条）
+  if (options.full === true || units.length <= TOC_AUTO_FOLD_THRESHOLD) {
+    const entries = units.slice(0, limit).map((_, i) => toEntry(i))
+    return {
+      entries,
+      truncated: units.length > limit,
+      folded: false,
+    }
+  }
+
+  // 5) 自动分层折叠：找到能把条目数压在 TOC_AUTO_FOLD_THRESHOLD 以内的最深层级
+  const levels = Array.from(new Set(units.map((u) => u.level ?? 0))).sort((a, b) => a - b)
+  let cutoffLevel: number | undefined
+  for (const lv of levels) {
+    const count = units.reduce((acc, u) => acc + ((u.level ?? 0) <= lv ? 1 : 0), 0)
+    if (count <= TOC_AUTO_FOLD_THRESHOLD) cutoffLevel = lv
+    else break
+  }
+
+  if (cutoffLevel !== undefined) {
+    const matched: number[] = []
+    for (let i = 0; i < units.length; i++) {
+      if ((units[i]!.level ?? 0) <= cutoffLevel) matched.push(i)
+    }
+    const includedDesc = computeDescendantCounts(matched.map((i) => units[i]!))
+    const entries = matched.map((origIdx, pos) =>
+      toEntry(origIdx, Math.max(0, descendants[origIdx]! - includedDesc[pos]!)),
+    )
+    return {
+      entries,
+      truncated: false,
+      folded: true,
+      maxLevelReturned: cutoffLevel,
+      hint: `目录共 ${units.length} 条，已折叠至 level<=${cutoffLevel}（${entries.length} 条；childCount 为隐藏子条目数）。传 flatIndex 展开单章子目录、query 按标题筛选、maxLevel 调整深度，或传 full=true / 在 montree_codemode 中全量处理。`,
+    }
+  }
+
+  // 纯平铺单层超大目录（> 80 条且最低层级本身就超阈值）
+  const entries = units.slice(0, TOC_AUTO_FOLD_THRESHOLD).map((_, i) => toEntry(i))
+  return {
+    entries,
+    truncated: true,
+    folded: true,
+    hint: `目录共 ${units.length} 条（平铺无层级），已截断前 ${TOC_AUTO_FOLD_THRESHOLD} 条。请用 query 按标题筛选，或传 full=true / 在 montree_codemode 中全量处理。`,
+  }
+}
+
 export function buildTocEntries(
   units: readonly TocSourceUnit[],
   limit = TOC_ENTRY_LIMIT,
 ): { entries: MontreeTocEntry[]; truncated: boolean } {
-  const entries = units.slice(0, limit).map((unit, index) => ({
-    index,
-    level: unit.level ?? 0,
-    label: unit.label,
-    ...(unit.href ? { href: unit.href } : {}),
-  }))
-  return { entries, truncated: units.length > limit }
+  const { entries, truncated } = buildFilteredTocEntries(units, { full: true, limit })
+  return { entries, truncated }
 }
 
-function buildTocSnapshot(): MontreeTocSnapshot {
+function compactMarkForAgent(mark: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(mark)) {
+    if (value === null || value === undefined || value === '') continue
+    if (key === 'kindLabel') continue
+    if (key === 'text' && typeof mark.excerpt === 'string' && value === mark.excerpt) continue
+    out[key] = value
+  }
+  return out
+}
+
+function buildTocSnapshot(args?: MontreeSnapshotArgs): MontreeTocSnapshot {
   const document = collectActiveDocument()
+  const filterOpts: BuildFilteredTocOptions = {
+    ...(typeof args?.flatIndex === 'number' ? { flatIndex: args.flatIndex } : {}),
+    ...(typeof args?.query === 'string' ? { query: args.query } : {}),
+    ...(typeof args?.maxLevel === 'number' ? { maxLevel: args.maxLevel } : {}),
+    ...(args?.full === true ? { full: true } : {}),
+  }
   const provider = getReaderContentProvider()
   if (provider?.filePath === document?.path && provider?.getUnits) {
     const units = provider.getUnits()
-    const { entries, truncated } = buildTocEntries(units)
-    return { document, format: document?.kind ?? null, unitCount: units.length,
-      currentIndex: provider.getCurrentUnitIndex?.() ?? 0, truncated, entries }
+    const res = buildFilteredTocEntries(units, filterOpts)
+    return {
+      document,
+      format: document?.kind ?? null,
+      unitCount: units.length,
+      currentIndex: provider.getCurrentUnitIndex?.() ?? 0,
+      truncated: res.truncated,
+      ...(res.folded ? { folded: true } : {}),
+      ...(res.maxLevelReturned !== undefined ? { maxLevelReturned: res.maxLevelReturned } : {}),
+      ...(res.matchedCount !== undefined ? { matchedCount: res.matchedCount } : {}),
+      ...(res.hint ? { hint: res.hint } : {}),
+      entries: res.entries,
+    }
   }
   const reader = useReaderNavigationStore.getState()
   const sameFile = Boolean(document) && reader.filePath === document?.path
@@ -161,14 +368,18 @@ function buildTocSnapshot(): MontreeTocSnapshot {
     }
   }
 
-  const { entries, truncated } = buildTocEntries(reader.units)
+  const res = buildFilteredTocEntries(reader.units, filterOpts)
   return {
     document,
     format: reader.format,
     unitCount: reader.units.length,
     currentIndex: reader.nav.flatIndex,
-    truncated,
-    entries,
+    truncated: res.truncated,
+    ...(res.folded ? { folded: true } : {}),
+    ...(res.maxLevelReturned !== undefined ? { maxLevelReturned: res.maxLevelReturned } : {}),
+    ...(res.matchedCount !== undefined ? { matchedCount: res.matchedCount } : {}),
+    ...(res.hint ? { hint: res.hint } : {}),
+    entries: res.entries,
   }
 }
 
@@ -239,9 +450,9 @@ export async function resolveMontreeSnapshot(
       return JSON.stringify({ documentPath: provider.filePath, viewport: getReaderViewportRect() })
     }
     case 'toc.json':
-      return JSON.stringify(buildTocSnapshot(), null, 2)
+      return JSON.stringify(buildTocSnapshot(args))
     case 'focused.json':
-      return JSON.stringify(buildFocusedSnapshot(), null, 2)
+      return JSON.stringify(buildFocusedSnapshot())
     case 'chapter.txt': {
       const readOpts = args as { maxChars?: number; offset?: number } | undefined
       if (usesTextToolsForReader()) {
@@ -265,14 +476,14 @@ export async function resolveMontreeSnapshot(
       return text
     }
     case 'search':
-      return JSON.stringify(await searchReaderContent(args?.query ?? '', args?.limit, options), null, 2)
+      return JSON.stringify(await searchReaderContent(args?.query ?? '', args?.limit, options))
     case 'content-audit': {
       const audited = await inspectIndexedContentForAgent(args?.query ?? '', args?.limit)
       options?.signal?.throwIfAborted()
       return audited
     }
     case 'selection':
-      return JSON.stringify(await readSelectionWithContext(), null, 2)
+      return JSON.stringify(await readSelectionWithContext())
     case 'chapter': {
       const chapterArgs = args as { flatIndex?: number; title?: string; offset?: number; maxChars?: number } | undefined
       if (usesTextToolsForReader()) {
@@ -287,37 +498,41 @@ export async function resolveMontreeSnapshot(
           offset: chapterArgs?.offset,
           maxChars: chapterArgs?.maxChars,
         }),
-        null,
-        2,
       )
       options?.signal?.throwIfAborted()
       return chapterText
     }
-    case 'marks':
-      return JSON.stringify(
-        await listMarksForAgent({
-          filter:
-            args?.filter === 'highlights' ||
-            args?.filter === 'bookmarks' ||
-            args?.filter === 'all'
-              ? args.filter
-              : undefined,
-        }),
-        null,
-        2,
-      )
-    case 'highlights':
-      return JSON.stringify(await listHighlightsForAgent(), null, 2)
+    case 'marks': {
+      const listed = await listMarksForAgent({
+        filter:
+          args?.filter === 'highlights' ||
+          args?.filter === 'bookmarks' ||
+          args?.filter === 'all'
+            ? args.filter
+            : undefined,
+      })
+      return JSON.stringify({
+        ...listed,
+        marks: listed.marks.map((mark) => compactMarkForAgent(mark as Record<string, unknown>)),
+      })
+    }
+    case 'highlights': {
+      const res = await listHighlightsForAgent()
+      return JSON.stringify({
+        ...res,
+        highlights: res.highlights.map((mark) => compactMarkForAgent(mark as unknown as Record<string, unknown>)),
+      })
+    }
     case 'create-bookmark':
-      return JSON.stringify(await createBookmarkForAgent(), null, 2)
+      return JSON.stringify(await createBookmarkForAgent())
     case 'create-note':
     case 'propose-note':
-      return JSON.stringify(await createNoteForAgent(args?.note ?? ''), null, 2)
+      return JSON.stringify(await createNoteForAgent(args?.note ?? ''))
     case 'propose-mark': {
       const result = await proposeMarkAtForAgentResult(parseMarkProposalArgs(args))
       // 宿主从 MCP `_meta` 拿到的 ACP toolCallId 回显在结果里，聊天侧据此把提议卡挂到对应工具消息
       const toolCallId = typeof args?.toolCallId === 'string' && args.toolCallId ? args.toolCallId : null
-      return JSON.stringify(toolCallId && result && typeof result === 'object' ? { ...result, toolCallId } : result, null, 2)
+      return JSON.stringify(toolCallId && result && typeof result === 'object' ? { ...result, toolCallId } : result)
     }
     case 'suggest-chapters': {
       const chapters = Array.isArray(args?.chapters)
@@ -335,16 +550,16 @@ export async function resolveMontreeSnapshot(
             })
             .filter((row): row is { flatIndex: number; title: string; reason: string } => row !== null)
         : []
-      return JSON.stringify(await suggestChaptersForAgent(chapters), null, 2)
+      return JSON.stringify(await suggestChaptersForAgent(chapters))
     }
     case 'toc-draft-read': {
-      return JSON.stringify(readTocDraft() ?? { fingerprint: '', entries: [] }, null, 2)
+      return JSON.stringify(readTocDraft() ?? { fingerprint: '', entries: [] })
     }
     case 'present': {
       return buildPresentResult((args ?? {}) as Record<string, unknown>)
     }
     case 'toc-draft-write': {
-      return JSON.stringify(applyTocDraftWrite(args), null, 2)
+      return JSON.stringify(applyTocDraftWrite(args))
     }
     default: {
       const _exhaustive: never = resource

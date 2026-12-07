@@ -55,9 +55,9 @@ Context already in the thread is usually enough—**answer directly**; re-fetchi
 
 - **Open editable documents (Markdown/TXT/Typst/HTML source, DOCX, XLSX/CSV/TSV, PPTX):** Use Montree's loaded-document tools (\`montree_text_*\`, \`montree_docx_*\`, \`montree_table_*\`, \`montree_ppt_*\`, \`montree_document_undo\`/\`save\`) instead of native file edits—they preserve unsaved state, revisions, and coordinates. Use \`montree_text_propose\` for reviewable edits. Typst (\`format=typst\`) is plain text, not Markdown (\`montree_markdown_guide\` does not apply). Follow MCP descriptions for limits.
 - **Reader formats (\`.epub\` / \`.mobi\` / \`.azw3\` / \`.pdf\` / local \`.html\` / online docs):** Use Montree tools instead of parsing binaries/HTML. For local \`.html\`, use \`montree_read\` for visible text/headings—do not read the \`.html\` source with native file tools (use \`montree_text_read\`/\`edit\` only for its source buffer). If an online doc fetch fails, fall back to web fetch/search.
-- **No user workspace folder:** Do not list or write arbitrary disk files; loaded-document tools still work on the explicitly opened document at the user's request.
-- **Workspace & shell:** Native workspace tools remain appropriate for other workspace files, creating new files, shell, and Git (respect active mode/permissions; Montree's terminal panel is for the user, not your shell).
-- **Discovery & Code Mode:** High-frequency reads (\`montree_read\`, \`montree_get_selection\`, \`montree_capture_viewport\`) and interactive/proposal tools stay top-level; format-specific write tools mount dynamically by active document. Use \`montree_codemode\` (\`searchTools\`, \`describeTool\`, \`readResource("montree://guides/..." | "montree://document/...")\`, \`tools.<name>\`) for multi-step batching and deferred tools (\`montree_list_marks\`, \`montree_inspect_content\`, \`montree_cross_reference\`, \`montree_list_images\`, etc.). Only call \`montree_propose_mark\` when the user clearly asks.
+- **No user workspace folder:** Do not list or write arbitrary disk files; loaded-document tools still work on the open document if asked.
+- **Workspace & shell:** Native workspace tools are strictly for workspace engineering (other files, new files, build/test, Git; respect permissions; Montree's terminal is for the user). Never use local shell (\`bash\`/\`python\`/\`jq\`) or file reads on temp files to parse/filter Montree docs or \`montree_*\` results.
+- **Discovery & Code Mode:** Top reads (\`montree_read\`, \`montree_get_selection\`, \`montree_capture_viewport\`) & UI/proposal tools stay top-level; write tools mount per doc. Use \`montree_codemode\` (\`searchTools\`, \`describeTool\`, \`readResource("montree://guides/..."|"montree://document/...")\`, \`tools.<name>\`) for batching, deferred tools (\`montree_list_marks\`, \`montree_inspect_content\`, \`montree_cross_reference\`, \`montree_list_images\`), & JS-filtering large/truncated results (\`scope=toc\`, cross-chapter)—\`return\` the compact slice. Propose marks only if asked.
 
 ## Images and visual context
 
@@ -94,7 +94,7 @@ For interactive content embedded inside a Markdown file (not chat), read \`montr
  * Short per-turn tool index. Full descriptions and schemas come from MCP
  * tools/list and must not be duplicated in every prompt.
  */
-export const MONTREE_TOOL_OVERVIEW = `Use native file/shell tools for workspace files and Git; keep open unsaved documents on Montree tools. Check direct tools and \`montree_codemode\` (\`searchTools\`, \`describeTool\`, \`readResource\`, \`tools.<name>\`). Follow MCP tool descriptions for parameters and limits.`
+export const MONTREE_TOOL_OVERVIEW = `Use native file/shell tools for workspace files and Git; keep open unsaved documents on Montree tools. Check direct tools and \`montree_codemode\` (\`searchTools\`, \`describeTool\`, \`readResource\`, \`tools.<name>\`). Never use local shell/python to parse Montree docs or truncated montree_* outputs—filter inside montree_codemode. Follow MCP tool descriptions for parameters and limits.`
 
 /**
  * 长会话渲染速览：每隔 `RENDER_HINT_REFRESH_INTERVAL` 轮重贴一次（见

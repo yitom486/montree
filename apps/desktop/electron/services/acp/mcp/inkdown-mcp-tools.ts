@@ -79,7 +79,7 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
         },
         flatIndex: {
           type: 'number',
-          description: 'scope=chapter 时：目录 flatIndex（与 toc.entries[].index 一致）',
+          description: 'scope=chapter 时目标章节 index；scope=toc 时按该目录项展开子目录（与 entries[].index 一致）',
         },
         title: {
           type: 'string',
@@ -87,7 +87,16 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
         },
         query: {
           type: 'string',
-          description: 'scope=search 时：检索关键词（取自原文用词）',
+          description: 'scope=search 时全文关键词；scope=toc 时按标题筛选目录条目',
+        },
+        maxLevel: {
+          type: 'integer',
+          minimum: 0,
+          description: 'scope=toc 时：最大返回层级（0=仅一级章，1=章+节）',
+        },
+        full: {
+          type: 'boolean',
+          description: 'scope=toc 时：true=返回未折叠全量目录（最多 600 条）；长目录建议在 montree_codemode 中调用并 JS 过滤',
         },
       },
       required: ['scope'],
@@ -443,7 +452,22 @@ async function callInkdownRead(
 ): Promise<InkdownMcpToolResult> {
   switch (scope) {
     case 'toc': {
-      const text = await context.readSnapshot('toc.json')
+      const tocArgs = {
+        ...(typeof args?.flatIndex === 'number' && Number.isFinite(args.flatIndex)
+          ? { flatIndex: args.flatIndex }
+          : {}),
+        ...(typeof args?.query === 'string' && args.query.trim()
+          ? { query: args.query.trim() }
+          : {}),
+        ...(typeof args?.maxLevel === 'number' && Number.isFinite(args.maxLevel) && args.maxLevel >= 0
+          ? { maxLevel: Math.trunc(args.maxLevel) }
+          : {}),
+        ...(args?.full === true ? { full: true } : {}),
+      }
+      const text =
+        Object.keys(tocArgs).length > 0
+          ? await context.readSnapshot('toc.json', tocArgs)
+          : await context.readSnapshot('toc.json')
       return { content: [{ type: 'text', text }] }
     }
     case 'viewport': {
@@ -688,7 +712,7 @@ export async function callInkdownMcpTool(
         content: [
           {
             type: 'text',
-            text: JSON.stringify(payload, null, 2),
+            text: JSON.stringify(payload),
           },
         ],
       }
@@ -771,7 +795,7 @@ export async function callInkdownMcpTool(
           totalOccurrences,
           chapterDistribution,
         }
-        return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] }
       } catch {
         return { content: [{ type: 'text', text: rawText }] }
       }

@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildFilteredTocEntries,
+  buildTocEntries,
+  TOC_AUTO_FOLD_THRESHOLD,
+} from './virtual-fs-resolver'
+
+function makeMultiLevelToc(chapters = 20, subsPerChapter = 4, leavesPerSub = 4) {
+  const units: Array<{ label: string; level: number; href: string }> = []
+  for (let c = 1; c <= chapters; c++) {
+    units.push({ label: `第 ${c} 章 主题${c}`, level: 0, href: `OEBPS/ch${c}.xhtml` })
+    for (let s = 1; s <= subsPerChapter; s++) {
+      units.push({ label: `${c}.${s} 小节`, level: 1, href: `OEBPS/ch${c}.xhtml#s${s}` })
+      for (let l = 1; l <= leavesPerSub; l++) {
+        units.push({
+          label: `${c}.${s}.${l} 细分知识点`,
+          level: 2,
+          href: `OEBPS/ch${c}.xhtml#s${s}_${l}`,
+        })
+      }
+    }
+  }
+  return units
+}
+
+describe('buildFilteredTocEntries & payload compression', () => {
+  it('returns small TOC unfiltered and strips noisy internal EPUB paths while preserving PDF page and HTTP hrefs', () => {
+    const res = buildFilteredTocEntries([
+      { label: 'EPUB 条目', level: 0, href: 'OEBPS/Text/ch1.xhtml#toc_id_12' },
+      { label: 'PDF 条目', level: 0, href: '27' },
+      { label: '在线文档', level: 0, href: 'https://example.com/docs/intro' },
+    ])
+
+    expect(res.folded).toBe(false)
+    expect(res.truncated).toBe(false)
+    expect(res.entries).toEqual([
+      { index: 0, level: 0, label: 'EPUB 条目' },
+      { index: 1, level: 0, label: 'PDF 条目', href: '27' },
+      { index: 2, level: 0, label: '在线文档', href: 'https://example.com/docs/intro' },
+    ])
+  })
+
+  it('auto-folds large multi-level TOC (> 80 entries) with accurate childCount and sharp size reduction', () => {
+    const units = makeMultiLevelToc(15, 3, 8) // 15 + 45 + 360 = 420 entries
+    expect(units.length).toBe(420)
+
+    const folded = buildFilteredTocEntries(units)
+    expect(folded.folded).toBe(true)
+    expect(folded.truncated).toBe(false)
+    expect(folded.maxLevelReturned).toBe(1) // 15 + 45 = 60 <= 80
+    expect(folded.entries).toHaveLength(60)
+    expect(folded.hint).toContain('420 条')
+
+    // Every chapter (level 0) hides 3*8 = 24 level-2 leaves; level-1 subsections each hide 8 leaves
+    expect(folded.entries[0]).toMatchObject({
+      index: 0,
+      level: 0,
+      label: '第 1 章 主题1',
+      childCount: 24,
+    })
+    expect(folded.entries[1]).toMatchObject({
+      index: 1,
+      level: 1,
+      label: '1.1 小节',
+      childCount: 8,
+    })
+
+    const fullSize = JSON.stringify(buildTocEntries(units)).length
+    const foldedSize = JSON.stringify(folded).length
+    expect(foldedSize).toBeLessThan(fullSize * 0.35)
+  })
+
+  it('supports flatIndex subtree expansion and throws on out-of-range flatIndex', () => {
+    const units = makeMultiLevelToc(5, 2, 1) // each ch0 has 1 + 2*(1+1) = 5 entries
+    const ch2 = buildFilteredTocEntries(units, { flatIndex: 5 })
+    expect(ch2.folded).toBe(false)
+    expect(ch2.entries.map((e) => e.index)).toEqual([5, 6, 7, 8, 9])
+    expect(ch2.entries[0]?.label).toBe('第 2 章 主题2')
+
+    expect(() => buildFilteredTocEntries(units, { flatIndex: 999 })).toThrow(/越界/)
+  })
+
+  it('filters by query with childCount hints, respects maxLevel, and honors full=true', () => {
+    const units = makeMultiLevelToc(20, 4, 4) // 20 + 80 + 320 = 420 entries
+    const queried = buildFilteredTocEntries(units, { query: '第 10 章' })
+    expect(queried.folded).toBe(false)
+    expect(queried.matchedCount).toBe(1)
+    expect(queried.entries[0]).toMatchObject({
+      label: '第 10 章 主题10',
+      childCount: 20, // 4 subsections + 16 leaves
+    })
+
+    const onlyChapters = buildFilteredTocEntries(units, { maxLevel: 0 })
+    expect(onlyChapters.folded).toBe(true)
+    expect(onlyChapters.maxLevelReturned).toBe(0)
+    expect(onlyChapters.entries).toHaveLength(20)
+    expect(onlyChapters.entries[0]?.childCount).toBe(20)
+
+    const full = buildFilteredTocEntries(units, { full: true })
+    expect(full.folded).toBe(false)
+    expect(full.entries).toHaveLength(420)
+  })
+
+  it('caps flat single-level TOC (> 80 entries) at threshold cleanly', () => {
+    const flatUnits = Array.from({ length: 120 }, (_, i) => ({
+      label: `Page ${i + 1}`,
+      level: 0,
+      href: String(i + 1),
+    }))
+    const res = buildFilteredTocEntries(flatUnits)
+    expect(res.folded).toBe(true)
+    expect(res.truncated).toBe(true)
+    expect(res.entries).toHaveLength(TOC_AUTO_FOLD_THRESHOLD)
+    expect(res.hint).toContain('平铺无层级')
+  })
+})

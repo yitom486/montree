@@ -188,9 +188,9 @@ export function createMontreeCodemodeDefinition(
       `在隔离 QuickJS 沙箱中执行一段 JavaScript 异步函数体来编排 Montree 工具（当前模式：${modeLabel}）。支持顶层 await 与 return，无 Node / 文件系统 / 网络 / timer。`,
       ...indexLines,
       '- 发现与资源：`await searchTools(keyword?)` 搜索工具摘要；`ALL_TOOLS.map(tool => tool.name)` 列出名称；`await describeTool(name | names[])` 批量获取参数签名；`await readResource("montree://guides/..." | "montree://document/...")` 直读 MCP 2.0 规范与文档状态资源；',
-      '- 调用工具：`await tools.<name>(args)`（支持 `Promise.all` 并发），只返回摘要或结果给对话，减少中间上下文开销；声明了 `outputSchema` 的工具（如 `montree_get_selection`、`montree_list_marks`、`montree_inspect_content`）在沙箱内直接返回结构化对象，可直接读取字段；',
+      '- 调用工具：`await tools.<name>(args)`（支持 `Promise.all` 并发），专治长目录/大结果截断（如 `montree_read(scope="toc" | "search")` 在沙箱内 `JSON.parse(...)` 筛选后只 `return` 精简条目，替代本地 bash/python 解析临时文件）；沙箱内调用 `montree_read({ scope: "toc" })` 默认拉取未折叠全量目录便于脚本过滤；声明了 `outputSchema` 的工具在沙箱内直接返回结构化对象，可直接读取字段；',
       `- 输出与限制：文本输出默认上限 ${DEFAULT_MAX_OUTPUT_CHARS} 字符（可用首行 // @options: {"max_output_tokens": 4000, "timeout_ms": 30000} 调整）；montree_read(scope=search) 默认返回 ${DEFAULT_SEARCH_HITS} 条命中（可传 limit）；提供 text()/image()/console.log()/store()/load()/exit()；`,
-      '- 注意：`montree_read`、`montree_get_selection`、`montree_capture_viewport` 及交互卡片/提议工具始终保留在顶层供单步直调（多步批读、跨章筛选与低频工具检索请用本沙箱）；写入工具按当前打开文档类型动态挂载；',
+      '- 注意：`montree_read`、`montree_get_selection`、`montree_capture_viewport` 及交互卡片/提议工具始终保留在顶层供单步直调（多步批读、长结果 JS 过滤、跨章筛选与低频工具检索请用本沙箱，勿退回本地 shell/python）；写入工具按当前打开文档类型动态挂载；',
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -364,6 +364,16 @@ export function createMontreeCodemodeExecutor(options: {
         const toolArgs = (rawArgs as Record<string, unknown> | undefined) ?? {}
         if (tool.name === 'montree_read' && toolArgs.scope === 'search' && toolArgs.limit === undefined) {
           toolArgs.limit = DEFAULT_SEARCH_HITS
+        }
+        if (
+          tool.name === 'montree_read' &&
+          toolArgs.scope === 'toc' &&
+          toolArgs.flatIndex === undefined &&
+          toolArgs.query === undefined &&
+          toolArgs.maxLevel === undefined &&
+          toolArgs.full === undefined
+        ) {
+          toolArgs.full = true
         }
         const runCall = () => runWithSnapshotCallOptions(
           {
