@@ -162,6 +162,14 @@ describe('loaded HTML source document', () => {
     edit([{ from: source.indexOf('Hello'), to: source.indexOf('Hello') + 5, expectedText: 'Hello', text: 'World' }])
     expect(doc.text).toContain('World')
     expect(doc.isDirty()).toBe(true)
+    const editResult = doc.edit({
+      documentPath: 'D:/sites/page.html',
+      revision: doc.revision,
+      expectedCount: 1,
+      edits: [{ from: doc.text.indexOf('World'), to: doc.text.indexOf('World') + 5, expectedText: 'World', text: 'Montree' }],
+    }) as Record<string, unknown>
+    expect(editResult).toMatchObject({ format: 'html', dirty: true, editedCount: 1 })
+    expect('units' in editResult).toBe(false)
     expect(persist).not.toHaveBeenCalled()
     await doc.save()
     expect(persist).toHaveBeenCalledTimes(1)

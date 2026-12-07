@@ -440,7 +440,10 @@ export async function resolveMontreeSnapshot(
       const provider = requireDocumentTools(kind, values)
       const result = resource.endsWith('read') ? provider.read(values)
         : resource === 'text-edit' ? provider.edit(values, currentProposalOrigin('montree_text_edit', acpToolCallId)) : provider.edit(values)
-      return JSON.stringify(resource === 'text-read' ? await withTextImages(result) : result)
+      const attachImages =
+        resource === 'text-read' &&
+        (values.target === undefined || values.target === 'metadata' || values.target === 'document')
+      return JSON.stringify(attachImages ? await withTextImages(result) : result)
     }
     case 'visual-context':
       return JSON.stringify(await readReaderVisualContext(args?.scope === 'viewport' ? 'viewport' : 'current'))
@@ -482,8 +485,14 @@ export async function resolveMontreeSnapshot(
       options?.signal?.throwIfAborted()
       return audited
     }
-    case 'selection':
-      return JSON.stringify(await readSelectionWithContext())
+    case 'selection': {
+      const sel = await readSelectionWithContext()
+      if (!sel.expanded && sel.excerpt === sel.selection) {
+        const { excerpt: _dup, ...rest } = sel
+        return JSON.stringify(rest)
+      }
+      return JSON.stringify(sel)
+    }
     case 'chapter': {
       const chapterArgs = args as { flatIndex?: number; title?: string; offset?: number; maxChars?: number } | undefined
       if (usesTextToolsForReader()) {
@@ -571,8 +580,22 @@ export async function resolveMontreeSnapshot(
 async function withTextImages(result: unknown) {
   const provider = getReaderContentProvider()
   const references = await provider?.getImages?.('current') ?? []
-  return { ...(result as Record<string, unknown>), images: references.slice(0, 8), imageCount: references.length,
-    imagesTruncated: references.length > 8, imageScope: 'document' }
+  if (references.length === 0) return result
+  const compact = references.slice(0, 8).map((image) => ({
+    id: image.id,
+    ...(image.kind !== 'image' ? { kind: image.kind } : {}),
+    ...(typeof image.alt === 'string' && image.alt ? { alt: image.alt.slice(0, 120) } : {}),
+    ...(typeof image.src === 'string' && /^(?:https?|file):\/\//i.test(image.src) && image.src.length <= 400
+      ? { src: image.src }
+      : {}),
+  }))
+  return {
+    ...(result as Record<string, unknown>),
+    images: compact,
+    imageCount: references.length,
+    ...(references.length > 8 ? { imagesTruncated: true } : {}),
+    imageScope: 'document',
+  }
 }
 
 /**

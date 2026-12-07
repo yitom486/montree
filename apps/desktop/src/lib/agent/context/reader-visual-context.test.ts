@@ -24,13 +24,23 @@ describe('reader visual context', () => {
     document.body.innerHTML = ''
   })
 
-  it('正文附带图片提示，列表最多20项且明确截断', async () => {
+  it('正文附带紧凑图片提示（最多4项并剥离blob/噪声），列表最多20项且明确截断', async () => {
     const dispose = registerReaderContent({ filePath: '/books/a.md', getCurrentText: () => '正文',
-      getImages: () => Array.from({ length: 25 }, (_, i) => ({ id: `image-${i}`, kind: 'image' as const, src: `https://example.com/${i}.png` })) })
+      getImages: () => Array.from({ length: 25 }, (_, i) => ({
+        id: `image-${i}`,
+        kind: 'image' as const,
+        src: i === 1 ? 'blob:https://app/123' : `https://example.com/${i}.png`,
+        visible: true,
+        loaded: true,
+      })) })
     try {
       const text = await readCurrentDocumentText()
       expect(text).toContain('文档图片：25 项')
       expect(text).toContain('https://example.com/0.png')
+      expect(text).not.toContain('blob:https://app/123')
+      expect(text).not.toContain('"visible"')
+      expect(text).toContain('"image-3"')
+      expect(text).not.toContain('"image-4"')
       const result = await readReaderVisualContext()
       expect(result.total).toBe(25)
       expect(result.images).toHaveLength(20)

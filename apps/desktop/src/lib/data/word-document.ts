@@ -6,6 +6,10 @@ const HEADER_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relati
 const FOOTER_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer'
 const COMMENT_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments'
 
+export const DOCX_METADATA_UNIT_LIMIT = 200
+export const DOCX_METADATA_PREVIEW_CHARS = 80
+export const DOCX_DOCUMENT_MAX_CHARS = 35_000
+
 function partText(files: WordFiles, path: string | undefined): string | undefined {
   if (!path || !files[path]) return undefined
   const doc = parseXml(files[path], path)
@@ -71,21 +75,88 @@ export class WordDocument {
     }
   }
   read = (args: Record<string, unknown> = {}) => {
-    for (const key of Object.keys(args)) if (!['documentPath', 'workspaceId', 'target', 'paragraphId'].includes(key)) throw new Error(`不支持的参数：${key}`)
+    for (const key of Object.keys(args)) if (!['documentPath', 'workspaceId', 'target', 'paragraphId', 'start', 'limit'].includes(key)) throw new Error(`不支持的参数：${key}`)
     const state = this.snapshot()
     const target = args.target ?? 'document'
+    const start =
+      args.start === undefined
+        ? 0
+        : typeof args.start === 'number' && Number.isInteger(args.start) && args.start >= 0
+          ? args.start
+          : (() => { throw new Error('start 须为非负整数') })()
+    const limitOpt =
+      args.limit === undefined
+        ? undefined
+        : typeof args.limit === 'number' && Number.isInteger(args.limit) && args.limit >= 1
+          ? args.limit
+          : (() => { throw new Error('limit 须为正整数') })()
+
     if (target === 'metadata') {
-      const { paragraphs: _paragraphs, ...metadata } = state
-      return { ...metadata, target: 'metadata' as const, units: state.paragraphs.map((paragraph, index) => ({ id: paragraph.id, index, text: paragraph.text, runCount: paragraph.runs.length })) }
+      const limit = Math.min(limitOpt ?? DOCX_METADATA_UNIT_LIMIT, 500)
+      const slice = state.paragraphs.slice(start, start + limit)
+      const units = slice.map((paragraph, offset) => ({
+        id: paragraph.id,
+        index: start + offset,
+        preview:
+          paragraph.text.length > DOCX_METADATA_PREVIEW_CHARS
+            ? `${paragraph.text.slice(0, DOCX_METADATA_PREVIEW_CHARS)}…`
+            : paragraph.text,
+        runCount: paragraph.runs.length,
+      }))
+      const truncated = start + units.length < state.paragraphs.length
+      return {
+        documentPath: state.documentPath,
+        format: state.format,
+        revision: state.revision,
+        dirty: state.dirty,
+        target: 'metadata' as const,
+        paragraphCount: state.paragraphCount,
+        readOnlySummary: {
+          headers: state.readOnlyParts.headers.length,
+          footers: state.readOnlyParts.footers.length,
+          comments: state.readOnlyParts.comments.length,
+        },
+        start,
+        units,
+        truncated,
+        ...(truncated ? { nextStart: start + units.length } : {}),
+      }
     }
     if (target === 'paragraph') {
       if (typeof args.paragraphId !== 'string') throw new Error('请提供 paragraphId')
       const paragraph = state.paragraphs.find((item) => item.id === args.paragraphId)
       if (!paragraph) throw new Error('段落不存在')
-      return { ...state, target: 'paragraph' as const, paragraph }
+      return {
+        documentPath: state.documentPath,
+        format: state.format,
+        revision: state.revision,
+        dirty: state.dirty,
+        paragraphCount: state.paragraphCount,
+        target: 'paragraph' as const,
+        paragraph,
+      }
     }
     if (target !== 'document') throw new Error('未知 Word 查询 target')
-    return { ...state, target: 'document' as const }
+
+    const maxParagraphs = limitOpt ?? state.paragraphs.length
+    const sliced: typeof state.paragraphs = []
+    let chars = 0
+    for (let i = start; i < state.paragraphs.length && sliced.length < maxParagraphs; i++) {
+      const p = state.paragraphs[i]!
+      if (sliced.length > 0 && chars + p.text.length > DOCX_DOCUMENT_MAX_CHARS) break
+      sliced.push(p)
+      chars += p.text.length
+    }
+    const truncated = start + sliced.length < state.paragraphs.length
+    return {
+      ...state,
+      paragraphs: sliced,
+      start,
+      returnedCount: sliced.length,
+      truncated,
+      ...(truncated ? { nextStart: start + sliced.length } : {}),
+      target: 'document' as const,
+    }
   }
   edit = (args: Record<string, unknown>) => {
     if (args.revision !== this.revision) throw new Error('文档版本已变化，请重新读取')
@@ -96,7 +167,13 @@ export class WordDocument {
     if (this.history.length > 30) this.history.shift()
     this.files = { ...this.files, [this.documentPart]: encodeXml(xml) }
     this.revision++
-    return { ...this.read({ target: 'document' }), changedCount }
+    return {
+      documentPath: this.filePath,
+      format: 'docx' as const,
+      revision: this.revision,
+      dirty: this.dirty,
+      changedCount,
+    }
   }
   undo(): void {
     const files = this.history.pop()

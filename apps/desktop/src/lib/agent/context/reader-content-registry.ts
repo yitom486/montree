@@ -161,6 +161,25 @@ export async function readViewportText(
   return appendImageReferences(text, provider, 'viewport')
 }
 
+function compactInlineImage(image: ReaderImageReference) {
+  const src =
+    typeof image.src === 'string' &&
+    /^(?:https?|file):\/\//i.test(image.src) &&
+    image.src.length <= 200
+      ? image.src
+      : undefined
+  const alt = typeof image.alt === 'string' && image.alt ? image.alt.slice(0, 80) : undefined
+  const caption =
+    typeof image.caption === 'string' && image.caption ? image.caption.slice(0, 80) : undefined
+  return {
+    id: image.id,
+    ...(image.kind !== 'image' ? { kind: image.kind } : {}),
+    ...(alt ? { alt } : {}),
+    ...(caption ? { caption } : {}),
+    ...(src ? { src } : {}),
+  }
+}
+
 async function appendImageReferences(text: string, provider: ReaderContentProvider, scope: 'current' | 'viewport'): Promise<string> {
   let images: ReaderImageReference[]
   try {
@@ -171,8 +190,8 @@ async function appendImageReferences(text: string, provider: ReaderContentProvid
   }
   if (getReaderContentProvider() !== provider) throw new Error('文档刚刚切换，请重新读取')
   if (images.length === 0) return text
-  const shown = images.slice(0, 8)
-  while (shown.length > 1 && JSON.stringify(shown).length > 5500) shown.pop()
+  const shown = images.slice(0, 4).map(compactInlineImage)
+  while (shown.length > 1 && JSON.stringify(shown).length > 1200) shown.pop()
   const summary = JSON.stringify({ total: images.length, truncated: shown.length < images.length, images: shown })
   return `${text}\n\n[文档图片：${images.length} 项；以下是图片引用，尚未提供图片像素。可调用 montree_list_images 查看列表，montree_capture_viewport 查看当前阅读区。]\n${summary}`
 }

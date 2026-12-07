@@ -181,4 +181,49 @@ describe('Word 正文局部文字编辑', () => {
     expect(paragraphs(doc)[1].text).toBe('Keep NEW 😀 text tail')
     expect(paragraphs(doc)[1].runs.some((run) => run.italic && run.text.includes('NEW'))).toBe(true)
   })
+
+  it('read(paragraph/metadata/document) 与 edit 均瘦身返回，大文档按 35000 字分页', () => {
+    const doc = new WordDocument('/a.docx', fixture())
+    const single = doc.read({ target: 'paragraph', paragraphId: 'p2' }) as Record<string, unknown>
+    expect(single.target).toBe('paragraph')
+    expect('paragraphs' in single).toBe(false)
+    expect('readOnlyParts' in single).toBe(false)
+    expect((single.paragraph as { id: string }).id).toBe('p2')
+
+    const meta = doc.read({ target: 'metadata', start: 1, limit: 2 }) as {
+      target: string
+      units: Array<{ id: string; preview: string }>
+      truncated: boolean
+      nextStart?: number
+      readOnlySummary: { headers: number; comments: number }
+    }
+    expect(meta.target).toBe('metadata')
+    expect(meta.units.map((u) => u.id)).toEqual(['p2', 'p3'])
+    expect(meta.truncated).toBe(true)
+    expect(meta.nextStart).toBe(3)
+    expect(meta.readOnlySummary).toEqual({ headers: 1, comments: 1, footers: 0 })
+
+    const edited = apply(doc, [{ paragraphId: 'p1', expectedText: 'Title', text: 'New Title' }]) as Record<string, unknown>
+    expect(edited.changedCount).toBe(1)
+    expect(edited.dirty).toBe(true)
+    expect('paragraphs' in edited).toBe(false)
+
+    // 大文档分页测试
+    const longParagraph = 'A'.repeat(20_000)
+    const bigFiles = unzipSync(fixture())
+    bigFiles['word/document.xml'] = strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>` +
+        `<w:p><w:r><w:t>${longParagraph}</w:t></w:r></w:p>` +
+        `<w:p><w:r><w:t>${longParagraph}</w:t></w:r></w:p>` +
+        `</w:body></w:document>`,
+    )
+    const bigDoc = new WordDocument('/big.docx', zipSync(bigFiles))
+    const page1 = bigDoc.read({ target: 'document' }) as { paragraphs: unknown[]; truncated: boolean; nextStart?: number }
+    expect(page1.paragraphs).toHaveLength(1)
+    expect(page1.truncated).toBe(true)
+    expect(page1.nextStart).toBe(1)
+    const page2 = bigDoc.read({ target: 'document', start: 1 }) as { paragraphs: unknown[]; truncated: boolean }
+    expect(page2.paragraphs).toHaveLength(1)
+    expect(page2.truncated).toBe(false)
+  })
 })

@@ -179,7 +179,7 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
         selectionLength: { type: 'integer' },
         target: { type: 'object', additionalProperties: true },
       },
-      required: ['selection', 'excerpt', 'expanded', 'selectionLength'],
+      required: ['selection', 'expanded', 'selectionLength'],
       additionalProperties: true,
     },
   },

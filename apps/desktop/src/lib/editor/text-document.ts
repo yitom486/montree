@@ -167,12 +167,26 @@ export class TextDocument {
     const unit = this.units()[index]
     return unit ? { label: unit.label, text: this.state.sliceDoc(unit.from, unit.to) } : null
   }
+  private baseMeta() {
+    const doc = this.state.doc
+    const format = /\.typ$/i.test(this.filePath) ? 'typst' : /\.txt$/i.test(this.filePath) ? 'txt' : /\.html?$/i.test(this.filePath) ? 'html' : 'markdown'
+    return {
+      documentPath: this.filePath,
+      format,
+      revision: this.revision,
+      source: 'editor-buffer',
+      offsetUnit: 'UTF-16',
+      lineBase: 1,
+      length: doc.length,
+      lineCount: doc.lines,
+      dirty: this.isDirty(),
+      selection: this.selectionSnapshot(),
+    }
+  }
   read = (args: Record<string, unknown>) => {
     keys(args, ['documentPath', 'target', 'from', 'to', 'startLine', 'endLine', 'flatIndex', 'title', 'maxChars'])
     const doc = this.state.doc
-    const format = /\.typ$/i.test(this.filePath) ? 'typst' : /\.txt$/i.test(this.filePath) ? 'txt' : /\.html?$/i.test(this.filePath) ? 'html' : 'markdown'
-    const base = { documentPath: this.filePath, format, revision: this.revision,
-      source: 'editor-buffer', offsetUnit: 'UTF-16', lineBase: 1, length: doc.length, lineCount: doc.lines, dirty: this.isDirty(), selection: this.selectionSnapshot() }
+    const base = this.baseMeta()
     const target = args.target ?? 'metadata'
     const maxChars = args.maxChars === undefined ? MAX_TEXT : integer(args.maxChars, 'maxChars', 1, MAX_TEXT)
     const targetFields: Record<string, string[]> = { metadata: [], document: [], range: ['from', 'to'], lines: ['startLine', 'endLine'], section: ['flatIndex', 'title'], selection: [], viewport: [] }
@@ -250,7 +264,17 @@ export class TextDocument {
     if (reviewModeSource()) return this.propose(args, { ...origin, source: 'text-edit' })
     const changes = this.prepareEdits(args)
     this.dispatch({ changes: changes.map(({ from, to, insert }) => ({ from, to, insert })), annotations: [Transaction.userEvent.of('input.montree'), isolateHistory.of('full')] })
-    return { ...this.read({}), editedCount: changes.length }
+    const meta = this.baseMeta()
+    return {
+      documentPath: meta.documentPath,
+      format: meta.format,
+      revision: meta.revision,
+      source: meta.source,
+      length: meta.length,
+      lineCount: meta.lineCount,
+      dirty: meta.dirty,
+      editedCount: changes.length,
+    }
   }
   /** 创建修改建议：不改动文档，等待用户在编辑器内接受/拒绝。 */
   propose = (args: Record<string, unknown>, origin?: ProposalOrigin) => {

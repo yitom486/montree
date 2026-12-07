@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerDocumentTools } from './document-tool-registry'
+import { registerReaderContent } from './reader-content-registry'
+import {
+  beginPromptSelectionCycle,
+  clearReaderSelection,
+  commitReaderSelection,
+} from './reader-selection-registry'
 import {
   buildFilteredTocEntries,
   buildTocEntries,
+  resolveMontreeSnapshot,
   TOC_AUTO_FOLD_THRESHOLD,
 } from './virtual-fs-resolver'
 
@@ -112,5 +120,91 @@ describe('buildFilteredTocEntries & payload compression', () => {
     expect(res.truncated).toBe(true)
     expect(res.entries).toHaveLength(TOC_AUTO_FOLD_THRESHOLD)
     expect(res.hint).toContain('平铺无层级')
+  })
+})
+
+describe('resolveMontreeSnapshot Batch 1 slimming', () => {
+  const cleanups: Array<() => void> = []
+
+  afterEach(() => {
+    while (cleanups.length > 0) cleanups.pop()?.()
+    clearReaderSelection()
+  })
+
+  it('omits duplicate excerpt when !expanded and preserves excerpt when expanded', async () => {
+    const longText = '这是一段超过三十个字的选中内容，用来验证未扩展时不会重复输出 excerpt 字段'
+    commitReaderSelection('/books/demo.epub', longText)
+    beginPromptSelectionCycle()
+    const disposeReader = registerReaderContent({
+      filePath: '/books/demo.epub',
+      getCurrentText: () => `前文信息。${longText}。后文信息。`,
+    })
+    cleanups.push(disposeReader)
+
+    const longJson = JSON.parse(await resolveMontreeSnapshot('selection')) as Record<string, unknown>
+    expect(longJson.expanded).toBe(false)
+    expect(longJson.selection).toBe(longText)
+    expect('excerpt' in longJson).toBe(false)
+
+    clearReaderSelection()
+    commitReaderSelection('/books/demo.epub', '核心概念')
+    beginPromptSelectionCycle()
+    disposeReader()
+    cleanups.push(
+      registerReaderContent({
+        filePath: '/books/demo.epub',
+        getCurrentText: () => '这段话里包含了需要前后补全的核心概念以及后续解释文字。',
+      }),
+    )
+    const shortJson = JSON.parse(await resolveMontreeSnapshot('selection')) as Record<string, unknown>
+    expect(shortJson.expanded).toBe(true)
+    expect(shortJson.selection).toBe('核心概念')
+    expect(shortJson.excerpt).toContain('核心概念')
+  })
+
+  it('text-read skips empty image arrays and skips withTextImages on lines/range targets', async () => {
+    const filePath = '/notes/demo.md'
+    cleanups.push(
+      registerDocumentTools({
+        filePath,
+        kind: 'text',
+        isDirty: () => false,
+        save: async () => {},
+        undo: () => {},
+        read: (args) => ({ target: args.target ?? 'metadata', revision: 1, text: 'line' }),
+        edit: vi.fn(),
+      }),
+    )
+    const disposeEmpty = registerReaderContent({
+      filePath,
+      getCurrentText: () => '',
+      getImages: () => [],
+    })
+    cleanups.push(disposeEmpty)
+
+    const metaNoImg = JSON.parse(
+      await resolveMontreeSnapshot('text-read', { documentPath: filePath }),
+    ) as Record<string, unknown>
+    expect('images' in metaNoImg).toBe(false)
+    expect('imageCount' in metaNoImg).toBe(false)
+
+    disposeEmpty()
+    cleanups.push(
+      registerReaderContent({
+        filePath,
+        getCurrentText: () => '',
+        getImages: () => [{ id: 'image-1', kind: 'image', src: 'https://example.com/a.png', alt: '图1' }],
+      }),
+    )
+    const linesRes = JSON.parse(
+      await resolveMontreeSnapshot('text-read', { documentPath: filePath, target: 'lines', startLine: 1, endLine: 1 }),
+    ) as Record<string, unknown>
+    expect('images' in linesRes).toBe(false)
+
+    const metaWithImg = JSON.parse(
+      await resolveMontreeSnapshot('text-read', { documentPath: filePath, target: 'metadata' }),
+    ) as Record<string, unknown>
+    expect(metaWithImg.imageCount).toBe(1)
+    expect(metaWithImg.images).toEqual([{ id: 'image-1', alt: '图1', src: 'https://example.com/a.png' }])
   })
 })
