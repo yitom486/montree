@@ -6,6 +6,13 @@
 
 ## [未发布]
 
+- **Agent 工具路由收紧与长目录渐进式折叠**：
+  - 在静态规则（`MONTREE_STATIC_SKILL` / `AGENTS.md`）与 MCP 工具描述中明确区分工程工作区与文档阅读边界：禁止用本地 `bash`/`python`/`jq` 或读取客户端截断临时文件来解析 Montree 文档与 `montree_*` 工具输出，大结果筛选统一在 `montree_codemode` QuickJS 沙箱内完成并仅返回精简切片；
+  - `montree_read(scope="toc")` 对超过 80 条的长目录默认自动按层级折叠并附 `childCount` 提示，支持按 `flatIndex` 展开单章子树、`query` 标题过滤、`maxLevel` 限制深度与 `full=true` 取全量（`montree_codemode` 沙箱内无参调用自动取全量便于脚本筛选），并剔除无意义的内部 EPUB 路径 `href`。
+- **全链路读取工具输出瘦身与紧凑序列化**：
+  - 将 MCP 快照序列化全面收敛为紧凑单行 JSON，剔除标记中的 `null`/`kindLabel`/重复 `text`，并大幅压缩正文末尾附带图片预览（上限 4 项 / 1200 字符、剥离 `blob:` 与噪声字段）；
+  - 消除高频文档读取的冗余回传：`montree_get_selection` 长选区未扩展时不再重复输出 `excerpt`；`montree_text_read` 无图及局部行/范围读取不再重复附带图片数组，`edit()` 不再重吐全篇目录；`montree_docx_read` 修复 `target="paragraph"` 误吐全文并新增 `metadata` 80 字预览分页、`document` 35,000 字自动截断续读与轻量 `edit()` 回执；`montree_table_read` 省略空单元格与未格式化单元格的冗余 `display`；`montree_ppt_read` 移除重复协议说明与顶层默认 `coordinateSpace`。
+
 ---
 
 ## [0.5.8] - 2026-12-07
