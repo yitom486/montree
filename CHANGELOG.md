@@ -12,6 +12,9 @@
 - **全链路读取工具输出瘦身与紧凑序列化**：
   - 将 MCP 快照序列化全面收敛为紧凑单行 JSON，剔除标记中的 `null`/`kindLabel`/重复 `text`，并大幅压缩正文末尾附带图片预览（上限 4 项 / 1200 字符、剥离 `blob:` 与噪声字段）；
   - 消除高频文档读取的冗余回传：`montree_get_selection` 长选区未扩展时不再重复输出 `excerpt`；`montree_text_read` 无图及局部行/范围读取不再重复附带图片数组，`edit()` 不再重吐全篇目录；`montree_docx_read` 修复 `target="paragraph"` 误吐全文并新增 `metadata` 80 字预览分页、`document` 35,000 字自动截断续读与轻量 `edit()` 回执；`montree_table_read` 省略空单元格与未格式化单元格的冗余 `display`；`montree_ppt_read` 移除重复协议说明与顶层默认 `coordinateSpace`。
+- **升级 `@yitom/*` 至 `0.3.1` 并兼容 GenUI 富文本与换行渲染**：
+  - 升级 `@yitom/contracts`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`、`@yitom/chat` 至 `0.3.1`；
+  - 在 GenUI 表达式引擎与展示组件（`Callout`、`Text`、`Accordion`、`Stepper`、`FlipCard`、`KeyValue`、`Table`、`Timeline`）中原生兼容模型输出的字面 `\\n`/转义换行、空行分段、有序/无序列表、小标题及行内 Markdown（粗体、斜体、粗斜体、删除线、行内代码与安全链接），同时保留 Windows 路径与 LaTeX 命令（如 `C:\notes`、`\nabla`）不被误伤。
 
 ---
 
