@@ -88,9 +88,16 @@ export class SpreadsheetDocument {
   cell(sheet: string, row: number, column: number) {
     const address = XLSX.utils.encode_cell({ r: row, c: column })
     const cell = this.workbook.Sheets[sheet]?.[address] as XLSX.CellObject | undefined
+    const value = cell?.v ?? null
     const formatted = cell ? XLSX.utils.format_cell(cell) : ''
-    const display = formatted || (cell?.v !== null && cell?.v !== undefined ? String(cell.v) : '')
-    return { address, value: cell?.v ?? null, display, ...(cell?.f ? { formula: cell.f } : {}) }
+    const rawStr = value !== null && value !== undefined ? String(value) : ''
+    const display = formatted || rawStr
+    return {
+      address,
+      value,
+      ...(display !== '' && display !== rawStr ? { display } : {}),
+      ...(cell?.f ? { formula: cell.f } : {}),
+    }
   }
   select(sheet: string, ranges: string[]): TableSelection {
     if (!this.workbook.Sheets[sheet]) throw new Error('工作表不存在')
@@ -127,7 +134,7 @@ export class SpreadsheetDocument {
   read(args: Record<string, unknown>) {
     if (args.sheet === undefined) return { documentPath: this.filePath, revision: this.revision,
       sheets: this.workbook.SheetNames.map((name) => ({ name, range: this.workbook.Sheets[name]['!ref'] ?? 'A1' })),
-      activeSheet: this.activeSheet, selection: this.selection, dirty: this.dirty, formulaCalculation: '已内置公式求值引擎自动计算依赖并缓存结果' }
+      activeSheet: this.activeSheet, selection: this.selection, dirty: this.dirty }
     if (typeof args.sheet !== 'string' || !this.workbook.Sheets[args.sheet]) throw new Error('工作表不存在')
     const ranges = this.resolve(args.sheet, (args.target ?? { range: args.range ?? this.workbook.Sheets[args.sheet]['!ref'] ?? 'A1' }) as TableTarget)
     const decoded = ranges.map(tableRange)

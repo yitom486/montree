@@ -77,4 +77,26 @@ describe('表格文档编辑', () => {
     const doc = new SpreadsheetDocument('/a.xlsx', new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })))
     expect(() => edit(doc, { target: { range: 'A1' }, operation: 'clear', expectedCount: 1 })).toThrow('合并')
   })
+
+  it('读取输出瘦身：空单元格与未格式化单元格省略冗余 display，保留百分比等格式化显示值', () => {
+    const wb = XLSX.utils.book_new()
+    const sheet = XLSX.utils.aoa_to_sheet([['标签', 42]])
+    sheet.C1 = { t: 'n', v: 0.5, z: '0%' }
+    sheet['!ref'] = 'A1:D2'
+    XLSX.utils.book_append_sheet(wb, sheet, 'Data')
+    const doc = new SpreadsheetDocument('/a.xlsx', new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })))
+
+    const meta = doc.read({}) as Record<string, unknown>
+    expect('formulaCalculation' in meta).toBe(false)
+
+    const range = doc.read({ sheet: 'Data', target: { range: 'A1:D2' } }) as {
+      regions: Array<{ cells: Array<Array<Record<string, unknown>>> }>
+    }
+    const row0 = range.regions[0]!.cells[0]!
+    const row1 = range.regions[0]!.cells[1]!
+    expect('display' in row0[0]!).toBe(false)
+    expect('display' in row0[1]!).toBe(false)
+    expect(row0[2]).toMatchObject({ address: 'C1', value: 0.5, display: '50%' })
+    expect(row1[0]).toEqual({ address: 'A2', value: null })
+  })
 })

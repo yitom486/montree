@@ -73,4 +73,18 @@ describe('PPT元素操作', () => {
     expect(() => doc.edit({ revision: 0, slide: 1, operation: 'update', elementIds: ['10'], expectedCount: 1, patch: { theme: 'dark' } })).toThrow('不支持')
     expect(doc.dirty).toBe(false)
   })
+
+  it('read() 省略重复协议说明与默认顶层 coordinateSpace', () => {
+    const doc = new PresentationDocument('/a.pptx', presentationFixture())
+    const meta = doc.read({}) as Record<string, unknown>
+    expect('textOffsets' in meta).toBe(false)
+    expect('capabilities' in meta).toBe(false)
+    expect('unsupported' in meta).toBe(false)
+
+    const slide = doc.read({ slide: 1 }) as {
+      elements: Array<Record<string, unknown>>
+    } & Record<string, unknown>
+    expect('textOffsets' in slide).toBe(false)
+    expect('coordinateSpace' in slide.elements[0]!).toBe(false)
+  })
 })

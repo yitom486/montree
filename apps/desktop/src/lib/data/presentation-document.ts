@@ -173,12 +173,11 @@ export class PresentationDocument {
       return { documentPath: this.filePath, revision: this.revision, charts: slides.flatMap((slide) => this.allElements(slide).filter((element) => element.chart).map((element) => ({ slide, elementId: element.id, ...element.chart }))) }
     }
     if (args.slide === undefined) return { documentPath: this.filePath, revision: this.revision, slideCount: this.slidePaths.length,
-      width: this.width, height: this.height, units: 'points', dirty: this.dirty, selection: this.selection, context: this.context(), textOffsets: 'UTF-16; start inclusive, end exclusive; relative to paragraph or selected run; IDs valid only at this revision',
-      slides: this.slidePaths.map((_, i) => ({ slide: i + 1, title: this.allElements(i + 1).find((element) => !element.sourcePart && element.text)?.text.split('\n')[0] ?? `幻灯片 ${i + 1}` })),
-      capabilities: ['read', 'edit-text', 'edit-paragraph', 'edit-run', 'edit-text-range', 'edit-position', 'edit-font', 'group-child-edit', 'chart-edit', 'design-edit', 'basic-animation-edit', 'transition-edit', 'delete', 'undo', 'save'], unsupported: ['theme-replacement', 'create-master', 'complex-chart', 'complex-animation'] }
+      width: this.width, height: this.height, units: 'points', dirty: this.dirty, selection: this.selection, context: this.context(),
+      slides: this.slidePaths.map((_, i) => ({ slide: i + 1, title: this.allElements(i + 1).find((element) => !element.sourcePart && element.text)?.text.split('\n')[0] ?? `幻灯片 ${i + 1}` })) }
     const slide = Number(args.slide)
-    const elements = this.allElements(slide).map(({ image: _image, children, ...element }) => ({ ...element, ...(children ? { childIds: children.map((item) => item.id) } : {}), coordinateSpace: element.parentId ? 'parent-group-points' : 'slide-points' }))
-    return { documentPath: this.filePath, revision: this.revision, slide, units: 'points', elements, context: this.context(), selection: this.selection, textOffsets: 'UTF-16; start inclusive, end exclusive; relative to paragraph or selected run; IDs valid only at this revision' }
+    const elements = this.allElements(slide).map(({ image: _image, children, ...element }) => ({ ...element, ...(children ? { childIds: children.map((item) => item.id) } : {}), ...(element.parentId ? { coordinateSpace: 'parent-group-points' as const } : {}) }))
+    return { documentPath: this.filePath, revision: this.revision, slide, units: 'points', elements, context: this.context(), selection: this.selection }
   }
   edit(args: Record<string, unknown>) {
     if (args.revision !== this.revision) throw new Error('文档版本已变化，请重新读取')
