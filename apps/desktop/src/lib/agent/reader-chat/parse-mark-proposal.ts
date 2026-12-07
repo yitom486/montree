@@ -2,6 +2,7 @@ import type {
   MarkProposalBatchToolResult,
   MarkProposalToolResult,
   ProposedMark,
+  ProposedMarkKind,
 } from '@montree/annotations'
 import { toProposedMark } from '@montree/annotations'
 
@@ -13,15 +14,29 @@ export function isProposeMarkToolTitle(title: string | undefined): boolean {
   return PROPOSE_TOOL_PATTERN.test(title)
 }
 
-function parseSingleToolResult(row: Record<string, unknown>): MarkProposalToolResult | null {
-  if (row.proposed !== true) return null
+function parseSingleToolResult(
+  row: Record<string, unknown>,
+  requireProposed = true,
+): (MarkProposalToolResult & { kind: ProposedMarkKind }) | null {
+  if (requireProposed) {
+    if (row.proposed !== true) return null
+  } else if (row.proposed !== undefined && row.proposed !== true) {
+    return null
+  }
   const note = typeof row.note === 'string' ? row.note : ''
   const excerpt = typeof row.excerpt === 'string' ? row.excerpt : ''
+  if (!requireProposed && !excerpt.trim() && !note.trim()) return null
   const category =
     typeof row.category === 'string'
       ? (row.category as import('@montree/contracts').ReadingMarkCategory)
       : undefined
   const title = typeof row.title === 'string' ? row.title : undefined
+  const kind =
+    row.kind === 'highlight' || row.kind === 'note'
+      ? row.kind
+      : note.trim()
+        ? 'note'
+        : 'highlight'
   return {
     proposed: true,
     note,
@@ -30,7 +45,7 @@ function parseSingleToolResult(row: Record<string, unknown>): MarkProposalToolRe
     title,
     message: typeof row.message === 'string' ? row.message : '',
     locationHint: typeof row.locationHint === 'string' ? row.locationHint : undefined,
-    kind: note.trim() ? 'note' : 'highlight',
+    kind,
   }
 }
 
@@ -54,9 +69,9 @@ export function parseMarkProposalBatchToolResult(text: string): MarkProposalBatc
     if (row.proposed !== true || !Array.isArray(row.marks)) return null
     const marks = row.marks
       .map((item) =>
-        item && typeof item === 'object' ? parseSingleToolResult(item as Record<string, unknown>) : null,
+        item && typeof item === 'object' ? parseSingleToolResult(item as Record<string, unknown>, false) : null,
       )
-      .filter((item): item is MarkProposalToolResult => item !== null)
+      .filter((item): item is MarkProposalToolResult & { kind: ProposedMarkKind } => item !== null)
     if (marks.length === 0) return null
     return {
       proposed: true,
@@ -80,7 +95,7 @@ export function parseMarkProposalsFromTool(
       toProposedMark({
         id: toolCallId ? `tool:${toolCallId}:${index}` : undefined,
         excerpt: item.excerpt,
-        note: item.note,
+        note: item.note ?? '',
         category: item.category,
         title: item.title,
         locationHint: item.locationHint,

@@ -422,7 +422,7 @@ export function WebDocBrowserView({
         return list.map((img, index) => ({
           id: `image-${index + 1}`,
           kind: 'image' as const,
-          src: img.src,
+          ...(/^(?:https?|file):\/\//i.test(img.src) ? { src: img.src } : {}),
           alt: img.alt,
           loaded: img.loaded,
           visible: img.visible,
@@ -439,14 +439,34 @@ export function WebDocBrowserView({
         }
       },
       getUnitByIndex: async (flatIndex) => {
-        if (flatIndex !== 0) return null
         const snap = await fetchSnapshot()
         if (!snap) return null
+        const headings = snap.headings.length > 0 ? snap.headings : latestHeadingsRef.current
+        if (headings.length === 0) {
+          if (flatIndex !== 0) return null
+          return {
+            label: snap.title || snap.url || activeUrl,
+            flatIndex: 0,
+            text: snap.text,
+            href: snap.url || activeUrl,
+          }
+        }
+        const target = headings[flatIndex]
+        if (!target) return null
+        const nextSibling = headings.slice(flatIndex + 1).find((h) => h.level <= target.level)
+        const startPos = target.label ? snap.text.indexOf(target.label) : -1
+        let sectionText = snap.text
+        if (startPos >= 0) {
+          const endPos = nextSibling?.label
+            ? snap.text.indexOf(nextSibling.label, startPos + target.label.length)
+            : -1
+          sectionText = endPos > startPos ? snap.text.slice(startPos, endPos).trim() : snap.text.slice(startPos).trim()
+        }
         return {
-          label: snap.title || snap.url || activeUrl,
-          flatIndex: 0,
-          text: snap.text,
-          href: snap.url || activeUrl,
+          label: target.label || snap.title || snap.url || activeUrl,
+          flatIndex,
+          text: sectionText || snap.text,
+          href: target.href || snap.url || activeUrl,
         }
       },
     })

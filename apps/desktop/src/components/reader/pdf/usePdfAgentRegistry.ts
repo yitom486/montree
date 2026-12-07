@@ -202,8 +202,9 @@ export function usePdfAgentRegistry({
           pdfjsLib.OPS.paintImageMaskXObjectRepeat,
         ])
         return operators.fnArray.filter((op) => imageOps.has(op)).map((_, index) => ({
-          id: `page-${page}-image-${index + 1}`, kind: 'pdf-image' as const,
-          page, alt: `PDF 第 ${page} 页栅格图片绘制 ${index + 1}；可用截图查看`,
+          id: `page-${page}-image-${index + 1}`,
+          kind: 'pdf-image' as const,
+          page,
         }))
       },
       fileFingerprint: fileFingerprint || undefined,

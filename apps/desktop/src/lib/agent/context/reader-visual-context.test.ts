@@ -45,6 +45,9 @@ describe('reader visual context', () => {
       expect(result.total).toBe(25)
       expect(result.images).toHaveLength(20)
       expect(result.truncated).toBe(true)
+      expect(result.note).toBeUndefined()
+      expect(result.images[1].src).toBeUndefined()
+      expect(result.images[0].loaded).toBeUndefined()
     } finally { dispose() }
   })
 

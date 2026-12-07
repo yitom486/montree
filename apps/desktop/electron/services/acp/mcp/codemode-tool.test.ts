@@ -9,6 +9,7 @@ import {
 import {
   createMontreeCodemodeDefinition,
   createMontreeToolCatalog,
+  formatCodemodeParamHint,
   MONTREE_CODEMODE_TOOL_NAME,
   selectCodemodeTools,
 } from './codemode-tool'
@@ -80,6 +81,15 @@ describe('montree_codemode tool filtering and annotations', () => {
 
     const def = createMontreeCodemodeDefinition(ALL_FULL_TOOLS, 'read-only')
     expect(def?.name).toBe(MONTREE_CODEMODE_TOOL_NAME)
+    expect(def?.description).toContain('montree_inspect_content({query, limit?})')
+    expect(def?.description).toContain('montree_cross_reference({entityName, maxPerChapter?})')
+    expect(def?.description).toContain('montree_list_marks({filter?})')
+    expect(def?.description).toContain('montree_get_selection()')
+    expect(formatCodemodeParamHint({
+      type: 'object',
+      properties: { a: { type: 'string' }, b: { type: 'string' }, c: { type: 'string' }, d: { type: 'string' } },
+      required: ['c'],
+    }, 2)).toBe('({c, a?, ...})')
     expect(def?.annotations).toEqual({
       readOnlyHint: true,
       destructiveHint: false,
@@ -292,7 +302,26 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       })
       expect(res.isError).toBeUndefined()
       expect(readSnapshot).not.toHaveBeenCalled()
-      expect((res.content[0] as { text: string }).text).toContain('工具参数无效')
+      expect((res.content[0] as { text: string }).text).toContain('工具参数无效（montree_read）')
+
+      const crossRefErr = await client.callTool({
+        name: MONTREE_CODEMODE_TOOL_NAME,
+        arguments: {
+          code: `
+            try {
+              await tools.montree_cross_reference({ query: '支部建在连上' });
+              return 'unexpected';
+            } catch (err) {
+              return err.message;
+            }
+          `,
+        },
+      })
+      expect(crossRefErr.isError).toBeUndefined()
+      expect(readSnapshot).not.toHaveBeenCalled()
+      const errText = (crossRefErr.content[0] as { text: string }).text
+      expect(errText).toContain('工具参数无效（montree_cross_reference）')
+      expect(errText).toContain('montree_cross_reference({entityName, maxPerChapter?})')
     })
   }, 20_000)
 
@@ -417,7 +446,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
               readResource('montree://document/toc'),
             ]);
             return {
-              foundRead: found.some(item => item.name === 'montree_read'),
+              foundRead: found.some(item => item.name === 'montree_read' && typeof item.params === 'string' && item.params.includes('scope')),
               hasBothDocs: docs.includes('montree_read') && docs.includes('montree_get_selection'),
               hasTypedOutput: docs.includes('selectionLength'),
               structuredSelection: selObj.selection,

@@ -24,7 +24,7 @@ Code Mode 默认将文本输出限制为 12,000 字符，通过 `max_output_toke
 
 渲染端入口：`apps/desktop/src/api/acp-api.ts` + `AgentPanel`。设计备忘见本地 `.plan/`（若不在仓库中）。
 
-重连可携带当前线程至多 20 个缺失结果的 `recoverToolCallIds`，经可选会话 `_meta.toolOutputRecovery` 扩展由支持的桥接补偿。`session-open.ts` 限制响应条数/字节数并返回 `recoveredToolOutputs`；仅成功恢复同一会话时交回渲染，渲染只更新匹配的已有成功工具消息并重新校验呈现契约，不重放/新增历史、不重新调用模型。该扩展非 ACP 标准要求，不支持的运行时沿用现有恢复路径。`present-result-cache.ts`（+ `.test.ts`）进一步在主进程按窗口缓存 `montree_present` / `montree_render_ui` 的完整 `MontreePresentResult`（供实时 `tool_call_update` 水合与重连恢复），并在 `ACP_V1_IPC.recoverPresentOutputs` / 受控转存读取路径下安全还原被外部 CLI 截断的历史输出。
+重连可携带当前线程至多 20 个缺失结果的 `recoverToolCallIds`，经可选会话 `_meta.toolOutputRecovery` 扩展由支持的桥接补偿。`session-open.ts` 限制响应条数/字节数并返回 `recoveredToolOutputs`；仅成功恢复同一会话时交回渲染，渲染只更新匹配的已有成功工具消息并重新校验呈现契约，不重放/新增历史、不重新调用模型。该扩展非 ACP 标准要求，不支持的运行时沿用现有恢复路径。`present-result-cache.ts`（+ `.test.ts`）进一步在主进程按窗口缓存并落盘持久化（`userData/present-cache`）`montree_present` / `montree_render_ui` 的完整 `MontreePresentResult`：向模型返回轻量 ~120B 确认回执（`chapter-comparison` 保留完整 JSON），并在实时 `tool_call_update`、重连恢复与 `ACP_V1_IPC.recoverPresentOutputs` / 受控转存读取路径下透明水合还原完整内容（兼容旧进程重启恢复）。
 
 | 组 | 文件 | 功能 |
 |----|------|------|

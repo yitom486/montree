@@ -181,6 +181,15 @@ export interface AcpState {
   } | null
 }
 
+/** 可选的进程级 `PresentResultCache` 磁盘落盘目录解析器，由主进程启动注册写入。 */
+let defaultPresentCacheDirResolver: (() => string | null) | undefined
+
+export function setDefaultPresentCacheDirResolver(
+  resolver: (() => string | null) | undefined,
+): void {
+  defaultPresentCacheDirResolver = resolver
+}
+
 function createAcpState(context: AcpContext): AcpState {
   return {
     sdkApp: null,
@@ -216,7 +225,9 @@ function createAcpState(context: AcpContext): AcpState {
     rewindSupported: false,
     quotaSupported: false,
     quotaCache: new QuotaCache(),
-    presentResultCache: new PresentResultCache(),
+    presentResultCache: new PresentResultCache({
+      persistDir: () => defaultPresentCacheDirResolver?.() ?? null,
+    }),
     cachedPromptCapabilities: {},
     codeModeSupported: false,
     pendingCodeMode: false,

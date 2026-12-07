@@ -207,4 +207,53 @@ describe('resolveMontreeSnapshot Batch 1 slimming', () => {
     expect(metaWithImg.imageCount).toBe(1)
     expect(metaWithImg.images).toEqual([{ id: 'image-1', alt: '图1', src: 'https://example.com/a.png' }])
   })
+
+  it('document-save and document-undo return compact receipt without full metadata dump', async () => {
+    const filePath = '/notes/demo.md'
+    let revision = 3
+    let dirty = true
+    cleanups.push(
+      registerDocumentTools({
+        filePath,
+        kind: 'text',
+        isDirty: () => dirty,
+        save: async () => {
+          dirty = false
+        },
+        undo: () => {
+          revision = 2
+          dirty = false
+        },
+        read: () => ({
+          target: 'metadata',
+          revision,
+          text: 'HUGE_FULL_TEXT_SHOULD_NOT_BE_RETURNED',
+          outline: [{ level: 1, title: 'Ch1' }],
+        }),
+        edit: vi.fn(),
+      }),
+    )
+
+    const saveRes = JSON.parse(
+      await resolveMontreeSnapshot('document-save', { documentPath: filePath, revision: 3 }),
+    ) as Record<string, unknown>
+    expect(saveRes).toEqual({
+      ok: true,
+      op: 'save',
+      documentPath: filePath,
+      revision: 3,
+      dirty: false,
+    })
+
+    const undoRes = JSON.parse(
+      await resolveMontreeSnapshot('document-undo', { documentPath: filePath, revision: 3 }),
+    ) as Record<string, unknown>
+    expect(undoRes).toEqual({
+      ok: true,
+      op: 'undo',
+      documentPath: filePath,
+      revision: 2,
+      dirty: false,
+    })
+  })
 })

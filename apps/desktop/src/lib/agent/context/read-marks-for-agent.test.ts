@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ReadingMark } from '@montree/contracts'
-import { collectHighlightPassages, isHighlightPassage, listMarksForAgent } from './read-marks-for-agent'
+import { collectHighlightPassages, isHighlightPassage, listHighlightsForAgent, listMarksForAgent } from './read-marks-for-agent'
 import { registerReaderMarks } from './reader-marks-registry'
 
 const mocks = vi.hoisted(() => ({ activeDocument: vi.fn(), list: vi.fn() }))
@@ -95,5 +95,24 @@ describe('collectHighlightPassages', () => {
       }),
     ])
     expect(collected[0]?.text).toBe('选区原文')
+  })
+
+  it('listHighlightsForAgent 不重复返回 passages 数组', async () => {
+    mocks.activeDocument.mockReturnValue({ path: '/book.pdf', kind: 'pdf', name: 'book.pdf' })
+    mocks.list.mockResolvedValue({
+      ok: true,
+      value: [
+        mark({ id: 'h1', kind: 'highlight', excerpt: '重点一', anchor: { format: 'pdf', page: 2 } }),
+      ],
+    })
+    const res = await listHighlightsForAgent()
+    expect(res).toMatchObject({
+      documentPath: '/book.pdf',
+      count: 1,
+      highlightCount: 1,
+      noteCount: 0,
+    })
+    expect('passages' in res).toBe(false)
+    expect(res.highlights).toHaveLength(1)
   })
 })

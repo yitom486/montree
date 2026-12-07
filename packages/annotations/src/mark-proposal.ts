@@ -57,10 +57,21 @@ export interface MarkProposalToolResult {
   kind?: ProposedMarkKind
 }
 
+export interface MarkProposalBatchItemResult {
+  excerpt: string
+  kind: ProposedMarkKind
+  note?: string
+  category?: ReadingMarkCategory
+  title?: string
+  locationHint?: string
+  proposed?: true
+  message?: string
+}
+
 export interface MarkProposalBatchToolResult {
   proposed: true
   count: number
-  marks: MarkProposalToolResult[]
+  marks: MarkProposalBatchItemResult[]
   message: string
 }
 

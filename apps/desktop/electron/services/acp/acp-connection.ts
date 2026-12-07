@@ -450,7 +450,10 @@ async function openSessionAfterAuth(
       })
 
     const recoveredOutputs: Array<{ toolCallId: string; text: string }> = opened.sessionRestored
-      ? [...(opened.recoveredToolOutputs ?? [])]
+      ? (opened.recoveredToolOutputs ?? []).map((item) => ({
+          toolCallId: item.toolCallId,
+          text: acpState.presentResultCache.hydrateOutputText(item.text, item.toolCallId),
+        }))
       : []
     if (opened.sessionRestored && acpState.pendingRecoverToolCallIds.length > 0) {
       const seen = new Set(recoveredOutputs.map((item) => item.toolCallId))

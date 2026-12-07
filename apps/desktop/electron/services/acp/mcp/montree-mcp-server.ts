@@ -274,6 +274,10 @@ export async function callAdaptedMontreeTool(
         const text = await context.readSnapshot('viewport.txt', passArgs)
         return { content: [{ type: 'text' as const, text }] }
       }
+      if (scope === 'current') {
+        const text = await context.readSnapshot('chapter.txt', passArgs)
+        return { content: [{ type: 'text' as const, text }] }
+      }
       if (scope === 'chapter') {
         if (typeof args?.flatIndex === 'number' || typeof args?.title === 'string') {
           const text = await context.readSnapshot('chapter', passArgs)
@@ -327,7 +331,7 @@ export function createScopedToolServer(
     getDocumentProfile?: () => MontreeMcpDocumentProfile
     getGenerativeUiEnabled?: () => boolean
     health?: McpConnectionHealth
-    onPresentResult?: (json: string, toolCallId?: string) => void
+    onPresentResult?: (json: string, toolCallId?: string) => string | null | void
   },
 ) {
   const tools = scope === 'translation' ? TRANSLATION_TOOLS : scope === 'toc' ? MONTREE_TOC_MCP_TOOLS
@@ -402,7 +406,7 @@ async function serveMcpServer(
 
   const { factory } = createScopedToolServer(label, context, toolScope, {
     onPresentResult: toolScope === 'full'
-      ? (json, toolCallId) => acpState.presentResultCache.record(json, toolCallId)
+      ? (json, toolCallId) => acpState.presentResultCache.recordAndCompact(json, toolCallId)
       : undefined,
   })
   const handler = createMcpHandler(factory, { maxRequestBodySize: MAX_BODY_BYTES })

@@ -4,6 +4,7 @@ import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../
 import {
   createMontreeCodemodeExecutor,
   createMontreeToolCatalog,
+  formatCodemodeParamHint,
   isGenerativeUiBlockedCall,
   MONTREE_CODEMODE_TOOL_NAME,
 } from './codemode-tool'
@@ -27,8 +28,8 @@ export interface MontreeToolServerFactory {
   notifyToolListChanged: () => Promise<number>
 }
 
-function attachStructuredContent(result: CallToolResult): CallToolResult {
-  if (result.isError || result.structuredContent !== undefined || result.content.length !== 1) return result
+function attachStructuredContent(result: CallToolResult, hasOutputSchema: boolean): CallToolResult {
+  if (!hasOutputSchema || result.isError || result.structuredContent !== undefined || result.content.length !== 1) return result
   const first = result.content[0]
   if (!first || first.type !== 'text') return result
   const trimmed = first.text.trim()
@@ -63,6 +64,14 @@ function toolError(text: string): CallToolResult {
   return { content: [{ type: 'text', text }], isError: true }
 }
 
+function formatToolValidationError(
+  name: string,
+  inputSchema: Record<string, unknown> | undefined,
+  issues: ReadonlyArray<{ message: string }>,
+): string {
+  return `工具参数无效（${name}）：${issues.map(issue => issue.message).join('；')}；参数签名：${name}${formatCodemodeParamHint(inputSchema, 10)}`
+}
+
 export function createToolServerFactory(
   label: string,
   definitions: readonly InkdownMcpToolDefinition[],
@@ -75,9 +84,10 @@ export function createToolServerFactory(
     resources?: readonly MontreeMcpResourceDefinition[]
     resourceTemplates?: readonly MontreeMcpResourceTemplateDefinition[]
     prompts?: readonly MontreeMcpPromptDefinition[]
-    onPresentResult?: (json: string, toolCallId?: string) => void
+    onPresentResult?: (json: string, toolCallId?: string) => string | null | void
   },
 ): MontreeToolServerFactory {
+  const toolDefsByName = new Map(definitions.map(tool => [tool.name, tool]))
   const runtimeTools = new Map(definitions.map(tool => [
     tool.name, fromJsonSchema<Record<string, unknown>>(tool.inputSchema as Parameters<typeof fromJsonSchema>[0]),
   ]))
@@ -130,14 +140,18 @@ export function createToolServerFactory(
     const validated = validator ? await validator.validate(rawArgs) : { value: rawArgs }
     let result: CallToolResult
     if (validated.issues) {
-      result = toolError(`工具参数无效：${validated.issues.map(issue => issue.message).join('；')}`)
+      result = toolError(formatToolValidationError(name, toolDefsByName.get(name)?.inputSchema, validated.issues))
     } else {
       try {
-        result = attachStructuredContent(await invoke(name, withToolCallId(name, validated.value, meta)))
+        const hasOutputSchema = Boolean(toolDefsByName.get(name)?.outputSchema)
+        result = attachStructuredContent(await invoke(name, withToolCallId(name, validated.value, meta)), hasOutputSchema)
         if (!result.isError && (name === 'montree_present' || name === 'montree_render_ui') && options?.onPresentResult) {
           const first = result.content[0]
           if (first?.type === 'text' && first.text) {
-            options.onPresentResult(first.text, extractMetaToolCallId(meta))
+            const receipt = options.onPresentResult(first.text, extractMetaToolCallId(meta))
+            if (typeof receipt === 'string' && receipt.length > 0) {
+              result = { content: [{ type: 'text', text: receipt }] }
+            }
           }
         }
       } catch (error) {
@@ -309,7 +323,9 @@ export function createToolServerFactory(
           let outputLimited = false
           const validated = await codemodeValidator.validate(args)
           if (validated.issues) {
-            result = toolError(`工具参数无效：${validated.issues.map(issue => issue.message).join('；')}`)
+            result = toolError(
+              formatToolValidationError(MONTREE_CODEMODE_TOOL_NAME, cachedCodemodeDef?.inputSchema, validated.issues),
+            )
           } else {
             try {
               const execution = await runWithSnapshotCallOptions(
@@ -330,7 +346,7 @@ export function createToolServerFactory(
             () => invokeValidated(name, args, ctx.mcpReq._meta),
           )
         }
-        return server.projectCallToolResult(attachStructuredContent(result), undefined)
+        return server.projectCallToolResult(result, undefined)
       })
       tail = pending.catch(() => undefined)
       return pending

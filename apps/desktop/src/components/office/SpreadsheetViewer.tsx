@@ -124,19 +124,34 @@ export function SpreadsheetViewer({ filePath = '', content = '', onChange, readO
   const unitText = (sheet: string): string => {
     const doc = model.current!
     const bounds = doc.bounds(sheet)
+    const maxRow = Math.min(bounds.e.r, 199)
+    const maxCol = Math.min(bounds.e.c, 39)
     const lines: string[] = []
-    for (let r = 0; r <= Math.min(bounds.e.r, 199); r++) {
-      const values = Array.from({ length: Math.min(bounds.e.c + 1, 40) }, (_, c) => doc.cell(sheet, r, c))
-      lines.push(values.map((cell) => `${cell.address}=${cell.formula ? `=${cell.formula}` : JSON.stringify(cell.value)}`).join('\t'))
+    for (let r = 0; r <= maxRow; r++) {
+      const cells: string[] = []
+      for (let c = 0; c <= maxCol; c++) {
+        const cell = doc.cell(sheet, r, c)
+        if (!cell.formula && (cell.value === '' || cell.value === null || cell.value === undefined)) continue
+        cells.push(`${cell.address}=${cell.formula ? `=${cell.formula}` : JSON.stringify(cell.value)}`)
+      }
+      if (cells.length > 0) lines.push(cells.join('\t'))
     }
-    return `工作表 ${sheet}；范围 ${XLSX.utils.encode_range(bounds)}；revision=${doc.revision}\n${lines.join('\n')}\n[正文最多展示前200行40列，其他区域请用 montree_table_read 按地址读取。]`
+    const truncatedHint = bounds.e.r >= 200 || bounds.e.c >= 40
+      ? '\n[正文最多展示前200行40列，其他区域请用 montree_table_read 按地址读取。]'
+      : ''
+    return `工作表 ${sheet}；范围 ${XLSX.utils.encode_range(bounds)}；revision=${doc.revision}\n${lines.join('\n')}${truncatedHint}`
   }
   useDocumentReader({ filePath, root: () => model.current ? root.current : null, selectionManaged: true,
     text: () => { if (!model.current) throw new Error('表格正在加载'); return unitText(model.current.activeSheet) },
     units: () => model.current?.workbook.SheetNames.map((sheet) => ({ label: sheet, text: unitText(sheet) })) ?? [],
     currentIndex: () => model.current?.workbook.SheetNames.indexOf(model.current.activeSheet) ?? 0,
     viewportText: () => Array.from(root.current?.querySelectorAll<HTMLInputElement>('input[aria-label*="!"]') ?? [])
-      .filter((input) => { const rect = input.getBoundingClientRect(); const host = root.current!.getBoundingClientRect(); return rect.bottom > host.top && rect.top < host.bottom && rect.right > host.left && rect.left < host.right })
+      .filter((input) => {
+        if (input.value === '') return false
+        const rect = input.getBoundingClientRect()
+        const host = root.current!.getBoundingClientRect()
+        return rect.bottom > host.top && rect.top < host.bottom && rect.right > host.left && rect.left < host.right
+      })
       .map((input) => `${input.getAttribute('aria-label')}=${JSON.stringify(input.value)}`).join('\n'),
     iterateUnits: async function* () {
       const current = model.current

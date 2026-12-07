@@ -329,31 +329,52 @@ export const WEB_DOC_BROWSER_SNAPSHOT_SCRIPT = `(() => {
   const MAX_VIEWPORT = 30000;
   const MAX_HEADINGS = 200;
   const MAX_IMAGES = 20;
+  const SHELL_SELECTOR = 'nav,header,footer,aside,[role="navigation"],[role="banner"],[role="contentinfo"],[role="complementary"],[role="dialog"],[aria-modal="true"]';
+  const BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td,th,figcaption';
   const clean = (raw) => String(raw || '').replace(/\\r\\n/g, '\\n').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
-  const bodyText = clean(document.body ? document.body.innerText : '');
-  const mainEl = document.querySelector('article, main, [role="main"]');
-  const mainText = mainEl ? clean(mainEl.innerText) : '';
-  const text = (mainText.length >= 200 && mainText.length >= bodyText.length * 0.25 ? mainText : bodyText).slice(0, MAX_TEXT);
-
-  const vh = window.innerHeight || 800;
-  const vw = window.innerWidth || 1200;
-  const root = mainEl && mainText.length >= 200 ? mainEl : document.body;
-  const viewportParts = [];
-  let viewportChars = 0;
-  if (root) {
-    const blocks = root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td,th,figcaption');
-    for (const el of blocks) {
-      if (viewportChars >= MAX_VIEWPORT) break;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) continue;
-      if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) continue;
-      const blockText = clean(el.innerText);
-      if (!blockText) continue;
-      viewportParts.push(blockText);
-      viewportChars += blockText.length + 2;
+  const hasDirectText = (el) => Array.from(el.childNodes || []).some((node) => node.nodeType === 3 && clean(node.textContent));
+  const hasAcceptedAncestor = (el, accepted) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (accepted.has(p)) return true;
     }
-  }
-  const viewportText = (viewportParts.length > 0 ? viewportParts.join('\\n\\n') : text.slice(0, 20000)).slice(0, MAX_VIEWPORT);
+    return false;
+  };
+  const collectBlocks = (container, viewportOnly, maxChars) => {
+    if (!container) return '';
+    const vh = window.innerHeight || 800;
+    const vw = window.innerWidth || 1200;
+    const accepted = new Set();
+    const parts = [];
+    let total = 0;
+    for (const el of container.querySelectorAll(BLOCK_SELECTOR)) {
+      if (total >= maxChars) break;
+      if (el.closest && el.closest(SHELL_SELECTOR)) continue;
+      if (hasAcceptedAncestor(el, accepted)) continue;
+      if (el.querySelector && el.querySelector(BLOCK_SELECTOR) && !hasDirectText(el)) continue;
+      if (viewportOnly) {
+        const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+        if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) continue;
+      }
+      const blockText = clean(el.innerText || el.textContent);
+      if (!blockText) continue;
+      accepted.add(el);
+      parts.push(blockText);
+      total += blockText.length + 2;
+    }
+    return parts.join('\\n\\n').slice(0, maxChars);
+  };
+
+  const bodyText = clean(document.body ? (document.body.innerText || document.body.textContent) : '');
+  const mainEl = document.querySelector('article, main, [role="main"]');
+  const mainText = mainEl ? clean(mainEl.innerText || mainEl.textContent) : '';
+  const hasMain = mainText.length >= 200 && mainText.length >= bodyText.length * 0.25;
+  const fallbackClean = !hasMain ? collectBlocks(document.body, false, MAX_TEXT) : '';
+  const text = (hasMain ? mainText : (fallbackClean.length >= Math.min(80, Math.max(20, Math.floor(bodyText.length * 0.2))) ? fallbackClean : bodyText)).slice(0, MAX_TEXT);
+
+  const root = hasMain ? mainEl : document.body;
+  const viewportCollected = collectBlocks(root, true, MAX_VIEWPORT);
+  const viewportText = (viewportCollected || text.slice(0, 20000)).slice(0, MAX_VIEWPORT);
 
   const selectionText = clean(window.getSelection ? window.getSelection().toString() : '');
 
@@ -361,6 +382,7 @@ export const WEB_DOC_BROWSER_SNAPSHOT_SCRIPT = `(() => {
   if (root) {
     for (const el of root.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
       if (headings.length >= MAX_HEADINGS) break;
+      if (!hasMain && el.closest && el.closest(SHELL_SELECTOR)) continue;
       const label = clean(el.textContent);
       if (!label) continue;
       const level = Number(el.tagName.slice(1)) || 1;
@@ -369,14 +391,18 @@ export const WEB_DOC_BROWSER_SNAPSHOT_SCRIPT = `(() => {
     }
   }
 
+  const vh = window.innerHeight || 800;
+  const vw = window.innerWidth || 1200;
   const images = [];
   const seen = new Set();
-  for (const img of Array.from(document.images || [])) {
+  for (const img of Array.from((document.images && document.images.length ? document.images : document.querySelectorAll('img')) || [])) {
     if (images.length >= MAX_IMAGES) break;
     const src = img.currentSrc || img.src || '';
-    if (!src || !/^(?:https?:|data:image\\/)/i.test(src) || seen.has(src)) continue;
+    if (!src || !/^https?:/i.test(src) || src.length > 2000 || seen.has(src)) continue;
+    const rect = img.getBoundingClientRect ? img.getBoundingClientRect() : { width: 0, height: 0, bottom: 0, top: 0, right: 0, left: 0 };
+    if ((rect.width > 0 && rect.height > 0 && rect.width < 24 && rect.height < 24) ||
+        (img.naturalWidth > 0 && img.naturalHeight > 0 && img.naturalWidth < 24 && img.naturalHeight < 24)) continue;
     seen.add(src);
-    const rect = img.getBoundingClientRect();
     const visible = rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= vh && rect.right >= 0 && rect.left <= vw;
     images.push({
       src,

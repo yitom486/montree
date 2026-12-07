@@ -65,7 +65,7 @@ function TextDataReaderContext({ filePath, content, kind, root }: { filePath: st
       if (kind === 'json') {
         try {
           const parsed: unknown = JSON.parse(content)
-          if (parsed && typeof parsed === 'object') return Object.entries(parsed).map(([key, value]) => ({ label: `/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`, text: JSON.stringify(value, null, 2) }))
+          if (parsed && typeof parsed === 'object') return Object.entries(parsed).map(([key, value]) => ({ label: `/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`, text: JSON.stringify(value) }))
         } catch { /* 无效 JSON 仍可读取源码和搜索。 */ }
       }
       const lines = content.split('\n')

@@ -418,7 +418,18 @@ export async function resolveMontreeSnapshot(
       if (values.revision !== state.revision) throw new Error('文档版本已变化，请重新读取')
       if (resource === 'document-save') await provider.save()
       else provider.undo()
-      return JSON.stringify(provider.read({}))
+      const nextState = await provider.read({})
+      const revision =
+        nextState && typeof nextState === 'object' && typeof (nextState as Record<string, unknown>).revision === 'number'
+          ? ((nextState as Record<string, unknown>).revision as number)
+          : undefined
+      return JSON.stringify({
+        ok: true,
+        op: resource === 'document-save' ? 'save' : 'undo',
+        documentPath: provider.filePath,
+        ...(revision !== undefined ? { revision } : {}),
+        dirty: provider.isDirty(),
+      })
     }
     case 'text-propose': {
       const values = (args ?? {}) as Record<string, unknown>
@@ -470,7 +481,7 @@ export async function resolveMontreeSnapshot(
     case 'viewport.txt': {
       const readOpts = args as { maxChars?: number; offset?: number } | undefined
       if (usesTextToolsForReader()) {
-        const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'viewport', maxChars: readOpts?.maxChars ?? 20000, ...readOpts })))
+        const text = JSON.stringify(getDocumentTools()!.read({ target: 'viewport', maxChars: readOpts?.maxChars ?? 20000, ...readOpts }))
         options?.signal?.throwIfAborted()
         return text
       }
@@ -496,7 +507,7 @@ export async function resolveMontreeSnapshot(
     case 'chapter': {
       const chapterArgs = args as { flatIndex?: number; title?: string; offset?: number; maxChars?: number } | undefined
       if (usesTextToolsForReader()) {
-        const text = JSON.stringify(await withTextImages(getDocumentTools()!.read({ target: 'section', ...(chapterArgs?.flatIndex !== undefined ? { flatIndex: chapterArgs.flatIndex } : {}), ...(chapterArgs?.title !== undefined ? { title: chapterArgs.title } : {}), ...(chapterArgs ?? {}) })))
+        const text = JSON.stringify(getDocumentTools()!.read({ target: 'section', ...(chapterArgs?.flatIndex !== undefined ? { flatIndex: chapterArgs.flatIndex } : {}), ...(chapterArgs?.title !== undefined ? { title: chapterArgs.title } : {}), ...(chapterArgs ?? {}) }))
         options?.signal?.throwIfAborted()
         return text
       }

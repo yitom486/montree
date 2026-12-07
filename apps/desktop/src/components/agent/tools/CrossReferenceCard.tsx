@@ -17,7 +17,7 @@ export interface CrossReferenceChapter {
   chapter: string
   flatIndex?: number
   occurrences: number
-  excerpt: string
+  excerpt?: string
   excerpts?: string[]
 }
 

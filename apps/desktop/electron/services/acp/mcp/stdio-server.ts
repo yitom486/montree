@@ -75,7 +75,7 @@ async function serve(context: MontreeMcpToolContext, scope: 'full' | 'toc'): Pro
       getGenerativeUiEnabled: () => acpState.generativeUiEnabled,
       health,
       onPresentResult: scope === 'full'
-        ? (json, toolCallId) => acpState.presentResultCache.record(json, toolCallId)
+        ? (json, toolCallId) => acpState.presentResultCache.recordAndCompact(json, toolCallId)
         : undefined,
     },
   )

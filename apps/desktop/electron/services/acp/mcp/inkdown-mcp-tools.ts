@@ -193,7 +193,7 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
       openWorldHint: false,
     },
     description:
-      '列出当前打开文档的阅读标记。filter=all（默认）=书签+高亮+批注；highlights=仅划重点（高亮与带摘录批注，含 passages）；' +
+      '列出当前打开文档的阅读标记。filter=all（默认）=书签+高亮+批注；highlights=仅划重点（高亮与带摘录批注）；' +
       'bookmarks=仅书签。用于 EPUB/PDF/MOBI/在线文档。',
     inputSchema: {
       type: 'object',
@@ -741,6 +741,7 @@ export async function callInkdownMcpTool(
             : 3
 
         interface RawHit {
+          label?: string
           title?: string
           flatIndex?: number
           snippet?: string
@@ -753,33 +754,29 @@ export async function callInkdownMcpTool(
           chapter: string
           flatIndex?: number
           occurrences: number
-          excerpt: string
           excerpts: string[]
         }
 
         const chapterMap = new Map<string | number, AggregatedChapter>()
 
         for (const hit of hits) {
-          const key = hit.flatIndex != null ? hit.flatIndex : (hit.title ?? '未知章节')
+          const chapterLabel = hit.label?.trim() || hit.title?.trim() || '未知章节'
+          const key = hit.flatIndex != null ? hit.flatIndex : chapterLabel
           const hitCount = typeof hit.count === 'number' && hit.count > 0 ? hit.count : 1
           const snippet = hit.snippet?.trim() || ''
 
           const existing = chapterMap.get(key)
           if (!existing) {
             chapterMap.set(key, {
-              chapter: hit.title ?? '未知章节',
+              chapter: chapterLabel,
               ...(hit.flatIndex != null ? { flatIndex: hit.flatIndex } : {}),
               occurrences: hitCount,
-              excerpt: snippet,
               excerpts: snippet ? [snippet] : [],
             })
           } else {
             existing.occurrences += hitCount
             if (snippet && existing.excerpts.length < maxPerChapter && !existing.excerpts.includes(snippet)) {
               existing.excerpts.push(snippet)
-            }
-            if (!existing.excerpt && snippet) {
-              existing.excerpt = snippet
             }
           }
         }

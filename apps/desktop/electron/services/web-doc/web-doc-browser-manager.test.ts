@@ -118,6 +118,51 @@ describe('web-doc-browser-manager pure helpers', () => {
     expect(result.data.circular).toEqual({ name: 'root', self: '[Circular]' })
   })
 
+  it('snapshot script deduplicates nested blocks, strips nav/footer chrome, and drops data URLs & tiny icons', async () => {
+    const { Window } = await import('happy-dom')
+    const win = new Window({ url: 'https://example.com/guide' })
+    const doc = win.document
+    doc.title = 'Guide Page'
+    doc.body.innerHTML = `
+      <header><nav><h1>Site Nav</h1><p>Sign in Pricing Docs</p></nav></header>
+      <div class="content">
+        <h1>Real Heading</h1>
+        <ul><li><p>Nested list paragraph</p></li></ul>
+        <blockquote><p>Nested quote text</p></blockquote>
+        <img src="data:image/png;base64,AAA" alt="inline" />
+        <img src="https://example.com/tiny.png" alt="icon" />
+        <img src="https://example.com/diagram.png" alt="Diagram" />
+      </div>
+      <footer><p>Copyright 2026 Acme Corp Footer Menu</p></footer>
+    `
+    Object.defineProperty(win, 'innerWidth', { value: 1200, configurable: true })
+    Object.defineProperty(win, 'innerHeight', { value: 800, configurable: true })
+    for (const el of Array.from(doc.querySelectorAll('*'))) {
+      const rect = el.getAttribute('src') === 'https://example.com/tiny.png'
+        ? { width: 16, height: 16, top: 10, bottom: 26, left: 10, right: 26 }
+        : { width: 600, height: 40, top: 20, bottom: 60, left: 0, right: 600 }
+      el.getBoundingClientRect = () => rect as never
+    }
+    const snap = new Function('window', 'document', 'location', `return ${WEB_DOC_BROWSER_SNAPSHOT_SCRIPT}`)(
+      win,
+      doc,
+      win.location,
+    ) as {
+      text: string
+      viewportText: string
+      headings: Array<{ label: string }>
+      images: Array<{ src: string }>
+    }
+
+    expect(snap.text).not.toContain('Site Nav')
+    expect(snap.text).not.toContain('Copyright 2026')
+    expect(snap.text).toContain('Real Heading')
+    expect(snap.viewportText.match(/Nested list paragraph/g)).toHaveLength(1)
+    expect(snap.viewportText.match(/Nested quote text/g)).toHaveLength(1)
+    expect(snap.headings.map((h) => h.label)).toEqual(['Real Heading'])
+    expect(snap.images.map((i) => i.src)).toEqual(['https://example.com/diagram.png'])
+  })
+
   it('normalizes console levels, bounds ring buffers, cleans UA tokens, and redacts sensitive URL params', () => {
     expect(mapConsoleLevel(3)).toBe('error')
     expect(mapConsoleLevel('warning')).toBe('warning')

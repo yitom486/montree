@@ -74,7 +74,6 @@ export async function listHighlightsForAgent(): Promise<{
   count: number
   highlightCount: number
   noteCount: number
-  passages: string[]
   highlights: ReturnType<typeof collectHighlightPassages>
 }> {
   const { document, marks } = await loadMarksForOpenDocument()
@@ -84,7 +83,6 @@ export async function listHighlightsForAgent(): Promise<{
     count: highlights.length,
     highlightCount: highlights.filter((item) => item.kind === 'highlight').length,
     noteCount: highlights.filter((item) => item.kind === 'note' || Boolean(item.note)).length,
-    passages: highlights.map((item) => item.text),
     highlights,
   }
 }

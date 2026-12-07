@@ -167,9 +167,9 @@ describe('MCP read-only annotations and concurrency', () => {
         query: 'protocolVersion',
         totalMatches: 8,
         hits: [
-          { title: 'Chapter 1', flatIndex: 0, count: 2, snippet: 'negotiate protocolVersion' },
-          { title: 'Chapter 1', flatIndex: 0, count: 3, snippet: 'second hit protocolVersion' },
-          { title: 'Chapter 1', flatIndex: 0, count: 1, snippet: 'third hit protocolVersion' },
+          { label: 'Chapter 1', flatIndex: 0, count: 2, snippet: 'negotiate protocolVersion' },
+          { label: 'Chapter 1', flatIndex: 0, count: 3, snippet: 'second hit protocolVersion' },
+          { label: 'Chapter 1', flatIndex: 0, count: 1, snippet: 'third hit protocolVersion' },
           { title: 'Chapter 2', flatIndex: 1, count: 2, snippet: 'latest protocolVersion supported' },
         ],
       }),
@@ -186,16 +186,17 @@ describe('MCP read-only annotations and concurrency', () => {
     expect(parsed.entity).toBe('protocolVersion')
     expect(parsed.totalOccurrences).toBe(8)
     expect(parsed.chapterDistribution).toHaveLength(2)
-    // 验证 Chapter 1 的同章节 hit 正确累加为 2 + 3 + 1 = 6，且 excerpts 被 maxPerChapter 截断为 2
+    // 验证 Chapter 1 的同章节 hit 正确累加为 2 + 3 + 1 = 6，且 excerpts 被 maxPerChapter 截断为 2，不再重复返回 excerpt
     expect(parsed.chapterDistribution[0].chapter).toBe('Chapter 1')
     expect(parsed.chapterDistribution[0].flatIndex).toBe(0)
     expect(parsed.chapterDistribution[0].occurrences).toBe(6)
-    expect(parsed.chapterDistribution[0].excerpt).toBe('negotiate protocolVersion')
+    expect('excerpt' in parsed.chapterDistribution[0]).toBe(false)
     expect(parsed.chapterDistribution[0].excerpts).toEqual([
       'negotiate protocolVersion',
       'second hit protocolVersion',
     ])
-    // Chapter 2
+    // Chapter 2（兼容 legacy title 字段）
+    expect(parsed.chapterDistribution[1].chapter).toBe('Chapter 2')
     expect(parsed.chapterDistribution[1].occurrences).toBe(2)
     expect(parsed.chapterDistribution[1].excerpts).toHaveLength(1)
   })

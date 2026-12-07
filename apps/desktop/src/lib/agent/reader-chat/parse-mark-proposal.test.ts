@@ -71,4 +71,22 @@ describe('parse-mark-proposal', () => {
     expect(proposals).toHaveLength(2)
     expect(proposals[1]?.kind).toBe('note')
   })
+
+  it('解析精简批量工具 JSON（子项省略 proposed / message / 空 note）', () => {
+    const json = JSON.stringify({
+      proposed: true,
+      count: 2,
+      marks: [
+        { excerpt: '句一', kind: 'highlight', locationHint: '第 1 章' },
+        { excerpt: '句二', kind: 'note', note: '批注', title: '概念' },
+      ],
+      message: '已生成 2 条标记提议',
+    })
+    const batch = parseMarkProposalBatchToolResult(json)
+    expect(batch?.count).toBe(2)
+    const proposals = parseMarkProposalsFromTool('montree_propose_mark', json, 'c2')
+    expect(proposals).toHaveLength(2)
+    expect(proposals[0]).toMatchObject({ kind: 'highlight', excerpt: '句一', note: '', locationHint: '第 1 章' })
+    expect(proposals[1]).toMatchObject({ kind: 'note', excerpt: '句二', note: '批注', title: '概念' })
+  })
 })

@@ -94,6 +94,23 @@ export function getReaderViewportRect(): ReaderViewportRect | null {
   return width > 0 && height > 0 ? { x, y, width, height } : null
 }
 
+function compactVisualImage(image: ReaderImageReference, effectiveScope: 'current' | 'viewport'): ReaderImageReference {
+  const src =
+    typeof image.src === 'string' && /^(?:https?|file):\/\//i.test(image.src) && image.src.length <= 2000
+      ? image.src
+      : undefined
+  return {
+    id: image.id,
+    kind: image.kind,
+    ...(src ? { src } : {}),
+    ...(image.alt ? { alt: image.alt } : {}),
+    ...(image.caption ? { caption: image.caption } : {}),
+    ...(effectiveScope !== 'viewport' && image.visible !== undefined ? { visible: image.visible } : {}),
+    ...(image.loaded === false ? { loaded: false } : {}),
+    ...(typeof image.page === 'number' ? { page: image.page } : {}),
+  }
+}
+
 export async function readReaderVisualContext(scope: 'current' | 'viewport' = 'current'): Promise<ReaderVisualContext> {
   const provider = getReaderContentProvider()
   if (!provider) throw new Error('当前没有可读取的文档')
@@ -101,9 +118,14 @@ export async function readReaderVisualContext(scope: 'current' | 'viewport' = 'c
   const images = await provider.getImages?.(effectiveScope) ?? []
   if (getReaderContentProvider() !== provider) throw new Error('文档刚刚切换，请重新获取图片信息')
   return {
-    documentPath: provider.filePath, scope: effectiveScope, total: images.length,
-    truncated: images.length > READER_IMAGE_LIMIT, images: images.slice(0, READER_IMAGE_LIMIT),
+    documentPath: provider.filePath,
+    scope: effectiveScope,
+    total: images.length,
+    truncated: images.length > READER_IMAGE_LIMIT,
+    images: images.slice(0, READER_IMAGE_LIMIT).map((img) => compactVisualImage(img, effectiveScope)),
     viewport: getReaderViewportRect(),
-    note: `${scope !== effectiveScope ? '该格式的图片列表来自当前文档/页，无法精确筛选视口内图片；scope 已标为 current。' : ''}图片地址不是图片内容。blob 地址仅在当前应用会话有效；无地址的 SVG/canvas 可用 montree_capture_viewport 查看。PDF 图片列表仅统计栅格图片绘制，矢量图需查看截图。`,
+    ...(scope !== effectiveScope
+      ? { note: '该格式的图片列表来自当前文档/页，无法精确筛选视口内图片；scope 已标为 current。' }
+      : {}),
   }
 }

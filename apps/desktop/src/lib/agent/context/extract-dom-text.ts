@@ -40,6 +40,7 @@ export function extractViewportText(doc: Document | null | undefined): string {
     return extractDocumentText(doc)
   }
 
+  const blockSelector = 'p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, td, th, dt, dd, figcaption, div, section, article'
   const blocks = doc.body.querySelectorAll(
     'p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, td, th, dt, dd, figcaption, section, article, div',
   )
@@ -50,15 +51,37 @@ export function extractViewportText(doc: Document | null | undefined): string {
     left: number
   }
 
+  const accepted = new Set<HTMLElement>()
   const visibleBlocks: VisibleBlock[] = []
   for (const node of blocks) {
     if (!(node instanceof HTMLElement)) continue
-    // 跳过仅作容器的父级 div / section / article
-    if (node.tagName === 'DIV' || node.tagName === 'SECTION' || node.tagName === 'ARTICLE') {
-      const hasBlockChild = node.querySelector(
-        'p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, td, th, div, section, article',
-      )
-      if (hasBlockChild) continue
+    let ancestorAccepted = false
+    for (let p = node.parentElement; p; p = p.parentElement) {
+      if (accepted.has(p)) {
+        ancestorAccepted = true
+        break
+      }
+    }
+    if (ancestorAccepted) continue
+
+    // 跳过仅作容器的块级元素（如 DIV/SECTION/ARTICLE 及内含 <p> 的 LI/BLOCKQUOTE/TD/TH）
+    const isContainerLike =
+      node.tagName === 'DIV' ||
+      node.tagName === 'SECTION' ||
+      node.tagName === 'ARTICLE' ||
+      node.tagName === 'LI' ||
+      node.tagName === 'BLOCKQUOTE' ||
+      node.tagName === 'TD' ||
+      node.tagName === 'TH' ||
+      node.tagName === 'DD' ||
+      node.tagName === 'DT'
+    if (isContainerLike && node.querySelector(blockSelector)) {
+      const hasDirectText =
+        node.tagName !== 'DIV' &&
+        node.tagName !== 'SECTION' &&
+        node.tagName !== 'ARTICLE' &&
+        Array.from(node.childNodes).some((child) => child.nodeType === 3 && Boolean(child.textContent?.trim()))
+      if (!hasDirectText) continue
     }
 
     const rect = node.getBoundingClientRect()
@@ -74,6 +97,7 @@ export function extractViewportText(doc: Document | null | undefined): string {
 
     const text = (node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim()
     if (text) {
+      accepted.add(node)
       visibleBlocks.push({
         text,
         top: Math.max(0, rect.top),

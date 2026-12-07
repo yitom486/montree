@@ -129,6 +129,10 @@ describe('montree-mcp-server 9 大阅读与卡片工具全量调用测试', () =
     const resOffset = await callAdaptedMontreeTool('montree_read', ctx, { scope: 'viewport', offset: 20000, maxChars: 15000 })
     expect(ctx.readSnapshot).toHaveBeenCalledWith('viewport.txt', expect.objectContaining({ offset: 20000, maxChars: 15000 }))
     expect(resOffset.content[0].text).toContain('viewport.txt')
+
+    const resCurrentOffset = await callAdaptedMontreeTool('montree_read', ctx, { scope: 'current', offset: 35000, maxChars: 15000 })
+    expect(ctx.readSnapshot).toHaveBeenCalledWith('chapter.txt', expect.objectContaining({ offset: 35000, maxChars: 15000 }))
+    expect(resCurrentOffset.content[0].text).toContain('chapter.txt')
   })
 
   it('2. montree_inspect_content：支持内容关键词检索', async () => {

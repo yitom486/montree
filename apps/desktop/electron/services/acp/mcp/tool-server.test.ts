@@ -1,6 +1,7 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { describe, expect, it, vi } from 'vitest'
 import type { MontreeMcpCodeMode, MontreeMcpDocumentProfile } from '../../../../contracts/acp'
+import { PresentResultCache } from '../present-result-cache'
 import { createScopedToolServer } from './montree-mcp-server'
 import { currentSnapshotCallOptions } from './snapshot-call-context'
 
@@ -65,7 +66,10 @@ describe('SDK tool catalog', () => {
   it('validates schemas before invoking tools and reports snapshot failures as tool results', async () => {
     const readSnapshot = vi.fn(async () => { throw new Error('本书尚未导入罗盘索引') })
     await withTools('full', readSnapshot, async client => {
-      expect(await client.callTool({ name: 'montree_inspect_content', arguments: { query: '书签', path: 'other' } })).toMatchObject({ isError: true })
+      const invalidRes = await client.callTool({ name: 'montree_inspect_content', arguments: { query: '书签', path: 'other' } })
+      expect(invalidRes).toMatchObject({ isError: true })
+      expect((invalidRes.content[0] as { text: string }).text).toContain('工具参数无效（montree_inspect_content）')
+      expect((invalidRes.content[0] as { text: string }).text).toContain('montree_inspect_content({query, limit?})')
       expect(readSnapshot).not.toHaveBeenCalled()
       expect(await client.callTool({ name: 'montree_inspect_content', arguments: { query: '书签' } })).toMatchObject({
         isError: true, content: [{ type: 'text', text: '本书尚未导入罗盘索引' }],
@@ -146,7 +150,11 @@ describe('SDK tool catalog', () => {
       await expect(client.getPrompt({ name: 'montree_cross_reference', arguments: {} })).rejects.toThrow('缺少必填参数')
 
       const toolRes = await client.callTool({ name: 'montree_read', arguments: { scope: 'toc' } })
-      expect(toolRes.structuredContent).toEqual({ chapterCount: 2, toc: [{ label: '序章' }] })
+      expect(toolRes.structuredContent).toBeUndefined()
+      expect(JSON.parse((toolRes.content[0] as { text: string }).text)).toEqual({
+        chapterCount: 2,
+        toc: [{ label: '序章' }],
+      })
 
       const listChanged = new Promise<void>(resolve => {
         client.setNotificationHandler('notifications/tools/list_changed', () => {
@@ -342,5 +350,81 @@ describe('SDK tool catalog', () => {
         },
       })
     }, 'read-only', false)
+  })
+
+  it('returns compact receipt for heavy montree_present / montree_render_ui when onPresentResult caches full result, and keeps chapter-comparison full', async () => {
+    const cache = new PresentResultCache()
+    const readSnapshot = vi.fn(async (resource: string, args?: Record<string, unknown>) => {
+      if (resource === 'present' && args?.kind === 'chapter-comparison') {
+        return JSON.stringify({
+          schemaVersion: 1,
+          kind: 'chapter-comparison',
+          id: 'present-chapter-comparison-test1',
+          title: '对比卡',
+          documentFingerprint: 'fp-test-1',
+          chapters: [
+            { key: 'c1', label: '第一章' },
+            { key: 'c2', label: '第二章' },
+          ],
+          items: [{ id: 'i1', dimension: '论点', chapterKey: 'c1', excerpt: '原文', verified: true }],
+        })
+      }
+      return '{}'
+    })
+
+    const { factory } = createScopedToolServer(
+      'test-compact-present',
+      { readSnapshot },
+      'full',
+      {
+        onPresentResult: (json, toolCallId) => cache.recordAndCompact(json, toolCallId),
+      },
+    )
+    const server = factory()
+    const client = new Client({ name: 'montree-test-compact', version: '1' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    try {
+      await client.connect(clientTransport)
+      const uiRes = await client.callTool({
+        name: 'montree_render_ui',
+        arguments: {
+          title: '精简回归卡片',
+          root: 'root',
+          elements: {
+            root: { type: 'Text', props: { content: '很长的正文内容' } },
+          },
+        },
+        _meta: { toolCallId: 'call-compact-1' },
+      })
+      expect(uiRes.isError).toBeUndefined()
+      expect(uiRes.structuredContent).toBeUndefined()
+      const receipt = JSON.parse((uiRes.content as Array<{ text: string }>)[0]!.text) as Record<string, unknown>
+      expect(receipt).toMatchObject({
+        schemaVersion: 1,
+        kind: 'gen-ui',
+        title: '精简回归卡片',
+        presented: true,
+      })
+      expect('spec' in receipt).toBe(false)
+      expect(JSON.parse(cache.getByToolCallId('call-compact-1')!).spec).toBeTruthy()
+
+      const cmpRes = await client.callTool({
+        name: 'montree_present',
+        arguments: {
+          kind: 'chapter-comparison',
+          title: '对比卡',
+          chapters: [{ key: 'c1', label: '第一章' }],
+          items: [{ dimension: '论点', chapterKey: 'c1', excerpt: '原文' }],
+        },
+      })
+      expect(cmpRes.isError).toBeUndefined()
+      const cmpJson = JSON.parse((cmpRes.content as Array<{ text: string }>)[0]!.text) as Record<string, unknown>
+      expect(cmpJson.kind).toBe('chapter-comparison')
+      expect(Array.isArray(cmpJson.items)).toBe(true)
+    } finally {
+      await client.close()
+      await server.close()
+    }
   })
 })

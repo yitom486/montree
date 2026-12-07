@@ -6,15 +6,22 @@
 
 ## [未发布]
 
+- **Code Mode 工具参数索引与报错可动作性增强**：
+  - `montree_codemode` 工具清单与 `searchTools()` 自动附带精简必填/可选参数签名（如 `montree_inspect_content({query, limit?})`、`montree_cross_reference({entityName, maxPerChapter?})`），消除折叠工具在首轮调用时的参数盲猜；
+  - MCP Schema 参数校验失败提示统一带上工具名与参数签名（`工具参数无效（<tool>）… 参数签名：<sig>`），方便沙箱或直调场景一次修正。
 - **Agent 工具路由收紧与长目录渐进式折叠**：
   - 在静态规则（`MONTREE_STATIC_SKILL` / `AGENTS.md`）与 MCP 工具描述中明确区分工程工作区与文档阅读边界：禁止用本地 `bash`/`python`/`jq` 或读取客户端截断临时文件来解析 Montree 文档与 `montree_*` 工具输出，大结果筛选统一在 `montree_codemode` QuickJS 沙箱内完成并仅返回精简切片；
   - `montree_read(scope="toc")` 对超过 80 条的长目录默认自动按层级折叠并附 `childCount` 提示，支持按 `flatIndex` 展开单章子树、`query` 标题过滤、`maxLevel` 限制深度与 `full=true` 取全量（`montree_codemode` 沙箱内无参调用自动取全量便于脚本筛选），并剔除无意义的内部 EPUB 路径 `href`。
-- **全链路读取工具输出瘦身与紧凑序列化**：
-  - 将 MCP 快照序列化全面收敛为紧凑单行 JSON，剔除标记中的 `null`/`kindLabel`/重复 `text`，并大幅压缩正文末尾附带图片预览（上限 4 项 / 1200 字符、剥离 `blob:` 与噪声字段）；
-  - 消除高频文档读取的冗余回传：`montree_get_selection` 长选区未扩展时不再重复输出 `excerpt`；`montree_text_read` 无图及局部行/范围读取不再重复附带图片数组，`edit()` 不再重吐全篇目录；`montree_docx_read` 修复 `target="paragraph"` 误吐全文并新增 `metadata` 80 字预览分页、`document` 35,000 字自动截断续读与轻量 `edit()` 回执；`montree_table_read` 省略空单元格与未格式化单元格的冗余 `display`；`montree_ppt_read` 移除重复协议说明与顶层默认 `coordinateSpace`。
-- **升级 `@yitom/*` 至 `0.3.1` 并兼容 GenUI 富文本与换行渲染**：
-  - 升级 `@yitom/contracts`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`、`@yitom/chat` 至 `0.3.1`；
-  - 在 GenUI 表达式引擎与展示组件（`Callout`、`Text`、`Accordion`、`Stepper`、`FlipCard`、`KeyValue`、`Table`、`Timeline`）中原生兼容模型输出的字面 `\\n`/转义换行、空行分段、有序/无序列表、小标题及行内 Markdown（粗体、斜体、粗斜体、删除线、行内代码与安全链接），同时保留 Windows 路径与 LaTeX 命令（如 `C:\notes`、`\nabla`）不被误伤。
+- **全链路工具输出瘦身、呈现结果回执化与水合持久化**：
+  - 将 MCP 快照序列化全面收敛为紧凑单行 JSON，剔除标记中的 `null`/`kindLabel`/重复 `text`/`passages`，并大幅压缩正文末尾附带图片预览（上限 4 项 / 1200 字符、剥离 `blob:`/`data:` 与噪声字段）；
+  - 消除文档读取与写入工具冗余回传：`montree_get_selection` 长选区未扩展时不再重复输出 `excerpt`；`montree_text_read` 无图及局部行/范围读取不再重复附带图片数组、`edit()` 与 `montree_document_save`/`undo` 返回紧凑回执；`montree_docx_read` 修复 `target="paragraph"` 误吐全文并新增 `metadata` 80 字预览分页、`document` 35,000 字自动截断续读与轻量 `edit()` 回执；`montree_table_read` 省略空单元格、空行与未格式化单元格的冗余 `display`；`montree_ppt_read` 移除空装饰占位符、重复页脚提示及冗余元数据；原网页 `WebDocBrowserView` / `extractViewportText` 剥离导航 chrome、嵌套重复块、`data:image/` 与 `<24px` 图标，PDF 移除重复图片 `alt` 模板，JSON 章节改为紧凑序列化，`montree_read(scope="current")` 透传 `offset`/`maxChars`；
+  - 修复与精简分析类返回：`montree_cross_reference` 优先读取 `hit.label` 修复章节名回落「未知章节」的 Bug 并移除重复 `excerpt`；`montree_propose_mark` 批量子项去除重复 `proposed`/`message` 与空 `note`；
+  - 收窄 MCP `structuredContent` 仅对声明了 `outputSchema` 的工具附带（消除大结果 2× 重复传输）；为 `montree_present` / `montree_render_ui` 重型产出引入 `~120B` 精简确认回执（`chapter-comparison` 保留完整 JSON），完整载荷在主进程内存与 `userData/present-cache`（LRU 128 条）持久化，并通过实时 `tool_call_update` 与重连恢复路径透明水合还原；
+  - 修复 React Artifact 在隐藏/折叠面板中因 Chromium 暂停 `requestAnimationFrame` 导致触发 30 秒加载超时的问题（保留双 rAF 并行挂设 120ms `setTimeout` 兜底与幂等去重）。
+- **升级 `@yitom/*` 至 `0.3.2` 并兼容 GenUI 富文本、换行与工具失败降噪**：
+  - 升级 `@yitom/contracts`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`、`@yitom/chat` 至 `0.3.2`；
+  - 在 GenUI 表达式引擎与展示组件（`Callout`、`Text`、`Accordion`、`Stepper`、`FlipCard`、`KeyValue`、`Table`、`Timeline`）中原生兼容模型输出的字面 `\\n`/转义换行、空行分段、有序/无序列表、小标题及行内 Markdown（粗体、斜体、粗斜体、删除线、行内代码与安全链接），同时保留 Windows 路径与 LaTeX 命令（如 `C:\notes`、`\nabla`）不被误伤；
+  - 优化聊天工作日志对工具失败的分层降噪与自愈收敛（`partial` 琥珀态与按工具类型折叠技术细节）及联网搜索卡片标题规范化。
 
 ---
 

@@ -1,4 +1,14 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,8 +16,10 @@ import { PRESENT_MAX_BYTES, parsePresentResult, type MontreePresentResult } from
 
 const MAX_SPILL_FILE_BYTES = PRESENT_MAX_BYTES + 8192
 const MAX_CACHE_ENTRIES = 64
+const MAX_PERSISTED_ENTRIES = 128
 const MAX_TRACKED_CALLS = 128
 const FALLBACK_WINDOW_MS = 120_000
+const SAFE_PRESENT_ID_RE = /^present-[A-Za-z0-9._-]{1,160}$/
 const ANTIGRAVITY_STEP_OUTPUT_RE = /[/\\]\.system_generated[/\\]steps[/\\]\d+[/\\]output\.txt$/
 const TRUNCATION_TEXT_MARKERS = [
   "The tool's output was truncated due to being too long.",
@@ -61,6 +73,30 @@ function extractUpdateText(update: Record<string, unknown>): string {
   if (!isRecord(result)) return ''
   if (isRecord(result.structuredContent)) return JSON.stringify(result.structuredContent)
   return extractRawText(result.content).trim()
+}
+
+function isSafePresentId(id: string): boolean {
+  return SAFE_PRESENT_ID_RE.test(id) && !id.includes('..')
+}
+
+function isCompactPresentReceipt(text: string): boolean {
+  return /"presented"\s*:\s*true/.test(text) && extractPresentIdHint(text) !== null
+}
+
+/**
+ * 为大体积 `MontreePresentResult` 生成返回给模型的精简回执，避免源码/DOM/Spec 塞满上下文。
+ * `chapter-comparison` 本身仅 ~1–3KB 且含逐条核对状态，保留完整 JSON。
+ */
+export function buildCompactPresentReceipt(rawJson: string): string | null {
+  const extracted = extractPresentJsonEnvelope(rawJson)
+  if (!extracted || extracted.parsed.kind === 'chapter-comparison') return null
+  return JSON.stringify({
+    schemaVersion: 1,
+    kind: extracted.parsed.kind,
+    id: extracted.parsed.id,
+    title: extracted.parsed.title,
+    presented: true,
+  })
 }
 
 function looksTruncatedText(text: string): boolean {
@@ -218,35 +254,38 @@ function matchesPresentToolName(raw?: string): 'montree_present' | 'montree_rend
   return null
 }
 
+export interface PresentResultCacheOptions {
+  persistDir?: string | (() => string | null)
+}
+
 /**
  * 主进程按窗口隔离的 `montree_present` / `montree_render_ui` 完整结果缓存。
- * 防止外部 CLI 因工具输出过长截断 JSON 后，导致实时流与重连恢复无法渲染卡片。
+ * 防止外部 CLI 因工具输出过长截断 JSON（或使用精简回执）后，导致实时流与重连恢复无法渲染卡片。
  */
 export class PresentResultCache {
   private byPresentId = new Map<string, CachedPresentEntry>()
   private byToolCallId = new Map<string, string>()
   private trackedCalls = new Map<string, TrackedCallMeta>()
+  private readonly persistDirOption?: string | (() => string | null)
 
-  record(rawJson: string, toolCallId?: string): string | null {
-    const extracted = extractPresentJsonEnvelope(rawJson)
-    if (!extracted) return null
-    const { json, parsed } = extracted
-    const cleanToolCallId = toolCallId?.trim() || undefined
-    const existing = this.byPresentId.get(parsed.id)
-    if (existing) this.byPresentId.delete(parsed.id)
+  constructor(options?: PresentResultCacheOptions) {
+    this.persistDirOption = options?.persistDir
+  }
 
-    this.byPresentId.set(parsed.id, {
-      id: parsed.id,
-      json,
-      title: parsed.title,
-      kind: parsed.kind,
-      toolCallId: cleanToolCallId ?? existing?.toolCallId,
-      createdAt: Date.now(),
-      claimed: existing?.claimed ?? false,
-    })
+  private resolvePersistDir(): string | null {
+    const raw =
+      typeof this.persistDirOption === 'function' ? this.persistDirOption() : this.persistDirOption
+    const trimmed = typeof raw === 'string' ? raw.trim() : ''
+    return trimmed || null
+  }
 
-    if (cleanToolCallId) {
-      this.byToolCallId.set(cleanToolCallId, parsed.id)
+  private upsertMemoryEntry(entry: CachedPresentEntry): void {
+    const existing = this.byPresentId.get(entry.id)
+    if (existing) this.byPresentId.delete(entry.id)
+    this.byPresentId.set(entry.id, entry)
+
+    if (entry.toolCallId) {
+      this.byToolCallId.set(entry.toolCallId, entry.id)
     }
 
     while (this.byPresentId.size > MAX_CACHE_ENTRIES) {
@@ -257,13 +296,144 @@ export class PresentResultCache {
         if (pid === oldest) this.byToolCallId.delete(tcId)
       }
     }
+  }
+
+  private persistToDisk(id: string, json: string): void {
+    const dir = this.resolvePersistDir()
+    if (!dir || !isSafePresentId(id)) return
+    let tmpPath: string | null = null
+    try {
+      mkdirSync(dir, { recursive: true })
+      const targetPath = join(dir, `${id}.json`)
+      tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      writeFileSync(tmpPath, json, 'utf8')
+      renameSync(tmpPath, targetPath)
+      tmpPath = null
+
+      const files = readdirSync(dir)
+        .filter((name) => name.startsWith('present-') && name.endsWith('.json'))
+        .map((name) => {
+          const filePath = join(dir, name)
+          try {
+            return { filePath, mtimeMs: statSync(filePath).mtimeMs }
+          } catch {
+            return null
+          }
+        })
+        .filter((item): item is { filePath: string; mtimeMs: number } => item !== null)
+      if (files.length > MAX_PERSISTED_ENTRIES) {
+        files.sort((a, b) => a.mtimeMs - b.mtimeMs)
+        for (const stale of files.slice(0, files.length - MAX_PERSISTED_ENTRIES)) {
+          rmSync(stale.filePath, { force: true })
+        }
+      }
+    } catch {
+      if (tmpPath) {
+        try {
+          rmSync(tmpPath, { force: true })
+        } catch {
+          // 忽略临时文件清理异常
+        }
+      }
+    }
+  }
+
+  private readFromDisk(id: string): CachedPresentEntry | null {
+    const dir = this.resolvePersistDir()
+    if (!dir || !isSafePresentId(id)) return null
+    try {
+      const filePath = join(dir, `${id}.json`)
+      if (!existsSync(filePath)) return null
+      const stat = statSync(filePath)
+      if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_SPILL_FILE_BYTES) return null
+      const raw = readFileSync(filePath, 'utf8')
+      const extracted = extractPresentJsonEnvelope(raw)
+      if (!extracted || extracted.parsed.id !== id) return null
+      const entry: CachedPresentEntry = {
+        id: extracted.parsed.id,
+        json: extracted.json,
+        title: extracted.parsed.title,
+        kind: extracted.parsed.kind,
+        createdAt: stat.mtimeMs || Date.now(),
+        claimed: false,
+      }
+      this.upsertMemoryEntry(entry)
+      return entry
+    } catch {
+      return null
+    }
+  }
+
+  record(rawJson: string, toolCallId?: string): string | null {
+    const extracted = extractPresentJsonEnvelope(rawJson)
+    if (!extracted) return null
+    const { json, parsed } = extracted
+    const cleanToolCallId = toolCallId?.trim() || undefined
+    const existing = this.byPresentId.get(parsed.id)
+    this.upsertMemoryEntry({
+      id: parsed.id,
+      json,
+      title: parsed.title,
+      kind: parsed.kind,
+      toolCallId: cleanToolCallId ?? existing?.toolCallId,
+      createdAt: Date.now(),
+      claimed: existing?.claimed ?? false,
+    })
+    this.persistToDisk(parsed.id, json)
     return parsed.id
+  }
+
+  recordAndCompact(rawJson: string, toolCallId?: string): string | null {
+    const recordedId = this.record(rawJson, toolCallId)
+    if (!recordedId) return null
+    return buildCompactPresentReceipt(rawJson)
+  }
+
+  getByPresentId(presentId: string): string | null {
+    const id = presentId.trim()
+    if (!id) return null
+    return this.byPresentId.get(id)?.json ?? this.readFromDisk(id)?.json ?? null
   }
 
   getByToolCallId(toolCallId: string): string | null {
     const pid = this.byToolCallId.get(toolCallId.trim())
     if (!pid) return null
-    return this.byPresentId.get(pid)?.json ?? null
+    return this.byPresentId.get(pid)?.json ?? this.readFromDisk(pid)?.json ?? null
+  }
+
+  hydrateOutputText(rawText: string, toolCallId?: string, spillOptions?: PresentSpillReadOptions): string {
+    if (!rawText) return rawText
+    const cleanToolCallId = toolCallId?.trim() || undefined
+    const valid = extractPresentJsonEnvelope(rawText)
+    if (valid) {
+      if (this.byPresentId.has(valid.parsed.id)) {
+        this.markClaimed(valid.parsed.id, cleanToolCallId)
+      }
+      return rawText
+    }
+
+    const idHint = extractPresentIdHint(rawText)
+    if (idHint) {
+      const byId = this.getByPresentId(idHint)
+      if (byId) {
+        this.markClaimed(idHint, cleanToolCallId)
+        return byId
+      }
+    }
+
+    if (cleanToolCallId) {
+      const byCall = this.getByToolCallId(cleanToolCallId)
+      if (byCall) return byCall
+    }
+
+    const spilled = tryReadTrustedSpilledPresentOutput(rawText, spillOptions)
+    if (spilled) {
+      this.record(spilled.json, cleanToolCallId)
+      this.markClaimed(spilled.parsed.id, cleanToolCallId)
+      return spilled.json
+    }
+
+    return rawText
   }
 
   clear(): void {
@@ -357,7 +527,9 @@ export class PresentResultCache {
       return { update }
     }
 
-    const eligible = status === 'completed' || (currentText ? looksTruncatedText(currentText) : false)
+    const eligible =
+      status === 'completed' ||
+      (currentText ? looksTruncatedText(currentText) || isCompactPresentReceipt(currentText) : false)
     if (!eligible) {
       return { update }
     }
@@ -366,7 +538,7 @@ export class PresentResultCache {
 
     if (toolCallId) {
       const byCallPid = this.byToolCallId.get(toolCallId)
-      const byCallEntry = byCallPid ? this.byPresentId.get(byCallPid) : undefined
+      const byCallEntry = byCallPid ? (this.byPresentId.get(byCallPid) ?? this.readFromDisk(byCallPid)) : undefined
       if (byCallEntry) {
         resolved = { id: byCallEntry.id, json: byCallEntry.json, source: 'cache' }
       }
@@ -375,7 +547,7 @@ export class PresentResultCache {
     if (!resolved && currentText) {
       const idHint = extractPresentIdHint(currentText)
       if (idHint) {
-        const entry = this.byPresentId.get(idHint)
+        const entry = this.byPresentId.get(idHint) ?? this.readFromDisk(idHint)
         if (entry) {
           resolved = { id: entry.id, json: entry.json, source: 'cache' }
         }
@@ -436,7 +608,7 @@ export class PresentResultCache {
       if (!json && contentText) {
         const idHint = extractPresentIdHint(contentText)
         if (idHint) {
-          json = this.byPresentId.get(idHint)?.json ?? null
+          json = this.getByPresentId(idHint)
           if (json) this.markClaimed(idHint, toolCallId)
         }
       }

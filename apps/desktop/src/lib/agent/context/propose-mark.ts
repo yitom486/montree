@@ -1,9 +1,10 @@
 import { toast } from 'sonner'
 import type {
+  MarkProposalBatchItemResult,
+  MarkProposalBatchToolResult,
   MarkProposalItem,
   MarkProposalKind,
   MarkProposalPayload,
-  MarkProposalBatchToolResult,
   MarkProposalToolResult,
   ProposedMark,
   ProposedMarkSource,
@@ -131,6 +132,17 @@ function toToolResult(result: ProposeMarkResult): MarkProposalToolResult {
   }
 }
 
+function toBatchItemResult(result: ProposeMarkResult): MarkProposalBatchItemResult {
+  return {
+    excerpt: result.excerpt,
+    kind: result.kind,
+    ...(result.note ? { note: result.note } : {}),
+    ...(result.mark.category ? { category: result.mark.category } : {}),
+    ...(result.mark.title ? { title: result.mark.title } : {}),
+    ...(result.locationHint ? { locationHint: result.locationHint } : {}),
+  }
+}
+
 /** montree_propose_mark：按 excerpt（+ 可选 flatIndex）定位后再提议。 */
 export async function proposeMarkAtForAgent(
   payload: MarkProposalPayload,
@@ -179,7 +191,7 @@ export async function proposeMarksBatchForAgent(
   const truncated = rawItems.length > MARK_PROPOSAL_BATCH_MAX
   const items = rawItems.slice(0, MARK_PROPOSAL_BATCH_MAX)
 
-  const marks: MarkProposalToolResult[] = []
+  const marks: MarkProposalBatchItemResult[] = []
   for (const item of items) {
     const result = await proposeMarkAtForAgent(
       {
@@ -192,7 +204,7 @@ export async function proposeMarksBatchForAgent(
       },
       { ...options, silent: true },
     )
-    marks.push(toToolResult(result))
+    marks.push(toBatchItemResult(result))
   }
 
   const truncateNote = truncated

@@ -103,7 +103,11 @@ export function PptxViewer({ filePath, className }: { filePath: string; classNam
   }, [filePath, binaryOpen.status, binaryOpen.data, edit, save, update])
   const unitText = (slide: number): string => {
     const doc = model.current!
-    return `幻灯片 ${slide}；revision=${doc.revision}\n${doc.allElements(slide).map((element) => `[${element.id} ${element.type} ${element.name}] ${element.text}`).join('\n')}\n[元素、图表、母版和动画属性请用 montree_ppt_read 查询能力范围。]`
+    const lines = doc
+      .allElements(slide)
+      .filter((element) => element.type !== 'shape' || element.text.trim().length > 0)
+      .map((element) => `[${element.id} ${element.type} ${element.name}]${element.text.trim() ? ` ${element.text}` : ''}`)
+    return `幻灯片 ${slide}；revision=${doc.revision}${lines.length > 0 ? `\n${lines.join('\n')}` : ''}`
   }
   useDocumentReader({ filePath, root: () => model.current ? root.current : null, selectionManaged: true,
     text: () => { if (!model.current) throw new Error('PPT 正在加载'); return unitText(model.current.activeSlide) },

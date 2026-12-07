@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -7,6 +7,7 @@ import { getAcpContext, runInAcpContext } from './acp-context'
 import { acpState, onAcpSessionUpdate } from './acp-state'
 import { emitSessionUpdate } from './acp-bridges'
 import {
+  buildCompactPresentReceipt,
   extractPresentIdHint,
   extractPresentJsonEnvelope,
   extractSpilledOutputPath,
@@ -241,5 +242,118 @@ describe('PresentResultCache', () => {
     expect(received[0]?.content).toEqual([
       { type: 'content', content: { type: 'text', text: json } },
     ])
+  })
+
+  it('buildCompactPresentReceipt 为重型呈现返回精简回执，chapter-comparison 保留完整 JSON', () => {
+    const reactJson = makeReactArtifactJson('present-react-artifact-compact1')
+    const receipt = buildCompactPresentReceipt(reactJson)
+    expect(receipt).not.toBeNull()
+    expect(JSON.parse(receipt!)).toEqual({
+      schemaVersion: 1,
+      kind: 'react-artifact',
+      id: 'present-react-artifact-compact1',
+      title: 'LLM 成本与延迟实时模拟器',
+      presented: true,
+    })
+
+    const htmlReceipt = buildCompactPresentReceipt(
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: 'html-artifact',
+        id: 'present-html-artifact-compact2',
+        title: 'HTML 卡片',
+        html: '<p>hi</p>',
+      }),
+    )
+    expect(JSON.parse(htmlReceipt!)).toMatchObject({ kind: 'html-artifact', presented: true })
+
+    const genUiReceipt = buildCompactPresentReceipt(makeGenUiJson('present-gen-ui-compact3'))
+    expect(JSON.parse(genUiReceipt!)).toMatchObject({ kind: 'gen-ui', presented: true })
+
+    const componentUiReceipt = buildCompactPresentReceipt(
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: 'component-ui',
+        id: 'present-component-ui-compact4',
+        title: '组件卡',
+        documentFingerprint: 'fp-test-1',
+        chapters: [{ key: 'c1', label: '第一章' }],
+        ui: { root: { component: 'Column', children: [{ component: 'Text', props: { text: 'ok' } }] } },
+      }),
+    )
+    expect(JSON.parse(componentUiReceipt!)).toMatchObject({ kind: 'component-ui', presented: true })
+
+    const comparisonJson = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'chapter-comparison',
+      id: 'present-chapter-comparison-1',
+      title: '章节对比',
+      documentFingerprint: 'fp-test-1',
+      chapters: [
+        { key: 'c1', label: '第一章' },
+        { key: 'c2', label: '第二章' },
+      ],
+      items: [{ id: 'item-1', dimension: '主题', chapterKey: 'c1', excerpt: '原文', verified: true }],
+    })
+    expect(extractPresentJsonEnvelope(comparisonJson)).not.toBeNull()
+    expect(buildCompactPresentReceipt(comparisonJson)).toBeNull()
+  })
+
+  it('recordAndCompact + hydrateToolCallUpdate 与 hydrateOutputText 对精简回执双向水合，并支持跨实例磁盘恢复与安全校验', () => {
+    const persistDir = mkdtempSync(join(tmpdir(), 'montree-present-persist-'))
+    tempDirs.push(persistDir)
+
+    const writer = new PresentResultCache({ persistDir })
+    const json = makeReactArtifactJson('present-react-artifact-disk0001')
+    const receipt = writer.recordAndCompact(json, 'tc-disk-1')
+    expect(receipt).toBeTruthy()
+    expect(existsSync(join(persistDir, 'present-react-artifact-disk0001.json'))).toBe(true)
+
+    // 同一实例对无 status 的 tool_call_update 中的精简回执同样触发水合
+    const liveHydrated = writer.hydrateToolCallUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tc-live-receipt',
+      content: [{ type: 'content', content: { type: 'text', text: receipt! } }],
+    })
+    expect(liveHydrated.hydrated?.presentId).toBe('present-react-artifact-disk0001')
+    expect(liveHydrated.update.content).toEqual([
+      { type: 'content', content: { type: 'text', text: json } },
+    ])
+
+    // 模拟进程重启后的新实例（无内存缓存）：通过 presentId 从磁盘恢复，不按 toolCallId 越权恢复
+    const reader = new PresentResultCache({ persistDir })
+    expect(reader.getByToolCallId('tc-disk-1')).toBeNull()
+    expect(reader.hydrateOutputText(receipt!, 'tc-restart')).toBe(json)
+
+    const restartedReader = new PresentResultCache({ persistDir })
+    const recovered = restartedReader.recoverItems([
+      { toolCallId: 'tc-restart-2', contentText: receipt! },
+      { toolCallId: 'tc-disk-1', contentText: 'truncated without id' },
+    ])
+    expect(recovered).toEqual([{ toolCallId: 'tc-restart-2', text: json }])
+
+    // 拒绝非法的 ID 匹配 / 目录穿越文件
+    writeFileSync(join(persistDir, 'present-react-artifact-tampered.json'), json, 'utf8')
+    expect(restartedReader.getByPresentId('present-react-artifact-tampered')).toBeNull()
+    expect(restartedReader.getByPresentId('../evil')).toBeNull()
+  })
+
+  it('磁盘持久化超过上限（128 条）时按 mtime 淘汰最旧缓存文件', () => {
+    const persistDir = mkdtempSync(join(tmpdir(), 'montree-present-lru-'))
+    tempDirs.push(persistDir)
+
+    const cache = new PresentResultCache({ persistDir })
+    const baseTime = 1_700_000_000
+    for (let i = 0; i < 131; i += 1) {
+      const id = `present-gen-ui-lru-${String(i).padStart(3, '0')}`
+      cache.record(makeGenUiJson(id, `卡片 ${i}`))
+      const file = join(persistDir, `${id}.json`)
+      const ts = baseTime + i * 10
+      utimesSync(file, ts, ts)
+    }
+
+    const files = readdirSync(persistDir).filter((name) => name.endsWith('.json'))
+    expect(files.length).toBeLessThanOrEqual(128)
+    expect(existsSync(join(persistDir, 'present-gen-ui-lru-130.json'))).toBe(true)
   })
 })
