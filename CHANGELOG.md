@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.9] - 2026-12-07
+
 - **上下文注入层去重与会话状态持久化**：
   - 将已下发完整规则的会话版本（`MONTREE_BOOTSTRAP_VERSION`）与线程最近文档/阅读位置/开关追踪（`session-bootstrap` / `should-attach-turn-context`）持久化至本地存储，避免应用重启或断线重连恢复同一会话时重复注入 `<montree-client>` 与误报 `documentChanged: true`；
   - 取消兼容模式首轮双叠与常规每轮重复附加的短 `<montree-bootstrap>` 工具概览块，仅在生成式 UI 开关真实切换时单次下发变更提示（保留长会话第 10 轮速览刷新）；
@@ -974,7 +978,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.8...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.9...HEAD
+[0.5.9]: https://github.com/yitom486/montree/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/yitom486/montree/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/yitom486/montree/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/yitom486/montree/compare/v0.5.5...v0.5.6
