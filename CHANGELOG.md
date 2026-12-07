@@ -20,7 +20,7 @@
   - 将 MCP 快照序列化全面收敛为紧凑单行 JSON，剔除标记中的 `null`/`kindLabel`/重复 `text`/`passages`，并大幅压缩正文末尾附带图片预览（上限 4 项 / 1200 字符、剥离 `blob:`/`data:` 与噪声字段）；
   - 消除文档读取与写入工具冗余回传：`montree_get_selection` 长选区未扩展时不再重复输出 `excerpt`；`montree_text_read` 无图及局部行/范围读取不再重复附带图片数组、`edit()` 与 `montree_document_save`/`undo` 返回紧凑回执；`montree_docx_read` 修复 `target="paragraph"` 误吐全文并新增 `metadata` 80 字预览分页、`document` 35,000 字自动截断续读与轻量 `edit()` 回执；`montree_table_read` 省略空单元格、空行与未格式化单元格的冗余 `display`；`montree_ppt_read` 移除空装饰占位符、重复页脚提示及冗余元数据；原网页 `WebDocBrowserView` / `extractViewportText` 剥离导航 chrome、嵌套重复块、`data:image/` 与 `<24px` 图标，PDF 移除重复图片 `alt` 模板，JSON 章节改为紧凑序列化，`montree_read(scope="current")` 透传 `offset`/`maxChars`；
   - 修复与精简分析类返回：`montree_cross_reference` 优先读取 `hit.label` 修复章节名回落「未知章节」的 Bug 并移除重复 `excerpt`；`montree_propose_mark` 批量子项去除重复 `proposed`/`message` 与空 `note`；
-  - 收窄 MCP `structuredContent` 仅对声明了 `outputSchema` 的工具附带（消除大结果 2× 重复传输）；为 `montree_present` / `montree_render_ui` 重型产出引入 `~120B` 精简确认回执（`chapter-comparison` 保留完整 JSON），完整载荷在主进程内存与 `userData/present-cache`（LRU 128 条）持久化，并通过实时 `tool_call_update` 与重连恢复路径透明水合还原；
+  - 收窄 MCP `structuredContent` 仅对声明了 `outputSchema` 的工具附带（消除大结果 2× 重复传输）；为 `montree_present` / `montree_render_ui` 重型产出引入 `~120B` 精简确认回执（`chapter-comparison` 保留完整 JSON），完整载荷在主进程内存与 `userData/present-cache`（LRU 128 条）持久化，并通过实时 `tool_call_update`（优先匹配唯一 `present-...` ID 防止 `toolCallId` 复用串卡）与重连恢复路径透明水合还原；
   - 修复 React Artifact 在隐藏/折叠面板中因 Chromium 暂停 `requestAnimationFrame` 导致触发 30 秒加载超时的问题（保留双 rAF 并行挂设 120ms `setTimeout` 兜底与幂等去重）。
 - **升级 `@yitom/*` 至 `0.3.2` 并兼容 GenUI 富文本、换行与工具失败降噪**：
   - 升级 `@yitom/contracts`、`@yitom/chat-core`、`@yitom/chat-ui`、`@yitom/chat-session`、`@yitom/chat` 至 `0.3.2`；

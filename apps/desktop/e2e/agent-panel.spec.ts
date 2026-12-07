@@ -159,4 +159,113 @@ test.describe('Agent 面板壳', () => {
       await app.close()
     }
   })
+
+  test('上下文注入跨重载去重与 Code Mode 参数签名/报错端到端验证', async () => {
+    test.setTimeout(120_000)
+    const app = await launchBuiltApp({
+      E2E_ACP_WINDOW_TEST: '1',
+      E2E_ACP_COMMAND: process.execPath,
+      E2E_ACP_FIXTURE: resolve('apps/desktop/e2e/fixtures/mock-window-agent.cjs'),
+    })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      await window.waitForTimeout(3000)
+      const seedDone = window.waitForEvent('domcontentloaded')
+      await window.evaluate(() => {
+        const scopeSuffix = (window.electronAPI?.windowScopeId && window.electronAPI.windowScopeId !== 'main' ? ':' + window.electronAPI.windowScopeId : '')
+        localStorage.setItem('montree-acp-ui' + scopeSuffix, JSON.stringify({ version: 0, state: { panelOpen: true, hudDisplayMode: 'docked', selectedRuntimeId: 'mock-window', activeThreadId: 'context-slimming-e2e' } }))
+        localStorage.setItem('montree-acp-metadata/v2' + scopeSuffix, JSON.stringify({ state: { panelOpen: true, hudDisplayMode: 'docked', selectedRuntimeId: 'mock-window', activeThreadId: 'context-slimming-e2e' } }))
+        localStorage.setItem('montree-chat-session/v1' + scopeSuffix, JSON.stringify({ version: 1, authorityVersion: 1, snapshot: {
+          threads: [{ id: 'context-slimming-e2e', hostThreadId: 'context-slimming-e2e', runtimeId: 'mock-window', title: '上下文与签名E2E', feed: { messages: [], turnSettled: false } }],
+          activeThreadId: 'context-slimming-e2e',
+          modelConfig: { runtimeId: 'mock-window' },
+        } }))
+        location.reload()
+      })
+      await seedDone
+
+      const panel = window.locator('aside[aria-label="Agent 聊天"]:visible').first()
+      await expect(panel).toBeVisible({ timeout: 15_000 })
+      const input = panel.locator('textarea')
+      const sendBtn = panel.getByRole('button', { name: '发送', exact: true })
+      const responses = panel.locator('[data-slot="streaming-response"]')
+
+      const parsePrefixedJson = async <T>(prefix: string, minCount: number): Promise<T> => {
+        await expect.poll(async () => {
+          const count = await responses.count()
+          if (count < minCount) return null
+          const text = await responses.last().textContent()
+          const idx = text?.indexOf(prefix) ?? -1
+          if (idx === -1) return null
+          try {
+            return JSON.parse(text!.slice(idx + prefix.length).trim()) as T
+          } catch {
+            return null
+          }
+        }, { timeout: 20_000 }).not.toBeNull()
+        const raw = await responses.last().textContent()
+        return JSON.parse(raw!.slice(raw!.indexOf(prefix) + prefix.length).trim()) as T
+      }
+
+      // 第 1 轮：仅发 1 次 <montree-client>，不双叠短 <montree-bootstrap>
+      await input.fill('inspect-prefix')
+      await sendBtn.click()
+      const turn1 = await parsePrefixedJson<{ sessionId: string; bootstrapCount: number; clientCount: number }>('PREFIX:', 1)
+      expect(turn1.bootstrapCount).toBe(1)
+      expect(turn1.clientCount).toBe(1)
+
+      // 第 2 轮（同会话续聊）：零重复 <montree-bootstrap> / <montree-client>
+      await input.fill('inspect-prefix')
+      await sendBtn.click()
+      const turn2 = await parsePrefixedJson<{ sessionId: string; bootstrapCount: number; clientCount: number }>('PREFIX:', 2)
+      expect(turn2.sessionId).toBe(turn1.sessionId)
+      expect(turn2.bootstrapCount).toBe(0)
+      expect(turn2.clientCount).toBe(0)
+
+      // 等待会话 ID 与 bootstrap 标记持久化落盘后再重载页面
+      await expect.poll(async () => window.evaluate((sid) => {
+        const sent = localStorage.getItem('montree-acp-bootstrap-sent/v1') || ''
+        const meta = Object.keys(localStorage)
+          .filter((k) => k.startsWith('montree-acp-metadata') || k.startsWith('montree-chat-session'))
+          .map((k) => localStorage.getItem(k) || '')
+          .join('\n')
+        return sent.includes(sid) && meta.includes(sid)
+      }, turn1.sessionId), { timeout: 10_000 }).toBe(true)
+
+      await window.reload()
+      await expect(panel).toBeVisible({ timeout: 15_000 })
+
+      // 第 3 轮（重载恢复同一 sessionId）：不再重复注入 <montree-client>，也不误报 documentChanged
+      const countBeforeTurn3 = await responses.count()
+      await input.fill('inspect-prefix')
+      await sendBtn.click()
+      const turn3 = await parsePrefixedJson<{
+        sessionId: string
+        bootstrapCount: number
+        clientCount: number
+        documentChanged: boolean | null
+      }>('PREFIX:', countBeforeTurn3 + 1)
+      expect(turn3.sessionId).toBe(turn1.sessionId)
+      expect(turn3.bootstrapCount).toBe(0)
+      expect(turn3.clientCount).toBe(0)
+      expect(turn3.documentChanged).not.toBe(true)
+
+      // 真实 MCP montree_codemode 工具清单签名与报错提示端到端核验
+      const countBeforeAudit = await responses.count()
+      await input.fill('codemode-audit')
+      await sendBtn.click()
+      const audit = await parsePrefixedJson<{
+        hasCrossRefSig: boolean
+        hasInspectSig: boolean
+        invalidError: string
+      }>('CODEMODE_AUDIT:', countBeforeAudit + 1)
+      expect(audit.hasCrossRefSig).toBe(true)
+      expect(audit.hasInspectSig).toBe(true)
+      expect(audit.invalidError).toContain('工具参数无效（montree_cross_reference）')
+      expect(audit.invalidError).toContain('montree_cross_reference({entityName, maxPerChapter?})')
+    } finally {
+      await app.close()
+    }
+  })
 })

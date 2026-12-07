@@ -155,6 +155,39 @@ async function handle(message) {
     if (command.includes('[react-artifact-submit ') || command.includes('[react-artifact-repair ')) output = `ARTIFACT_REPLY:${sessionId}|${command}`
     if (command === 'identity') {
       output = `IDENTITY:${sessionId}|${sessions.get(sessionId).cwd}`
+    } else if (command === 'inspect-prefix') {
+      const prefixText = blocks.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n')
+      const bootstrapCount = (prefixText.match(/<montree-bootstrap>/g) || []).length
+      const clientCount = (prefixText.match(/<montree-client>/g) || []).length
+      const turnMatch = /<montree-turn-context>\s*([\s\S]*?)\s*<\/montree-turn-context>/.exec(prefixText)
+      let turnCtx = null
+      if (turnMatch) {
+        try { turnCtx = JSON.parse(turnMatch[1]) } catch {}
+      }
+      output = `PREFIX:${JSON.stringify({
+        sessionId,
+        bootstrapCount,
+        clientCount,
+        documentChanged: turnCtx ? Boolean(turnCtx.documentChanged) : null,
+        generativeUi: turnCtx && typeof turnCtx.generativeUi === 'boolean' ? turnCtx.generativeUi : null,
+      })}`
+    } else if (command === 'codemode-audit') {
+      const { mcp } = sessions.get(sessionId)
+      const catalog = await mcpRequest(mcp, 'tools/list')
+      const codemodeTool = (catalog.result?.tools || []).find((tool) => tool.name === 'montree_codemode')
+      const desc = codemodeTool?.description || ''
+      const invalidCall = await mcpRequest(mcp, 'tools/call', {
+        name: 'montree_codemode',
+        arguments: {
+          code: "try { await tools.montree_cross_reference({ query: 'test' }); return 'UNEXPECTED'; } catch (e) { return e.message; }",
+        },
+      })
+      const invalidError = invalidCall.result?.content?.[0]?.text || ''
+      output = `CODEMODE_AUDIT:${JSON.stringify({
+        hasCrossRefSig: desc.includes('montree_cross_reference({entityName, maxPerChapter?})'),
+        hasInspectSig: desc.includes('montree_inspect_content({query, limit?})'),
+        invalidError,
+      })}`
     } else if (command === 'translation-config') {
       output = 'CONFIG:' + sessions.get(sessionId).configOptions.map(option => option.currentValue).join('|')
     } else if (command === 'code-mode-meta') {
