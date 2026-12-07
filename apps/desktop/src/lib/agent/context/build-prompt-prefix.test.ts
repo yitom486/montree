@@ -1,15 +1,26 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { buildMontreePromptPrefix } from './build-prompt-prefix'
 import {
   MONTREE_GENERATIVE_UI_OFF_GUIDANCE,
   MONTREE_INTERACTIVE_GUIDANCE,
   MONTREE_RENDER_HINT_REFRESH,
   MONTREE_STATIC_SKILL,
+  MONTREE_STATIC_SKILL_GENUI_OFF,
   MONTREE_TOOL_OVERVIEW,
 } from './montree-static-skill'
 import { resetRenderHintRefresh } from './render-hint-refresh'
-import { resetTurnContextTracker, takeTurnContextDecision } from './should-attach-turn-context'
+import {
+  markSessionBootstrapSent,
+  reloadSessionBootstrapCacheForTests,
+  resetSessionBootstrap,
+  shouldSendSessionBootstrap,
+} from './session-bootstrap'
+import {
+  reloadTurnContextTrackerForTests,
+  resetTurnContextTracker,
+  takeTurnContextDecision,
+} from './should-attach-turn-context'
 import {
   clearOwnedCardUiContext,
   ensureOwnedChatThread,
@@ -21,48 +32,79 @@ function joined(blocks: { type: string; text?: string }[]): string {
   return blocks.map((b) => b.text ?? '').join('\n')
 }
 
+afterEach(() => {
+  resetSessionBootstrap()
+  resetTurnContextTracker()
+  localStorage.clear()
+})
+
 describe('buildMontreePromptPrefix 会话模式', () => {
-  it('compatibility 缺省：首轮静态 Skill 与每轮工具概览都在', () => {
-    const blocks = buildMontreePromptPrefix('prefix-compat-default')
-    const text = joined(blocks)
-    expect(text).toContain(MONTREE_STATIC_SKILL.slice(0, 60))
-    expect(text).toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
-    expect(text).toContain(MONTREE_INTERACTIVE_GUIDANCE.slice(0, 60))
+  it('compatibility 缺省：首轮仅发一次静态 Skill，不再叠发每轮工具概览', () => {
+    const id = 'prefix-compat-default'
+    try {
+      const blocks = buildMontreePromptPrefix(id)
+      const text = joined(blocks)
+      expect(text).toContain(MONTREE_STATIC_SKILL.slice(0, 60))
+      expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+      expect(text.split('<montree-bootstrap>').length - 1).toBe(1)
+    } finally {
+      resetRenderHintRefresh(id)
+    }
   })
 
   it('compatibility 显式：行为与缺省一致', () => {
-    const blocks = buildMontreePromptPrefix('prefix-compat-explicit', { mode: 'compatibility' })
-    expect(joined(blocks)).toContain(MONTREE_STATIC_SKILL.slice(0, 60))
+    const id = 'prefix-compat-explicit'
+    try {
+      const blocks = buildMontreePromptPrefix(id, { mode: 'compatibility' })
+      expect(joined(blocks)).toContain(MONTREE_STATIC_SKILL.slice(0, 60))
+    } finally {
+      resetRenderHintRefresh(id)
+    }
   })
 
   it('native：静态三块全省，只可能剩动态 turn-context', () => {
-    const blocks = buildMontreePromptPrefix('prefix-native-quiet', { mode: 'native' })
-    const text = joined(blocks)
-    expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
-    expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
-    expect(text).not.toContain(MONTREE_INTERACTIVE_GUIDANCE.slice(0, 60))
-    expect(text).not.toContain('<montree-bootstrap>')
+    const id = 'prefix-native-quiet'
+    try {
+      const blocks = buildMontreePromptPrefix(id, { mode: 'native' })
+      const text = joined(blocks)
+      expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
+      expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+      expect(text).not.toContain(MONTREE_INTERACTIVE_GUIDANCE.slice(0, 60))
+      expect(text).not.toContain('<montree-bootstrap>')
+    } finally {
+      resetRenderHintRefresh(id)
+    }
   })
 
   it('native：动态 turn-context 照常附加（只减静态，不减动态）', () => {
     const tid = 'prefix-native-dynamic'
-    // 先种一次文档状态，使本轮判定为 documentChanged → attach
-    takeTurnContextDecision(tid, 'doc-a')
-    const blocks = buildMontreePromptPrefix(tid, { mode: 'native' })
-    const text = joined(blocks)
-    expect(text).toContain('<montree-turn-context>')
-    expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
-    expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+    try {
+      // 先种一次文档状态，使本轮判定为 documentChanged → attach
+      takeTurnContextDecision(tid, 'doc-a')
+      const blocks = buildMontreePromptPrefix(tid, { mode: 'native' })
+      const text = joined(blocks)
+      expect(text).toContain('<montree-turn-context>')
+      expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
+      expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+    } finally {
+      resetRenderHintRefresh(tid)
+    }
   })
 
-  it('includeBootstrap=false 仍保留每轮工具概览（旧语义锁死）', () => {
-    const blocks = buildMontreePromptPrefix('prefix-no-bootstrap', { includeBootstrap: false })
-    const text = joined(blocks)
-    expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
-    expect(text).toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+  it('includeBootstrap=false 常规追问静默，不重复注入短 <montree-bootstrap>', () => {
+    const id = 'prefix-no-bootstrap'
+    try {
+      const blocks = buildMontreePromptPrefix(id, { includeBootstrap: false })
+      const text = joined(blocks)
+      expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
+      expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+      expect(text).not.toContain('<montree-bootstrap>')
+    } finally {
+      resetRenderHintRefresh(id)
+    }
   })
 
-  it('generativeUiEnabled=false 在 compat 与 native 模式下关闭通用 UI 提示并同步 turn-context 信号', () => {
+  it('generativeUiEnabled=false 在 compat 首轮精简规则并在开关切换时单次通知，同时同步 turn-context 信号', () => {
     const compatId = 'prefix-genui-off-compat'
     const nativeId = 'prefix-genui-off-native'
     try {
@@ -73,14 +115,28 @@ describe('buildMontreePromptPrefix 会话模式', () => {
           generativeUiEnabled: false,
         })
         const text = joined(blocks)
-        expect(text).toContain(MONTREE_GENERATIVE_UI_OFF_GUIDANCE)
         expect(text).not.toContain(MONTREE_INTERACTIVE_GUIDANCE)
         expect(text).not.toContain(MONTREE_RENDER_HINT_REFRESH)
         if (i === 0) {
+          expect(text).toContain(MONTREE_STATIC_SKILL_GENUI_OFF)
+          expect(text).not.toContain('montreeArtifact')
+          expect(text).not.toContain('montree_present_guide')
           expect(text).toContain('<montree-turn-context>')
           expect(text).toContain('"generativeUi":false')
+        } else {
+          expect(text).not.toContain('<montree-bootstrap>')
+          expect(text).not.toContain(MONTREE_GENERATIVE_UI_OFF_GUIDANCE)
         }
       }
+
+      // compat 会话内从关闭切换回开启：发送一次精简开关提示 + 刷新 turn-context
+      const toggledOn = joined(buildMontreePromptPrefix(compatId, {
+        mode: 'compatibility',
+        includeBootstrap: false,
+        generativeUiEnabled: true,
+      }))
+      expect(toggledOn).toContain(MONTREE_INTERACTIVE_GUIDANCE)
+      expect(toggledOn).toContain('"generativeUi":true')
 
       const nativeFirst = joined(buildMontreePromptPrefix(nativeId, {
         mode: 'native',
@@ -116,6 +172,34 @@ describe('buildMontreePromptPrefix 会话模式', () => {
       resetRenderHintRefresh(nativeId)
       resetTurnContextTracker(compatId)
       resetTurnContextTracker(nativeId)
+    }
+  })
+
+  it('应用重启/重连恢复同会话同文档时不再重复注入 <montree-client> 或误报 documentChanged', () => {
+    const sid = 'sess-persisted-1'
+    const tid = 'thread-persisted-1'
+    try {
+      expect(shouldSendSessionBootstrap(sid)).toBe(true)
+      markSessionBootstrapSent(sid)
+      expect(shouldSendSessionBootstrap(sid)).toBe(false)
+
+      const first = takeTurnContextDecision(tid, 'epub:/books/mao.epub', 5, false, 'epub:3')
+      expect(first.attach).toBe(true)
+      expect(first.documentChanged).toBe(true)
+
+      // 模拟应用刷新/重启清空内存缓存
+      reloadSessionBootstrapCacheForTests()
+      reloadTurnContextTrackerForTests()
+
+      expect(shouldSendSessionBootstrap(sid)).toBe(false)
+      expect(shouldSendSessionBootstrap(sid, 'v2-changed')).toBe(true)
+
+      const afterReload = takeTurnContextDecision(tid, 'epub:/books/mao.epub', 5, false, 'epub:3')
+      expect(afterReload.attach).toBe(false)
+      expect(afterReload.documentChanged).toBe(false)
+    } finally {
+      resetSessionBootstrap(sid)
+      resetTurnContextTracker(tid)
     }
   })
 

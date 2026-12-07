@@ -5,6 +5,7 @@ import {
   MONTREE_BOOTSTRAP_OPEN_TAG,
   MONTREE_CLIENT_CLOSE_TAG,
   MONTREE_CLIENT_OPEN_TAG,
+  MONTREE_GENERATIVE_UI_OFF_GUIDANCE,
   MONTREE_STATIC_SKILL,
   MONTREE_TOOL_OVERVIEW,
 } from './montree-static-skill'
@@ -108,7 +109,10 @@ describe('bootstrap 稳定标记（前后文本一致性：包含关系）', () 
   })
 
   it('buildMontreePromptPrefix 用 bootstrap 外层包裹且内层语义逐字保留', () => {
-    const blocks = buildMontreePromptPrefix('test-thread-strip', { includeBootstrap: true })
+    const blocks = buildMontreePromptPrefix('test-thread-strip', {
+      includeBootstrap: true,
+      generativeUiEnabled: true,
+    })
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''))
     const skillBlock = texts.find((t) => t.includes(MONTREE_CLIENT_OPEN_TAG))
     expect(skillBlock).toBeDefined()
@@ -117,10 +121,15 @@ describe('bootstrap 稳定标记（前后文本一致性：包含关系）', () 
     // 只加标记不改指令语义：新文本包含旧文本全文
     expect(skillBlock).toContain(MONTREE_STATIC_SKILL)
 
-    const overviewBlock = texts.find((t) => t.includes(MONTREE_TOOL_OVERVIEW))
-    expect(overviewBlock).toBeDefined()
-    expect(overviewBlock!.startsWith(MONTREE_BOOTSTRAP_OPEN_TAG)).toBe(true)
-    expect(overviewBlock!.trimEnd().endsWith(MONTREE_BOOTSTRAP_CLOSE_TAG)).toBe(true)
+    const toggleBlocks = buildMontreePromptPrefix('test-thread-strip', {
+      includeBootstrap: false,
+      generativeUiEnabled: false,
+    })
+    const toggleTexts = toggleBlocks.map((b) => (b.type === 'text' ? b.text : ''))
+    const guidanceBlock = toggleTexts.find((t) => t.includes(MONTREE_GENERATIVE_UI_OFF_GUIDANCE))
+    expect(guidanceBlock).toBeDefined()
+    expect(guidanceBlock!.startsWith(MONTREE_BOOTSTRAP_OPEN_TAG)).toBe(true)
+    expect(guidanceBlock!.trimEnd().endsWith(MONTREE_BOOTSTRAP_CLOSE_TAG)).toBe(true)
   })
 
   it('发送前缀整体可被清洗：prefix + turn + 原文 → 只剩原文', () => {

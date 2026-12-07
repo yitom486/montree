@@ -1,6 +1,9 @@
 /** 未换文件时，每隔多少轮重新提醒一次工作区状态 */
 export const TURN_CONTEXT_INTERVAL = 5
 
+const TRACKER_STORAGE_KEY = 'montree-acp-turn-context/v1'
+const MAX_PERSISTED_TRACKERS = 64
+
 export interface TurnContextTrackerState {
   /** 距离上次附加 turn-context 已经过去的轮数 */
   turnsSinceAttach: number
@@ -17,6 +20,8 @@ export interface TurnContextTrackerState {
 export interface TurnContextDecision {
   attach: boolean
   documentChanged: boolean
+  /** 本轮是否发生了会话内生成式 UI 开关从已有状态的真实切换（首轮为 false） */
+  generativeUiToggled: boolean
   next: TurnContextTrackerState
 }
 
@@ -50,6 +55,10 @@ export function decideTurnContext(
 
   const intervalReached = state.attachedOnce && state.turnsSinceAttach + 1 >= interval
   const locationChanged = state.attachedOnce && locationKey !== state.lastLocationKey
+  const generativeUiToggled =
+    generativeUiEnabled !== undefined &&
+    state.lastGenerativeUiEnabled !== undefined &&
+    state.lastGenerativeUiEnabled !== generativeUiEnabled
   const generativeUiChanged = generativeUiEnabled !== undefined && (
     state.lastGenerativeUiEnabled !== undefined
       ? state.lastGenerativeUiEnabled !== generativeUiEnabled
@@ -61,6 +70,7 @@ export function decideTurnContext(
     return {
       attach: false,
       documentChanged: false,
+      generativeUiToggled: false,
       next: {
         ...state,
         turnsSinceAttach: state.turnsSinceAttach + 1,
@@ -74,6 +84,7 @@ export function decideTurnContext(
   return {
     attach: true,
     documentChanged,
+    generativeUiToggled,
     next: {
       turnsSinceAttach: 0,
       lastDocumentKey: currentDocumentKey,
@@ -88,8 +99,72 @@ export function decideTurnContext(
   }
 }
 
-/** 按对话线程保存计数：仅内存，切换/删除线程后自然失效 */
-const trackerByThread = new Map<string, TurnContextTrackerState>()
+function parseTrackerState(value: unknown): TurnContextTrackerState | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const row = value as Record<string, unknown>
+  if (typeof row.turnsSinceAttach !== 'number' || !Number.isFinite(row.turnsSinceAttach) || row.turnsSinceAttach < 0) {
+    return null
+  }
+  if (typeof row.attachedOnce !== 'boolean') return null
+  if (row.lastDocumentKey !== null && typeof row.lastDocumentKey !== 'string') return null
+  if (row.lastLocationKey !== null && typeof row.lastLocationKey !== 'string') return null
+  if (row.lastGenerativeUiEnabled !== undefined && typeof row.lastGenerativeUiEnabled !== 'boolean') {
+    return null
+  }
+  return {
+    turnsSinceAttach: Math.floor(row.turnsSinceAttach),
+    lastDocumentKey: row.lastDocumentKey,
+    attachedOnce: row.attachedOnce,
+    lastLocationKey: row.lastLocationKey,
+    ...(row.lastGenerativeUiEnabled !== undefined ? { lastGenerativeUiEnabled: row.lastGenerativeUiEnabled } : {}),
+  }
+}
+
+/** 按对话线程持久化追踪上次文档/位置/开关状态，避免刷新或重连后误报 documentChanged。 */
+let trackerByThread = new Map<string, TurnContextTrackerState>()
+let trackerLoaded = false
+
+function readPersistedTrackers(): Map<string, TurnContextTrackerState> {
+  const map = new Map<string, TurnContextTrackerState>()
+  if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') {
+    return map
+  }
+  try {
+    const raw = localStorage.getItem(TRACKER_STORAGE_KEY)
+    if (!raw) return map
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return map
+    for (const entry of parsed) {
+      if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || !entry[0].trim()) {
+        continue
+      }
+      const state = parseTrackerState(entry[1])
+      if (state) map.set(entry[0], state)
+    }
+  } catch {
+    // 忽略损坏或受限的本地存储
+  }
+  return map
+}
+
+function writePersistedTrackers(map: Map<string, TurnContextTrackerState>): void {
+  if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') {
+    return
+  }
+  try {
+    localStorage.setItem(TRACKER_STORAGE_KEY, JSON.stringify(Array.from(map.entries())))
+  } catch {
+    // 存储配额不足或只读环境时退化为仅内存缓存
+  }
+}
+
+function ensureTrackerLoaded(): Map<string, TurnContextTrackerState> {
+  if (!trackerLoaded) {
+    trackerByThread = readPersistedTrackers()
+    trackerLoaded = true
+  }
+  return trackerByThread
+}
 
 export function takeTurnContextDecision(
   threadId: string,
@@ -99,16 +174,32 @@ export function takeTurnContextDecision(
   locationKey: string | null = null,
   generativeUiEnabled?: boolean,
 ): TurnContextDecision {
-  const state = trackerByThread.get(threadId) ?? createTurnContextTrackerState()
+  const map = ensureTrackerLoaded()
+  const state = map.get(threadId) ?? createTurnContextTrackerState()
   const decision = decideTurnContext(state, currentDocumentKey, interval, hasSelection, locationKey, generativeUiEnabled)
-  trackerByThread.set(threadId, decision.next)
+  if (map.has(threadId)) map.delete(threadId)
+  map.set(threadId, decision.next)
+  while (map.size > MAX_PERSISTED_TRACKERS) {
+    const oldest = map.keys().next().value
+    if (!oldest) break
+    map.delete(oldest)
+  }
+  writePersistedTrackers(map)
   return decision
 }
 
 export function resetTurnContextTracker(threadId?: string): void {
+  const map = ensureTrackerLoaded()
   if (threadId) {
-    trackerByThread.delete(threadId)
-    return
+    map.delete(threadId)
+  } else {
+    map.clear()
   }
-  trackerByThread.clear()
+  writePersistedTrackers(map)
+}
+
+/** 仅用于单测模拟进程重启：清空内存视图并从 localStorage 重新惰性加载。 */
+export function reloadTurnContextTrackerForTests(): void {
+  trackerByThread = new Map<string, TurnContextTrackerState>()
+  trackerLoaded = false
 }

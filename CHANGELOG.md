@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+- **上下文注入层去重与会话状态持久化**：
+  - 将已下发完整规则的会话版本（`MONTREE_BOOTSTRAP_VERSION`）与线程最近文档/阅读位置/开关追踪（`session-bootstrap` / `should-attach-turn-context`）持久化至本地存储，避免应用重启或断线重连恢复同一会话时重复注入 `<montree-client>` 与误报 `documentChanged: true`；
+  - 取消兼容模式首轮双叠与常规每轮重复附加的短 `<montree-bootstrap>` 工具概览块，仅在生成式 UI 开关真实切换时单次下发变更提示（保留长会话第 10 轮速览刷新）；
+  - 精简 `MONTREE_STATIC_SKILL` 与 `AGENTS.md` 中的多处重复规则说明，并在 `generativeUiEnabled: false` 时改用精简版静态规则省略无关的组件/Artifact 细则。
 - **Code Mode 工具参数索引与报错可动作性增强**：
   - `montree_codemode` 工具清单与 `searchTools()` 自动附带精简必填/可选参数签名（如 `montree_inspect_content({query, limit?})`、`montree_cross_reference({entityName, maxPerChapter?})`），消除折叠工具在首轮调用时的参数盲猜；
   - MCP Schema 参数校验失败提示统一带上工具名与参数签名（`工具参数无效（<tool>）… 参数签名：<sig>`），方便沙箱或直调场景一次修正。

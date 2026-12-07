@@ -422,8 +422,11 @@ export class PresentResultCache {
     }
 
     if (cleanToolCallId) {
-      const byCall = this.getByToolCallId(cleanToolCallId)
-      if (byCall) return byCall
+      const mappedPid = this.byToolCallId.get(cleanToolCallId)
+      if (mappedPid && (!idHint || mappedPid === idHint)) {
+        const byCall = this.getByToolCallId(cleanToolCallId)
+        if (byCall) return byCall
+      }
     }
 
     const spilled = tryReadTrustedSpilledPresentOutput(rawText, spillOptions)
@@ -535,21 +538,21 @@ export class PresentResultCache {
     }
 
     let resolved: { id: string; json: string; source: 'cache' | 'spill' } | null = null
+    const idHint = currentText ? extractPresentIdHint(currentText) : null
 
-    if (toolCallId) {
-      const byCallPid = this.byToolCallId.get(toolCallId)
-      const byCallEntry = byCallPid ? (this.byPresentId.get(byCallPid) ?? this.readFromDisk(byCallPid)) : undefined
-      if (byCallEntry) {
-        resolved = { id: byCallEntry.id, json: byCallEntry.json, source: 'cache' }
+    if (idHint) {
+      const entry = this.byPresentId.get(idHint) ?? this.readFromDisk(idHint)
+      if (entry) {
+        resolved = { id: entry.id, json: entry.json, source: 'cache' }
       }
     }
 
-    if (!resolved && currentText) {
-      const idHint = extractPresentIdHint(currentText)
-      if (idHint) {
-        const entry = this.byPresentId.get(idHint) ?? this.readFromDisk(idHint)
-        if (entry) {
-          resolved = { id: entry.id, json: entry.json, source: 'cache' }
+    if (!resolved && toolCallId) {
+      const byCallPid = this.byToolCallId.get(toolCallId)
+      if (byCallPid && (!idHint || byCallPid === idHint)) {
+        const byCallEntry = this.byPresentId.get(byCallPid) ?? this.readFromDisk(byCallPid)
+        if (byCallEntry) {
+          resolved = { id: byCallEntry.id, json: byCallEntry.json, source: 'cache' }
         }
       }
     }
@@ -562,7 +565,7 @@ export class PresentResultCache {
       }
     }
 
-    if (!resolved) {
+    if (!resolved && !idHint) {
       const matchedTool = matchesPresentToolName(tracked.name) ?? matchesPresentToolName(tracked.title)
       if (matchedTool) {
         const entry = this.findFallbackUnclaimed(matchedTool, tracked.inputTitle)
@@ -602,14 +605,18 @@ export class PresentResultCache {
       const toolCallId = typeof item?.toolCallId === 'string' ? item.toolCallId.trim() : ''
       if (!toolCallId || toolCallId.length > 160) continue
 
-      let json = this.getByToolCallId(toolCallId)
       const contentText = typeof item.contentText === 'string' ? item.contentText : ''
+      const idHint = contentText ? extractPresentIdHint(contentText) : null
 
-      if (!json && contentText) {
-        const idHint = extractPresentIdHint(contentText)
-        if (idHint) {
-          json = this.getByPresentId(idHint)
-          if (json) this.markClaimed(idHint, toolCallId)
+      let json = idHint ? this.getByPresentId(idHint) : null
+      if (json && idHint) {
+        this.markClaimed(idHint, toolCallId)
+      }
+
+      if (!json) {
+        const mappedPid = this.byToolCallId.get(toolCallId)
+        if (mappedPid && (!idHint || mappedPid === idHint)) {
+          json = this.getByToolCallId(toolCallId)
         }
       }
 

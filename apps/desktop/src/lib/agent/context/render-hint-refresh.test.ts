@@ -23,20 +23,18 @@ afterEach(() => {
 })
 
 describe('render-hint-refresh 长会话渲染速览节流', () => {
-  it('首次完整说明、后续每轮轻量提醒，工具概览中只附一次交互策略', () => {
+  it('首次完整说明、常规轮次静默不重复注入短概览', () => {
     const id = `${THREAD}-interactive`
     try {
       const first = buildMontreePromptPrefix(id)
-      expect(first.some((b) => b.type === 'text' && b.text.includes(MONTREE_STATIC_SKILL))).toBe(true)
-      for (const blocks of [first, buildMontreePromptPrefix(id, { includeBootstrap: false })]) {
-        const text = blocks.map((b) => b.type === 'text' ? b.text : '').join('\n')
-        expect(text.split(MONTREE_INTERACTIVE_GUIDANCE).length - 1).toBe(1)
-        expect(blocks.some((b) => b.type === 'text' && b.text.includes(MONTREE_TOOL_OVERVIEW) && b.text.includes(MONTREE_INTERACTIVE_GUIDANCE))).toBe(true)
-      }
-      const later = buildMontreePromptPrefix(id, { includeBootstrap: false }).map((b) => b.type === 'text' ? b.text : '').join('\n')
+      const firstText = first.map((b) => b.type === 'text' ? b.text : '').join('\n')
+      expect(firstText).toContain(MONTREE_STATIC_SKILL)
+      expect(firstText.split('<montree-bootstrap>').length - 1).toBe(1)
+
+      const second = buildMontreePromptPrefix(id, { includeBootstrap: false })
+      const later = second.map((b) => b.type === 'text' ? b.text : '').join('\n')
       expect(later).not.toContain(MONTREE_STATIC_SKILL)
-      expect(later).toContain('Simple facts need only text')
-      expect(later).toContain('actual callable list')
+      expect(later).not.toContain('<montree-bootstrap>')
     } finally { resetRenderHintRefresh(id) }
   })
 

@@ -1,10 +1,18 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   createTurnContextTrackerState,
   decideTurnContext,
+  reloadTurnContextTrackerForTests,
+  resetTurnContextTracker,
+  takeTurnContextDecision,
   TURN_CONTEXT_INTERVAL,
   type TurnContextTrackerState,
 } from './should-attach-turn-context'
+
+afterEach(() => {
+  resetTurnContextTracker()
+})
 
 function runTurns(
   state: TurnContextTrackerState,
@@ -126,5 +134,29 @@ describe('decideTurnContext', () => {
     expect(switched.documentChanged).toBe(true)
     expect(switched.next.lastLocationKey).toBe('pdf:5')
     expect(switched.next.lastDocumentKey).toBe('pdf:/b.pdf')
+  })
+
+  it('generativeUiToggled 仅在会话内开关真实翻转时置 true', () => {
+    const first = decideTurnContext(createTurnContextTrackerState(), 'epub:/a.epub', 5, false, null, true)
+    expect(first.attach).toBe(true)
+    expect(first.generativeUiToggled).toBe(false)
+
+    const steady = decideTurnContext(first.next, 'epub:/a.epub', 5, false, null, true)
+    expect(steady.attach).toBe(false)
+    expect(steady.generativeUiToggled).toBe(false)
+
+    const toggledOff = decideTurnContext(steady.next, 'epub:/a.epub', 5, false, null, false)
+    expect(toggledOff.attach).toBe(true)
+    expect(toggledOff.generativeUiToggled).toBe(true)
+  })
+
+  it('takeTurnContextDecision 支持跨重载记忆文档状态', () => {
+    const tid = 'tracker-reload-test'
+    const first = takeTurnContextDecision(tid, 'epub:/books/a.epub', 5, false, 'epub:1')
+    expect(first.documentChanged).toBe(true)
+
+    reloadTurnContextTrackerForTests()
+    const second = takeTurnContextDecision(tid, 'epub:/books/a.epub', 5, false, 'epub:1')
+    expect(second.documentChanged).toBe(false)
   })
 })

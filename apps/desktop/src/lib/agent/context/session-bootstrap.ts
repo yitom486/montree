@@ -1,22 +1,101 @@
-/**
- * Track which ACP sessions have received the one-time Montree bootstrap.
- * The set is renderer-process scoped, so a resumed session after an app reload
- * receives the bootstrap again even if the ACP session id is unchanged.
- */
-const sentSessionIds = new Set<string>()
+import { MONTREE_BOOTSTRAP_VERSION } from './montree-static-skill'
 
-export function shouldSendSessionBootstrap(sessionId: string): boolean {
-  return !sentSessionIds.has(sessionId)
+const STORAGE_KEY = 'montree-acp-bootstrap-sent/v1'
+const MAX_PERSISTED_BOOTSTRAP_SESSIONS = 100
+
+/**
+ * 持久化记录已下发过完整 Montree bootstrap 的 ACP 会话与规则版本。
+ * 即使窗口刷新、应用重启或断开重连后恢复同一 sessionId，只要规则版本未变化，
+ * 就不再重复灌入整份 `<montree-client>`。
+ */
+let sentSessions = new Map<string, string>()
+let cacheLoaded = false
+
+function readPersistedMap(): Map<string, string> {
+  const map = new Map<string, string>()
+  if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') {
+    return map
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return map
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return map
+    for (const item of parsed) {
+      if (
+        Array.isArray(item) &&
+        item.length === 2 &&
+        typeof item[0] === 'string' &&
+        item[0].trim() &&
+        typeof item[1] === 'string' &&
+        item[1].trim()
+      ) {
+        map.set(item[0], item[1])
+      }
+    }
+  } catch {
+    // 忽略损坏或受限的本地存储
+  }
+  return map
 }
 
-export function markSessionBootstrapSent(sessionId: string): void {
-  sentSessionIds.add(sessionId)
+function writePersistedMap(map: Map<string, string>): void {
+  if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') {
+    return
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(map.entries())))
+  } catch {
+    // 存储配额不足或只读环境时退化为仅内存缓存
+  }
+}
+
+function ensureLoaded(): Map<string, string> {
+  if (!cacheLoaded) {
+    sentSessions = readPersistedMap()
+    cacheLoaded = true
+  }
+  return sentSessions
+}
+
+export function shouldSendSessionBootstrap(
+  sessionId: string,
+  version: string = MONTREE_BOOTSTRAP_VERSION,
+): boolean {
+  const cleanId = sessionId.trim()
+  if (!cleanId) return true
+  return ensureLoaded().get(cleanId) !== version
+}
+
+export function markSessionBootstrapSent(
+  sessionId: string,
+  version: string = MONTREE_BOOTSTRAP_VERSION,
+): void {
+  const cleanId = sessionId.trim()
+  if (!cleanId) return
+  const map = ensureLoaded()
+  if (map.has(cleanId)) map.delete(cleanId)
+  map.set(cleanId, version)
+  while (map.size > MAX_PERSISTED_BOOTSTRAP_SESSIONS) {
+    const oldest = map.keys().next().value
+    if (!oldest) break
+    map.delete(oldest)
+  }
+  writePersistedMap(map)
 }
 
 export function resetSessionBootstrap(sessionId?: string): void {
+  const map = ensureLoaded()
   if (sessionId) {
-    sentSessionIds.delete(sessionId)
+    map.delete(sessionId.trim())
   } else {
-    sentSessionIds.clear()
+    map.clear()
   }
+  writePersistedMap(map)
+}
+
+/** 仅用于单测模拟进程重启：清空内存视图并从 localStorage 重新惰性加载。 */
+export function reloadSessionBootstrapCacheForTests(): void {
+  sentSessions = new Map<string, string>()
+  cacheLoaded = false
 }

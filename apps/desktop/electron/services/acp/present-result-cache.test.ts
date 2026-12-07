@@ -356,4 +356,56 @@ describe('PresentResultCache', () => {
     expect(files.length).toBeLessThanOrEqual(128)
     expect(existsSync(join(persistDir, 'present-gen-ui-lru-130.json'))).toBe(true)
   })
+
+  it('复用 toolCallId 时优先按文本内 present-... ID 水合，绝不误用旧卡覆盖新卡', () => {
+    const cache = new PresentResultCache()
+    const cardA = makeReactArtifactJson('present-react-artifact-card-aaa', '卡片 A')
+    const cardB = makeReactArtifactJson('present-react-artifact-card-bbb', '卡片 B')
+    const receiptA = cache.recordAndCompact(cardA, 'shared-tc-id')!
+    const receiptB = cache.recordAndCompact(cardB)!
+
+    const resA = cache.hydrateToolCallUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'shared-tc-id',
+      status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: receiptA } }],
+    })
+    expect(resA.hydrated?.presentId).toBe('present-react-artifact-card-aaa')
+    expect(resA.update.content).toEqual([
+      { type: 'content', content: { type: 'text', text: cardA } },
+    ])
+
+    // 同一会话后续再次以相同 toolCallId 回放第二张卡的回执，必须精准水合为 cardB 而非复用 cardA
+    const resB = cache.hydrateToolCallUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'shared-tc-id',
+      status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: receiptB } }],
+    })
+    expect(resB.hydrated?.presentId).toBe('present-react-artifact-card-bbb')
+    expect(resB.update.content).toEqual([
+      { type: 'content', content: { type: 'text', text: cardB } },
+    ])
+
+    // 若携带未知的 present-... ID 且 toolCallId 曾经命中过旧卡，绝不能误水合为旧卡
+    const unknownReceipt = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'react-artifact',
+      id: 'present-react-artifact-unknown',
+      title: '未缓存卡片',
+      presented: true,
+    })
+    const resUnknown = cache.hydrateToolCallUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'shared-tc-id',
+      status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: unknownReceipt } }],
+    })
+    expect(resUnknown.hydrated).toBeUndefined()
+    expect(cache.hydrateOutputText(unknownReceipt, 'shared-tc-id')).toBe(unknownReceipt)
+    expect(cache.recoverItems([{ toolCallId: 'shared-tc-id', contentText: unknownReceipt }])).toEqual([])
+    expect(cache.recoverItems([{ toolCallId: 'shared-tc-id', contentText: receiptA }])).toEqual([
+      { toolCallId: 'shared-tc-id', text: cardA },
+    ])
+  })
 })

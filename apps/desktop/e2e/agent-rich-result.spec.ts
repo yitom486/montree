@@ -428,19 +428,23 @@ test.describe('富结果生产链路 S2', () => {
       const panel = await openPanel(window)
       const sessionId = await connect(window)
       const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint()) as McpEndpoint
+      const expectedHtml = '<!doctype html><html><body><p id="count">计数：0</p><button id="add">增加</button><script>var n=0;document.getElementById("add").onclick=function(){document.getElementById("count").textContent="计数："+(++n)}</script></body></html>'
       const response = await mcpCall(window, endpoint, 'montree_present', {
         kind: 'html-artifact', title: '交互导出',
-        html: '<!doctype html><html><body><p id="count">计数：0</p><button id="add">增加</button><script>var n=0;document.getElementById("add").onclick=function(){document.getElementById("count").textContent="计数："+(++n)}</script></body></html>',
+        html: expectedHtml,
       })
       expect(response.result.isError, JSON.stringify(response)).not.toBe(true)
       const result = JSON.parse(response.result.content[0].text)
+      expect(result.kind).toBe('html-artifact')
+      expect(result.presented).toBe(true)
+      expect(result.html).toBeUndefined()
       await window.evaluate(({ sessionId, text }) => {
         void (window as any).electronAPI.acpPrompt({ sessionId, prompt: [{ type: 'text', text }] })
       }, { sessionId, text: `present-echo:${JSON.stringify(result)}` })
       const card = panel.getByTestId('html-artifact-card')
       await expect(card).toBeVisible()
       await card.getByRole('button', { name: /导出 HTML/ }).click()
-      await expect.poll(async () => readFile(path, 'utf8').catch(() => null)).toBe(result.html)
+      await expect.poll(async () => readFile(path, 'utf8').catch(() => null)).toBe(expectedHtml)
       // 原生用户主题入口：切到深色后打开预览，截图记录实际主题效果。
       const theme = window.locator('button[aria-label="切换主题"]')
       const html = window.locator('html')

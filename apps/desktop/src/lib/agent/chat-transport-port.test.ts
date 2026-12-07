@@ -20,6 +20,7 @@ import { acpApi } from '@/api/acp-api'
 import type { AcpContentBlock } from '@yitom/contracts'
 import { createChatTransportPort } from './chat-transport-port'
 import { resetSessionBootstrap } from '@/lib/agent/context/session-bootstrap'
+import { resetTurnContextTracker } from '@/lib/agent/context/should-attach-turn-context'
 import {
   MONTREE_STATIC_SKILL,
   MONTREE_TOOL_OVERVIEW,
@@ -75,6 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   resetSessionBootstrap()
+  resetTurnContextTracker()
   mockedPrompt.mockResolvedValue(ok({ stopReason: 'end_turn' }))
   mockedCancel.mockResolvedValue(ok(undefined))
 })
@@ -113,7 +115,7 @@ describe('chat-transport-port sendText', () => {
     const blocks = promptBlocks()
     const head = joinedText(blocks)
     expect(head).toContain(MONTREE_STATIC_SKILL.slice(0, 60))
-    expect(head).toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+    expect(head).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
     expect(blocks).toContainEqual({ type: 'text', text: '你好' })
     const textIdx = blocks.findIndex(
       (b) => b.type === 'text' && (b as { text?: string }).text === '你好',
@@ -135,7 +137,7 @@ describe('chat-transport-port sendText', () => {
     expect(messageCount(threadId)).toBe(0)
   })
 
-  it('同 session 第二轮不再带 bootstrap 首轮 Skill，但保留每轮工具概览', async () => {
+  it('同 session 第二轮不再带 bootstrap 首轮 Skill，且常规追问保持静默', async () => {
     const threadId = seedThread()
     useAcpUiStore.getState().setSession('sid-send-2', [])
     const transport = createChatTransportPort()
@@ -147,7 +149,8 @@ describe('chat-transport-port sendText', () => {
     const second = mockedPrompt.mock.calls[1]?.[0]?.prompt ?? []
     const text = joinedText(second)
     expect(text).not.toContain(MONTREE_STATIC_SKILL.slice(0, 60))
-    expect(text).toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+    expect(text).not.toContain(MONTREE_TOOL_OVERVIEW.slice(0, 60))
+    expect(text).not.toContain('<montree-bootstrap>')
   })
 
   it('优先用线程归属 session，无归属时回退 live session', async () => {
