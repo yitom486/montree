@@ -62,12 +62,23 @@ describe('montree_docx tools', () => {
 })
 
 describe('montree_render_ui & montree_patch_ui', () => {
-  it('montree_render_ui exposes 25-component catalog description and supports single-root nested specs', async () => {
+  it('montree_render_ui exposes 33-component catalog description (31 builtin + 2 host) and supports single-root nested specs', async () => {
     const readSnapshot = vi.fn(async () => '')
     const renderUiTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_render_ui')!
-    expect(renderUiTool.description).toContain('可用组件目录（共 25 种）')
+    expect(renderUiTool.description).toContain('可用组件目录（共 33 种）')
     expect(renderUiTool.description).toContain('Callout')
     expect(renderUiTool.description).toContain('FlipCard')
+    expect(renderUiTool.description).toContain('Math')
+    expect(renderUiTool.description).toContain('Compare')
+    expect(renderUiTool.description).toContain('Matrix')
+    expect(renderUiTool.description).toContain('Tree')
+    expect(renderUiTool.description).toContain('Segmented')
+    expect(renderUiTool.description).toContain('Quiz')
+    expect(renderUiTool.description).toContain('Evidence')
+    expect(renderUiTool.description).toContain('DocPatchPreview')
+    expect(renderUiTool.description).toContain('radar')
+    expect(renderUiTool.description).toContain('waterfall')
+    expect(renderUiTool.description).toContain('treemap')
 
     const res = await callDocumentTool(
       'montree_render_ui',

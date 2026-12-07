@@ -35,6 +35,7 @@ import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { ToolBusinessResult } from '@/components/agent/tools/ToolBusinessResult'
 import { GenUiPersistActions } from '@/components/agent/tools/GenUiPersistActions'
+import { MONTREE_GEN_UI_HOST_CATALOG } from '@/components/agent/tools/montree-gen-ui-catalog'
 import { MermaidBlock } from '@/components/markdown/MermaidBlock'
 import { AgentPlanCard } from '@/components/agent/tools/AgentPlanCard'
 import { AgentMark } from '@/components/agent/AgentMark'
@@ -245,6 +246,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
     (props: InlineGenUiRenderProps) => (
       <InlineGenUiCard
         {...props}
+        catalog={MONTREE_GEN_UI_HOST_CATALOG}
         renderHeaderActions={({ result, state }) => (
           <GenUiPersistActions result={result} state={state} />
         )}

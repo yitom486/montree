@@ -1,5 +1,5 @@
 import type { AppError, DocumentKind, Result } from '@montree/contracts'
-import type { AcpConfigOption, AcpContentBlock } from '@yitom/contracts'
+import type { AcpConfigOption, AcpContentBlock, GenUiCatalogComponentMeta } from '@yitom/contracts'
 
 /**
  * 主进程发给渲染端的合成 ACP 更新：一次 prompt 已终止。
@@ -267,3 +267,19 @@ export interface AcpV1API {
   onSnapshotCancel: (callback: (event: AcpSnapshotCancelEvent) => void) => () => void
   reportSnapshotProgress: (payload: AcpSnapshotProgressPayload) => void
 }
+
+/** Montree 宿主专属声明式 GenUI 扩展组件目录（主进程工具描述与渲染端 catalog 单一真相源）。 */
+export const MONTREE_GEN_UI_EXTRA_COMPONENTS: readonly GenUiCatalogComponentMeta[] = [
+  {
+    type: 'Evidence',
+    category: 'custom',
+    signature: 'Evidence({ excerpt, chapterLabel?, chapterKey?, flatIndex?, note? })',
+    summary: '原文证据摘录卡，点击可校验并高亮定位当前文档原文',
+  },
+  {
+    type: 'DocPatchPreview',
+    category: 'custom',
+    signature: 'DocPatchPreview({ title?, before?, after, note? })',
+    summary: '文档片段/改写预览卡，支持一键插入当前打开的 Markdown/文本编辑器（兼容审阅模式）',
+  },
+]

@@ -6,6 +6,11 @@
 
 ## [未发布]
 
+- **Generative UI 扩展至 33 种组件与 14 种零依赖 SVG 图表（`@yitom/*@0.3.3`）**：
+  - 升级 `@yitom/*` 至 `0.3.3`：声明式 `Chart` 补齐 9 种主流零依赖 SVG 图表（`stackedBar`、`horizontalBar`、`radar`、`scatter`、`heatmap`、`funnel`、`gauge`、`waterfall`、`treemap`，共 **14 种图表**），均支持 `{{expr}}` 动态数值与悬停读数；
+  - 新增 6 种高复用通用原语：`Math`（KaTeX 动态公式，`trust: false` 安全渲染并支持滑块联动）、`Compare`（左右/多列方案对照）、`Matrix`（2×2 四象限与二维决策矩阵）、`Tree`（可折叠层级概念/目录树，点击节点写态）、`Segmented`（横向分段切换）与 `Quiz`（端侧 0ms 即时判分与解析练习卡，支持单选/多选/填空）；
+  - 新增 2 种 Montree 宿主专属扩展组件（通过 `MONTREE_GEN_UI_HOST_CATALOG` 同时挂载至 `montree_render_ui` 工具卡与正文内联 ```` ```gen-ui ```` 流式卡）：`Evidence`（原文摘录 + 一键校验并高亮跳转定位）与 `DocPatchPreview`（文档改写/新增预览 + 一键插入当前打开的 Markdown/文本编辑器并兼容审阅模式）；同步补齐全部新组件的 Markdown 导出序列化与内置 `montree-render` 技能文档。
+
 ---
 
 ## [0.5.9] - 2026-12-07

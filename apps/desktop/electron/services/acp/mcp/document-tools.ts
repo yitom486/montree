@@ -13,6 +13,7 @@ import {
   PRESENT_SCHEMA_VERSION,
 } from '@yitom/contracts'
 import { PRESENT_GUIDE_TOPICS, presentDesignGuide } from './present-guide'
+import { MONTREE_GEN_UI_EXTRA_COMPONENTS } from '../../../../contracts/acp'
 
 const documentPath = { type: 'string', description: '当前文档完整路径，必须与读取结果一致' }
 const revision = { type: 'integer', minimum: 0, description: '最近读取返回的文档版本；版本过期则拒绝修改' }
@@ -44,8 +45,8 @@ const transition = { type: 'object', properties: { effect: { type: 'string', enu
 const batchSchema = (edit: unknown) => ({ type: 'object', properties: { documentPath, revision, edits: { type: 'array', items: edit, minItems: 1, maxItems: 100 }, expectedCount: { type: 'integer', minimum: 1, maximum: 100 } }, required: ['documentPath', 'revision', 'edits', 'expectedCount'], additionalProperties: false })
 
 const MONTREE_RENDER_UI_DESCRIPTION = [
-  buildGenUiToolDescription(),
-  '工具调用模式下的声明式 UI（先完成 Schema 校验再呈现，返回可复用的 present-gen-ui-* id；如需在回答正文中逐行流式渐进渲染同套 25 种组件，也可直接输出 ```gen-ui JSONL 围栏）。调用成功后可用独立 ```montree-present 围栏（正文仅写返回 id）嵌入回答正文（未写围栏也会自动附着）。',
+  buildGenUiToolDescription(MONTREE_GEN_UI_EXTRA_COMPONENTS),
+  '工具调用模式下的声明式 UI（先完成 Schema 校验再呈现，返回可复用的 present-gen-ui-* id；如需在回答正文中逐行流式渐进渲染同套 31 种内置 + 2 种宿主扩展组件，也可直接输出 ```gen-ui JSONL 围栏）。调用成功后可用独立 ```montree-present 围栏（正文仅写返回 id）嵌入回答正文（未写围栏也会自动附着）。',
 ].join('\n')
 
 const GEN_UI_SELF_HEAL_HINT =

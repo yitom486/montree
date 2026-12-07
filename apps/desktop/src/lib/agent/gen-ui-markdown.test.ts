@@ -160,4 +160,74 @@ describe('buildMarkdownFromGenUi', () => {
     const revealed = buildMarkdownFromGenUi(ui, { showSecret: true })
     expect(revealed).toContain('隐藏内容')
   })
+
+  it('serializes Math, Compare, Matrix, Tree, Segmented, Quiz, Evidence, DocPatchPreview, and direct-value gauge Chart', () => {
+    const ui = makeGenUi({
+      title: '扩展组件导出回归',
+      summary: undefined,
+      spec: {
+        root: 'root',
+        state: { k: 3, mode: 'deep' },
+        elements: {
+          root: {
+            type: 'Stack',
+            children: ['math', 'cmp', 'mat', 'tree', 'seg', 'quiz', 'ev', 'patch', 'gauge'],
+          },
+          math: { type: 'Math', props: { label: '核心公式', content: 'y = {{k}}x + 1', caption: '线性关系' } },
+          cmp: {
+            type: 'Compare',
+            props: {
+              leftLabel: '旧版',
+              rightLabel: '新版',
+              items: [{ aspect: '速度', left: '1x', right: '3x' }],
+            },
+          },
+          mat: {
+            type: 'Matrix',
+            props: { quadrants: [{ title: '高优先', items: ['修核心竞态'] }] },
+          },
+          tree: {
+            type: 'Tree',
+            props: {
+              items: [{ label: '系统', detail: '总览', children: [{ label: '子模块' }] }],
+            },
+          },
+          seg: {
+            type: 'Segmented',
+            props: { id: 'mode', label: '模式', options: [{ value: 'fast', label: '速览' }, { value: 'deep', label: '精读' }] },
+          },
+          quiz: {
+            type: 'Quiz',
+            props: {
+              title: '自测',
+              questions: [{ prompt: '1+1=?', options: ['1', '2'], explanation: '基础加法' }],
+            },
+          },
+          ev: {
+            type: 'Evidence',
+            props: { chapterLabel: '第 2 章', excerpt: '原文关键句', note: '值得精读' },
+          },
+          patch: {
+            type: 'DocPatchPreview',
+            props: { title: '补充小结', after: '这是待插入的一段小结。' },
+          },
+          gauge: {
+            type: 'Chart',
+            props: { chartType: 'gauge', title: '完成度', value: 88, max: 100, unit: '%', data: [] },
+          },
+        },
+      },
+    })
+
+    const md = buildMarkdownFromGenUi(ui)
+    expect(md).toContain('$$\ny = 3x + 1\n$$')
+    expect(md).toContain('| 速度 | 1x | 3x |')
+    expect(md).toContain('## 高优先')
+    expect(md).toContain('- **系统**：总览\n  - **子模块**')
+    expect(md).toContain('- **模式**: 精读')
+    expect(md).toContain('1. 1+1=?')
+    expect(md).toContain('> **第 2 章**\n> 原文关键句')
+    expect(md).toContain('这是待插入的一段小结。')
+    expect(md).toContain('- **完成度**: 88% / 100%')
+  })
 })

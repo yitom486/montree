@@ -294,6 +294,13 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
         const rawData = Array.isArray(props.data) ? (props.data as Obj[]) : []
         const series = Array.isArray(props.series) ? (props.series as Obj[]) : []
         const xKey = str(props.xKey).trim()
+        if (rawData.length === 0 && props.value !== undefined) {
+          const val = rStr(props.value, scope).trim()
+          const maxVal = rStr(props.max, scope).trim()
+          const unit = rStr(props.unit, scope).trim()
+          const label = title || '指标'
+          return `- **${label}**: ${val}${unit}${maxVal ? ` / ${maxVal}${unit}` : ''}`
+        }
         let headers: Array<{ key: string; label: string }> = []
         if (rawData[0]) {
           if (xKey || series.length > 0) {
@@ -317,6 +324,162 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
         const table = renderMarkdownTable(headers, rawData, scope)
         if (!title) return table
         return table ? `${heading(headingLevel, title)}\n\n${table}` : heading(headingLevel, title)
+      }
+
+      case 'Math': {
+        const formula = rStr(props.content ?? props.latex ?? props.tex ?? props.formula, scope).trim()
+        if (!formula) return ''
+        const display = props.display !== false && props.block !== false
+        const label = rStr(props.label, scope).trim()
+        const caption = rStr(props.caption, scope).trim()
+        const parts: string[] = []
+        if (label) parts.push(`**${label}**`)
+        parts.push(display ? `$$\n${formula}\n$$` : `$${formula}$`)
+        if (caption) parts.push(`*${caption}*`)
+        return parts.join('\n\n')
+      }
+
+      case 'Compare': {
+        const columns = Array.isArray(props.columns) ? (props.columns as Obj[]) : []
+        if (columns.length > 0) {
+          return columns
+            .map((col, idx) => {
+              const title = rStr(col.title ?? col.label, scope, `方案 ${idx + 1}`).trim()
+              const summary = rStr(col.summary ?? col.description, scope).trim()
+              const pts = Array.isArray(col.points)
+                ? col.points.map((p) => `- ${rStr(p, scope).trim()}`).filter((l) => l !== '- ')
+                : []
+              return [heading(headingLevel, title), summary, pts.join('\n')].filter(Boolean).join('\n\n')
+            })
+            .join('\n\n')
+        }
+        const items = Array.isArray(props.items)
+          ? (props.items as Obj[])
+          : Array.isArray(props.rows)
+            ? (props.rows as Obj[])
+            : []
+        if (items.length === 0) return ''
+        const leftLabel = rStr(props.leftLabel ?? props.beforeLabel, scope, '方案 A')
+        const rightLabel = rStr(props.rightLabel ?? props.afterLabel, scope, '方案 B')
+        const rows = items.map((item, idx) => ({
+          aspect: rStr(item.aspect ?? item.label ?? item.key, scope, `#${idx + 1}`),
+          left: rStr(item.left ?? item.before, scope, '—'),
+          right: rStr(item.right ?? item.after, scope, '—'),
+        }))
+        return renderMarkdownTable(
+          [
+            { key: 'aspect', label: '维度' },
+            { key: 'left', label: leftLabel },
+            { key: 'right', label: rightLabel },
+          ],
+          rows,
+          scope,
+        )
+      }
+
+      case 'Matrix': {
+        const quadrants = Array.isArray(props.quadrants) ? (props.quadrants as Obj[]) : []
+        if (quadrants.length > 0) {
+          return quadrants
+            .map((q, idx) => {
+              const title = rStr(q.title ?? q.label, scope, `象限 ${idx + 1}`).trim()
+              const items = Array.isArray(q.items)
+                ? q.items.map((it) => `- ${rStr(it, scope).trim()}`).filter((l) => l !== '- ')
+                : []
+              return [heading(headingLevel, title), items.join('\n')].filter(Boolean).join('\n\n')
+            })
+            .join('\n\n')
+        }
+        const rows = Array.isArray(props.rows) ? props.rows.map((r) => rStr(r, scope)) : []
+        const columns = Array.isArray(props.columns) ? props.columns.map((c) => rStr(c, scope)) : []
+        const cells = Array.isArray(props.cells) ? (props.cells as unknown[][]) : []
+        if (rows.length === 0 || columns.length === 0) return ''
+        const tableRows = rows.map((rowLabel, ri) => {
+          const obj: Obj = { __row: rowLabel }
+          columns.forEach((_, ci) => {
+            const rawCell = cells[ri]?.[ci]
+            obj[`c${ci}`] =
+              rawCell && typeof rawCell === 'object'
+                ? rStr((rawCell as Obj).label ?? (rawCell as Obj).text ?? (rawCell as Obj).value, scope, '—')
+                : rStr(rawCell, scope, '—')
+          })
+          return obj
+        })
+        return renderMarkdownTable(
+          [{ key: '__row', label: '' }, ...columns.map((c, ci) => ({ key: `c${ci}`, label: c }))],
+          tableRows,
+          scope,
+        )
+      }
+
+      case 'Tree': {
+        const renderBranch = (raw: unknown, depth: number): string[] => {
+          if (!Array.isArray(raw) || depth > 8) return []
+          const lines: string[] = []
+          const indent = '  '.repeat(depth)
+          for (const item of raw) {
+            if (typeof item === 'string') {
+              lines.push(`${indent}- ${rStr(item, scope).trim()}`)
+              continue
+            }
+            if (!item || typeof item !== 'object') continue
+            const obj = item as Obj
+            const label = rStr(obj.label ?? obj.title ?? obj.name, scope).trim()
+            const detail = rStr(obj.detail ?? obj.description, scope).trim()
+            if (label) lines.push(`${indent}- **${label}**${detail ? `：${detail}` : ''}`)
+            lines.push(...renderBranch(obj.children ?? obj.items, depth + 1))
+          }
+          return lines
+        }
+        return renderBranch(props.items ?? props.nodes, 0).join('\n')
+      }
+
+      case 'Quiz': {
+        const title = rStr(props.title, scope).trim()
+        const questions = Array.isArray(props.questions)
+          ? (props.questions as Obj[])
+          : Array.isArray(props.items)
+            ? (props.items as Obj[])
+            : []
+        if (questions.length === 0) return ''
+        const parts: string[] = []
+        if (title) parts.push(heading(headingLevel, title))
+        questions.forEach((q, idx) => {
+          const prompt = rStr(q.prompt ?? q.question, scope).trim()
+          const opts = Array.isArray(q.options)
+            ? q.options.map((o) =>
+                typeof o === 'string' ? o : rStr((o as Obj | null)?.label ?? (o as Obj | null)?.value, scope),
+              )
+            : []
+          const explanation = rStr(q.explanation, scope).trim()
+          const lines = [`${idx + 1}. ${prompt}`]
+          opts.forEach((o) => lines.push(`   - ${o}`))
+          if (explanation) lines.push(`   - *解析*：${explanation}`)
+          parts.push(lines.join('\n'))
+        })
+        return parts.join('\n\n')
+      }
+
+      case 'Evidence': {
+        const excerpt = rStr(props.excerpt ?? props.quote ?? props.text ?? props.content, scope).trim()
+        if (!excerpt) return ''
+        const chapter = rStr(props.chapterLabel ?? props.chapter ?? props.chapterKey, scope).trim()
+        const note = rStr(props.note ?? props.comment, scope).trim()
+        const lines: string[] = []
+        if (chapter) lines.push(`> **${chapter}**`)
+        lines.push(...excerpt.split(/\r?\n/).map((line) => `> ${line}`))
+        if (note) lines.push('', note)
+        return lines.join('\n')
+      }
+
+      case 'DocPatchPreview': {
+        const title = rStr(props.title, scope).trim()
+        const after = rStr(props.after ?? props.content ?? props.text, scope).trim()
+        if (!after) return ''
+        const parts: string[] = []
+        if (title) parts.push(heading(headingLevel, title))
+        parts.push(after)
+        return parts.join('\n\n')
       }
 
       case 'Diagram': {
@@ -360,7 +523,8 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
         return parts.join('\n\n')
       }
 
-      case 'Select': {
+      case 'Select':
+      case 'Segmented': {
         const fieldId = str(props.id, id)
         const label = str(props.label, fieldId)
         const rawOptions = Array.isArray(props.options) ? props.options : []

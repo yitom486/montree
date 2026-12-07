@@ -160,7 +160,7 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | `inline-present` / `.test.ts` | 聊天正文 montree-present 围栏分段与同回合结果关联；只引用此前已成功的校验结果，流式保留原卡片，分页与重复引用保护（已迁 @yitom/chat-core，见包内同名模块） |
 | `parse-present-result` / `.test.ts` | `montree_present` 结果 enrich；严格工具标识判定，不误报 schema 文件；恢复时仅为当前线程已有成功工具补充校验后的呈现正文，保持消息 ID、不新增历史（已迁 @yitom/chat-core，见包内同名模块） |
 | `generative-submit` / `.test.ts` | 生成式 UI 提交归属守卫纯函数（界面线程须等于活动线程，否则拒绝，防切线程串线）（已迁 @yitom/chat-core，见包内同名模块） |
-| `gen-ui-markdown` / `.test.ts` | `PresentGenUi`（`montree_render_ui`）转结构化 Markdown 纯函数（解析 `state`/`computed`/`{{var}}` 与 25 种内置组件，供复制、插入文档与知识卡沉淀） |
+| `gen-ui-markdown` / `.test.ts` | `PresentGenUi`（`montree_render_ui`）转结构化 Markdown 纯函数（解析 `state`/`computed`/`{{var}}` 与 31 种内置 + 2 种宿主扩展组件，供复制、插入文档与知识卡沉淀） |
 | `gen-ui-persist` / `.test.ts` | 生成式 UI 知识沉淀闭环辅助：判断当前可编辑文本/阅读文档并向当前 TextDocument 末尾插入 Markdown（兼容审阅建议模式） |
 | `tool-failure-message` | 工具失败 → 聊天气泡内业务说明（折叠标题 + 展开正文）（已迁 @yitom/chat-core，见包内同名模块） |
 | `tool-display-model` / `.test.ts` | 工具纯展示适配：ACP → 中文标题/目标摘要/展示状态/错误摘要/可靠时长（取消·未知不进成功；无元数据不编造目标）（已迁 @yitom/chat-core，见包内同名模块） |

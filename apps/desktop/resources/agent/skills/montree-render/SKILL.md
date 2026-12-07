@@ -16,12 +16,13 @@ cards, artifacts, and diagrams; their schemas come from MCP `tools/list`.
 
 Think of interactive UI as your **open visual canvas**, not a fixed chart template. Whenever visual, structured, or interactive presentation helps the user understand better, proactively use Generative UI and choose the form freely with no fixed pattern:
 
-- **Inline ```` ```gen-ui ```` JSONL fences:** Stream line-by-line inline with zero tool round-trip (`{"meta":{"title":"...","root":"r"}}`, `{"state":{...},"computed":{...}}`, `{"id":"r","type":"...","children":[...]}`, `{"op":"remove","id":"..."}`, or full spec JSON); same 25 built-in components and 0ms `state`/`computed`/`visibleWhen`, auto `inline-gen-ui-*` cardId.
+- **Inline ```` ```gen-ui ```` JSONL fences:** Stream line-by-line inline with zero tool round-trip (`{"meta":{"title":"...","root":"r"}}`, `{"state":{...},"computed":{...}}`, `{"id":"r","type":"...","children":[...]}`, `{"op":"remove","id":"..."}`, or full spec JSON); same 31 built-in + 2 Montree host components (`Evidence`, `DocPatchPreview`) and 0ms `state`/`computed`/`visibleWhen`, auto `inline-gen-ui-*` cardId.
 - **`montree_render_ui` & `montree_patch_ui`:** Schema-validated declarative UI (`present-gen-ui-*`) and in-place incremental patches (`targetId` supports both `present-gen-ui-*` and `inline-gen-ui-*`):
-  - Step-by-step mechanisms & algorithm walkthroughs (`Stepper` + `Diagram` / `CodeBlock` / `Callout`),
-  - Concept breakdowns & study aids (`Accordion`, `FlipCard`, `KeyValue`, `Tabs`, `Table`),
-  - Interactive explorations & calculators (`Switch` / `Slider` / `Select` / `Checklist` + `computed` + `visibleWhen`),
-  - Quantitative metrics & charts (`Grid` + `Metric` + `Chart` + `thresholdKey`).
+  - Step-by-step mechanisms & algorithm walkthroughs (`Stepper` + `Diagram` / `Math` / `CodeBlock` / `Callout`),
+  - Concept breakdowns, comparisons & study aids (`Accordion`, `FlipCard`, `Compare`, `Matrix`, `Tree`, `Quiz`, `KeyValue`, `Tabs`, `Table`),
+  - Interactive explorations & calculators (`Segmented` / `Switch` / `Slider` / `Select` / `Checklist` + `Math` + `computed` + `visibleWhen`),
+  - Quantitative metrics & 14 zero-dependency SVG charts (`Grid` + `Metric` + `Chart` with `bar`/`stackedBar`/`horizontalBar`/`line`/`area`/`pie`/`donut`/`radar`/`scatter`/`heatmap`/`funnel`/`gauge`/`waterfall`/`treemap` + `thresholdKey`),
+  - Montree host reading/writing primitives (`Evidence` for clickable source-excerpt jump & highlight; `DocPatchPreview` for one-click insert/proposal into the active Markdown/text editor).
 - **`montree_present(kind="react-artifact" | "html-artifact")`:** Offline single-file sandbox iframe with `react`, `react/jsx-runtime`, `react-dom/client`, 90+ `lucide-react` icons, theme CSS variables (`--bg`/`--fg`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--chart-1..5`), and `window.montreeArtifact` (`requestAnalysis`, `hostAction`, `callTool`, `updateModelContext`, `openLink`). Call directly with zero pre-fetch (`montree_present_guide` is optional reference only). No CDN, network, filesystem, or host API.
 - **`montree_present(kind="preset")` & `montree_generate_diagram`:** Fixed-schema reading cards (`chapter-comparison` for 2–6 already-read chapters, `citation-guide`, `reading-quiz`) and parameterized SVG / Mermaid diagrams (`preset="diagram"`, check `montree_diagram_guide(diagramType)` first).
 

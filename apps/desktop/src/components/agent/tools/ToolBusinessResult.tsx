@@ -52,6 +52,7 @@ import { compileReactArtifact } from '@/api/react-artifact-api'
 import { upgradeLegacyMindmapHtml } from '@/lib/agent/context/upgrade-legacy-mindmap'
 import { parseMindmapArtifactHtml } from '@/lib/agent/context/mindmap-artifact'
 import { MindmapPresentCard } from './MindmapPresentCard'
+import { MONTREE_GEN_UI_HOST_CATALOG } from './montree-gen-ui-catalog'
 
 const ReactArtifactCardLazy = lazy(() => import('@yitom/chat-ui').then(module => ({ default: module.ReactArtifactCard })))
 
@@ -538,6 +539,7 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
             result={presentPayload}
             threadId={threadId ?? ''}
             prompting={prompting}
+            catalog={MONTREE_GEN_UI_HOST_CATALOG}
             renderMermaid={(source) => <MermaidBlock source={source} />}
             onSubmit={onGenerativeSubmit}
             renderHeaderActions={({ result, state }) => (
