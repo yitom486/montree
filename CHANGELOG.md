@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.13] - 2026-12-09
+
 - **修复单测环境声明并正式发布 `0.5.11`–`0.5.12` 全部更新**：为 `acp-stream-host.test.ts` 补齐 `happy-dom` 测试环境声明，修复 CI Node 24 下缺失 `sessionStorage` 导致 `v0.5.12` 单元测试闸门阻塞的问题（`v0.5.12` 全量 Linux/Windows E2E 与打包冒烟已全部通过，未产出安装包）。本版随完整 CI 闸门与全平台安装包一并发布 `0.5.11`–`0.5.12` 全部更新：多 Agent 运行时后台保活与持久化事件日志、Generative UI 受控只读工具桥/一键自愈/主工作区宽画布与 Mermaid 时序图修复、原网页正文提取与工具输出瘦身，以及 `@yitom/*@0.3.5` 流式高卡片滚动窗口竞态修复。
 
 ---
@@ -1018,7 +1022,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.12...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.13...HEAD
+[0.5.13]: https://github.com/yitom486/montree/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/yitom486/montree/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/yitom486/montree/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/yitom486/montree/compare/v0.5.9...v0.5.10
