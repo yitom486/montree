@@ -109,6 +109,13 @@ export interface WebDocBrowserHeading {
   href?: string
 }
 
+export interface WebDocBrowserSection {
+  label: string
+  level: number
+  href?: string
+  text: string
+}
+
 export interface WebDocBrowserImageRef {
   src: string
   alt?: string
@@ -123,6 +130,7 @@ export interface WebDocBrowserSnapshot {
   viewportText: string
   selectionText: string
   headings: WebDocBrowserHeading[]
+  sections?: WebDocBrowserSection[]
   images: WebDocBrowserImageRef[]
 }
 

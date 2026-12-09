@@ -2,7 +2,6 @@ import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import {
   getReaderContentProvider,
   normalizeReaderText,
-  READER_TEXT_MAX_CHARS,
   type ReaderUnitText,
 } from './reader-content-registry'
 
@@ -64,7 +63,9 @@ export async function readChapterByRef(args: ReadChapterArgs): Promise<ReadChapt
   }
 
   const reader = useReaderNavigationStore.getState()
-  const units = provider.getUnits?.() ?? (reader.filePath === provider.filePath && reader.ready ? reader.units : [])
+  const units =
+    (provider.getUnitsAsync ? await provider.getUnitsAsync() : provider.getUnits?.()) ??
+    (reader.filePath === provider.filePath && reader.ready ? reader.units : [])
   if (units.length === 0) {
     throw new Error('目录尚未就绪，请稍后再试或先调用 montree_read(scope=toc)')
   }
@@ -101,7 +102,7 @@ export async function readChapterByRef(args: ReadChapterArgs): Promise<ReadChapt
     label: unit.label || label,
     ...((unit.href ?? units[index]?.href) ? { href: unit.href ?? units[index]?.href } : {}),
     text: normalizeReaderText(unit.text, {
-      maxChars: args.maxChars ?? READER_TEXT_MAX_CHARS,
+      ...(args.maxChars !== undefined ? { maxChars: args.maxChars } : {}),
       offset: args.offset,
     }),
     matchedBy,

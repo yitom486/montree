@@ -221,7 +221,7 @@ export function createMontreeCodemodeDefinition(
       ...indexLines,
       '- 发现与资源：`await searchTools(keyword?)` 搜索工具摘要；`ALL_TOOLS.map(tool => tool.name)` 列出名称；`await describeTool(name | names[])` 查完整枚举与字段说明（必填/可选参数已列于上方签名，必须按对象 `{...}` 传参）；`await readResource("montree://guides/..." | "montree://document/...")` 直读 MCP 2.0 规范与文档状态资源；',
       '- 调用工具：`await tools.<name>(args)`（支持 `Promise.all` 并发），专治长目录/大结果截断（如 `montree_read(scope="toc" | "search")` 在沙箱内 `JSON.parse(...)` 筛选后只 `return` 精简条目，替代本地 bash/python 解析临时文件）；沙箱内调用 `montree_read({ scope: "toc" })` 默认拉取未折叠全量目录便于脚本过滤；声明了 `outputSchema` 的工具在沙箱内直接返回结构化对象，可直接读取字段；',
-      `- 输出与限制：文本输出默认上限 ${DEFAULT_MAX_OUTPUT_CHARS} 字符（可用首行 // @options: {"max_output_tokens": 4000, "timeout_ms": 30000} 调整）；montree_read(scope=search) 默认返回 ${DEFAULT_SEARCH_HITS} 条命中（可传 limit）；提供 text()/image()/console.log()/store()/load()/exit()；`,
+      `- 输出与限制：文本输出默认上限 ${DEFAULT_MAX_OUTPUT_CHARS} 字符（可用首行 // @options: {"max_output_tokens": 4000, "timeout_ms": 30000} 调整）；montree_read(scope=search) 默认返回 ${DEFAULT_SEARCH_HITS} 条命中（可传 limit）；提供 text()/image()/console.log()/store()/load()/exit()（跨次脚本请用 store(k, v)/load(k) 缓存已读长文，避免重复抓取）；`,
       '- 注意：`montree_read`、`montree_get_selection`、`montree_capture_viewport` 及交互卡片/提议工具始终保留在顶层供单步直调（多步批读、长结果 JS 过滤、跨章筛选与低频工具检索请用本沙箱，勿退回本地 shell/python）；写入工具按当前打开文档类型动态挂载；',
     ].join('\n'),
     inputSchema: {
@@ -396,6 +396,14 @@ export function createMontreeCodemodeExecutor(options: {
         const toolArgs = (rawArgs as Record<string, unknown> | undefined) ?? {}
         if (tool.name === 'montree_read' && toolArgs.scope === 'search' && toolArgs.limit === undefined) {
           toolArgs.limit = DEFAULT_SEARCH_HITS
+        }
+        if (
+          tool.name === 'montree_read' &&
+          toolArgs.scope === 'current' &&
+          toolArgs.maxChars === undefined &&
+          toolArgs.offset === undefined
+        ) {
+          toolArgs.maxChars = 50_000
         }
         if (
           tool.name === 'montree_read' &&

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  READER_TEXT_DEFAULT_MAX_BYTES,
   READER_TEXT_MAX_CHARS,
   normalizeReaderText,
   readCurrentDocumentText,
@@ -24,6 +25,19 @@ describe('normalizeReaderText', () => {
     const result = normalizeReaderText(raw, { offset: 5, maxChars: 5 })
     expect(result).toContain('五六七八九')
     expect(result).toContain('[接续阅读：从第 5 字开始]')
+  })
+
+  it('未显式指定 maxChars 时按 UTF-8 字节默认预算在段落边界截断中文长文，避免触发外层截断', () => {
+    const paragraph = '中文长段落测试内容。'.repeat(20) // 200 字 ≈ 600 字节
+    const raw = Array.from({ length: 85 }, () => paragraph).join('\n\n') // 约 17,000 字 ≈ 51 KB
+    const result = normalizeReaderText(raw)
+    expect(result).toContain('已截断')
+    expect(result).toContain('montree_read(offset=')
+    const bodyBeforeNotice = result.split('\n\n…[已截断')[0] ?? ''
+    expect(Buffer.byteLength(bodyBeforeNotice, 'utf8')).toBeLessThanOrEqual(READER_TEXT_DEFAULT_MAX_BYTES)
+    // 显式传入更大 maxChars 时允许放大读取
+    const expanded = normalizeReaderText(raw, { maxChars: 20_000 })
+    expect(expanded).not.toContain('已截断')
   })
 })
 

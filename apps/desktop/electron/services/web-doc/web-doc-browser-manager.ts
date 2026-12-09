@@ -39,6 +39,13 @@ const MAX_NETWORK_ERRORS = 60
 const MAX_CONSOLE_MESSAGE_CHARS = 2_000
 const MAX_DEBUG_HOOK_CHARS = 64 * 1024
 
+/**
+ * 防止外部网页（如 ChatGPT / Notion 等自带 PWA/桌面端样式的站点）的
+ * `-webkit-app-region: drag` 规则在 Montree 无边框窗口内劫持顶栏按钮点击事件。
+ */
+export const WEB_DOC_BROWSER_NO_DRAG_CSS =
+  '* { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
+
 interface ManagedWebDocBrowser {
   ownerWindow: BrowserWindow
   ownerWcId: number
@@ -323,67 +330,378 @@ export const WEB_DOC_BROWSER_EXTRACT_SCRIPT = `(() => {
   };
 })()`
 
-/** 只读采集正文、视口文本、选区、标题与图片引用，供原网页模式下的只读 MCP 工具使用 */
+/** 只读采集可见正文、视口文本、选区、结构化分节/标题与图片引用，供原网页模式下的只读 MCP 工具使用 */
 export const WEB_DOC_BROWSER_SNAPSHOT_SCRIPT = `(() => {
   const MAX_TEXT = 200000;
   const MAX_VIEWPORT = 30000;
   const MAX_HEADINGS = 200;
+  const MAX_SECTIONS = 120;
   const MAX_IMAGES = 20;
-  const SHELL_SELECTOR = 'nav,header,footer,aside,[role="navigation"],[role="banner"],[role="contentinfo"],[role="complementary"],[role="dialog"],[aria-modal="true"]';
-  const BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td,th,figcaption';
+  const SHELL_SELECTOR = 'nav,aside,[role="navigation"],[role="banner"],[role="contentinfo"],[role="complementary"],[role="dialog"],[aria-modal="true"]';
+  const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'IFRAME', 'BUTTON', 'INPUT', 'TEXTAREA', 'SELECT', 'OPTION', 'DIALOG']);
+  const BLOCK_TAGS = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DETAILS', 'DIV', 'DL', 'DT', 'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'FORM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'UL']);
+  const NOISE_ROLES = new Set(['menu', 'menubar', 'toolbar', 'tablist', 'tooltip', 'status', 'alert', 'dialog', 'alertdialog', 'navigation', 'complementary', 'banner', 'contentinfo']);
+  const vh = window.innerHeight || 800;
+  const vw = window.innerWidth || 1200;
+
   const clean = (raw) => String(raw || '').replace(/\\r\\n/g, '\\n').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
-  const hasDirectText = (el) => Array.from(el.childNodes || []).some((node) => node.nodeType === 3 && clean(node.textContent));
-  const hasAcceptedAncestor = (el, accepted) => {
-    for (let p = el.parentElement; p; p = p.parentElement) {
-      if (accepted.has(p)) return true;
+  const inlineClean = (raw) => String(raw || '').replace(/\\s+/g, ' ').trim();
+
+  const hasLayoutBoxes = (() => {
+    const bodyRect = document.body && document.body.getBoundingClientRect ? document.body.getBoundingClientRect() : null;
+    if (bodyRect && (bodyRect.width > 0 || bodyRect.height > 0)) return true;
+    const probe = document.body ? document.body.querySelector('main,article,section,div,p,h1,h2') : null;
+    const probeRect = probe && probe.getBoundingClientRect ? probe.getBoundingClientRect() : null;
+    return Boolean(probeRect && (probeRect.width > 0 || probeRect.height > 0));
+  })();
+
+  const visibilityCache = new WeakMap();
+  const isElementVisible = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    if (visibilityCache.has(el)) return visibilityCache.get(el);
+    let visible = true;
+    if (
+      el.hidden === true ||
+      (el.hasAttribute && (el.hasAttribute('hidden') || el.hasAttribute('inert'))) ||
+      (el.getAttribute && el.getAttribute('aria-hidden') === 'true')
+    ) {
+      visible = false;
+    }
+    if (visible && typeof window.getComputedStyle === 'function') {
+      try {
+        const style = window.getComputedStyle(el);
+        if (
+          style &&
+          (style.display === 'none' ||
+            style.visibility === 'hidden' ||
+            style.visibility === 'collapse' ||
+            style.contentVisibility === 'hidden' ||
+            style.opacity === '0')
+        ) {
+          visible = false;
+        }
+      } catch {}
+    }
+    if (visible && el.parentElement && el.parentElement !== document.documentElement) {
+      visible = isElementVisible(el.parentElement);
+    }
+    visibilityCache.set(el, visible);
+    return visible;
+  };
+
+  const hasRenderedArea = (el) => {
+    if (!isElementVisible(el)) return false;
+    if (!hasLayoutBoxes || typeof el.getBoundingClientRect !== 'function') return true;
+    const rect = el.getBoundingClientRect();
+    if (!rect) return false;
+    return rect.width > 0 && rect.height > 0;
+  };
+
+  const isInViewport = (el) => {
+    if (!isElementVisible(el)) return false;
+    if (!hasLayoutBoxes || typeof el.getBoundingClientRect !== 'function') return true;
+    const rect = el.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    return rect.bottom >= 0 && rect.top <= vh && rect.right >= 0 && rect.left <= vw;
+  };
+
+  const viewportOverlapArea = (el) => {
+    if (!hasRenderedArea(el)) return 0;
+    if (!hasLayoutBoxes || typeof el.getBoundingClientRect !== 'function') return 1;
+    const rect = el.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return 0;
+    const ox = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
+    const oy = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+    return ox * oy;
+  };
+
+  const isShellOrNoise = (el, rootEl) => {
+    if (!el || el.nodeType !== 1 || el === rootEl) return false;
+    const tag = el.tagName;
+    if (SKIP_TAGS.has(tag)) return true;
+    if (tag === 'NAV' || tag === 'ASIDE' || tag === 'FORM' || tag === 'FOOTER') return true;
+    if (el.getAttribute && el.getAttribute('contenteditable') === 'true') return true;
+    const role = el.getAttribute ? (el.getAttribute('role') || '').toLowerCase() : '';
+    if (role && NOISE_ROLES.has(role)) return true;
+    if (role === 'button' && (!el.querySelector || !el.querySelector('p,li,h1,h2,h3,h4,h5,h6,pre,table,blockquote'))) {
+      return true;
+    }
+    if (tag === 'HEADER') {
+      if (el.querySelector && el.querySelector('nav,[role="navigation"]')) return true;
+      if (!el.closest || !el.closest('article')) return true;
     }
     return false;
   };
-  const collectBlocks = (container, viewportOnly, maxChars) => {
-    if (!container) return '';
-    const vh = window.innerHeight || 800;
-    const vw = window.innerWidth || 1200;
-    const accepted = new Set();
+
+  const readInlineText = (node, rootEl) => {
+    if (!node) return '';
+    if (node.nodeType === 3) return node.textContent || '';
+    if (node.nodeType !== 1) return '';
+    if (!isElementVisible(node) || isShellOrNoise(node, rootEl)) return '';
+    if (node.tagName === 'BR') return '\\n';
+    let out = '';
+    for (const child of node.childNodes || []) {
+      out += readInlineText(child, rootEl);
+    }
+    return out;
+  };
+
+  const serializeTable = (tableEl, viewportOnly, rootEl) => {
+    if (!isElementVisible(tableEl)) return '';
+    if (viewportOnly && !isInViewport(tableEl)) return '';
+    const allRows = Array.from(tableEl.querySelectorAll('tr')).filter((tr) => {
+      if (!isElementVisible(tr)) return false;
+      const closestTable = tr.closest ? tr.closest('table') : null;
+      return !closestTable || closestTable === tableEl;
+    });
+    if (allRows.length === 0) return '';
+
+    const toCells = (tr) =>
+      Array.from(tr.children || [])
+        .filter((cell) => (cell.tagName === 'TH' || cell.tagName === 'TD') && isElementVisible(cell))
+        .map((cell) => inlineClean(readInlineText(cell, rootEl)).replace(/\\|/g, '\\\\|'));
+
+    const headerRows = [];
+    const bodyRows = [];
+    allRows.forEach((tr, idx) => {
+      const inThead = Boolean(tr.closest && tr.closest('thead'));
+      const isFirstHeaderRow = idx === 0 && Boolean(tr.querySelector && tr.querySelector('th'));
+      if (inThead || isFirstHeaderRow) headerRows.push(tr);
+      else bodyRows.push(tr);
+    });
+
+    const selectedBody = viewportOnly ? bodyRows.filter((tr) => isInViewport(tr)) : bodyRows;
+    const rowsToRender = viewportOnly
+      ? (selectedBody.length > 0 ? [...headerRows, ...selectedBody] : headerRows.filter((tr) => isInViewport(tr)))
+      : [...headerRows, ...bodyRows];
+
+    const parsed = rowsToRender.map(toCells).filter((cells) => cells.some((c) => c.length > 0));
+    if (parsed.length === 0) return '';
+    const colCount = Math.max(...parsed.map((r) => r.length));
+    if (colCount <= 0) return '';
+    const normalizeRow = (cells) => {
+      const padded = cells.slice();
+      while (padded.length < colCount) padded.push('');
+      return '| ' + padded.join(' | ') + ' |';
+    };
+
+    const lines = [normalizeRow(parsed[0])];
+    if (parsed.length > 1 || headerRows.length > 0) {
+      lines.push('| ' + Array(colCount).fill('---').join(' | ') + ' |');
+      for (let i = 1; i < parsed.length; i++) {
+        lines.push(normalizeRow(parsed[i]));
+      }
+    }
+    return lines.join('\\n');
+  };
+
+  const extractCleanText = (rootEl, viewportOnly, maxChars) => {
+    if (!rootEl || !isElementVisible(rootEl)) return '';
     const parts = [];
     let total = 0;
-    for (const el of container.querySelectorAll(BLOCK_SELECTOR)) {
-      if (total >= maxChars) break;
-      if (el.closest && el.closest(SHELL_SELECTOR)) continue;
-      if (hasAcceptedAncestor(el, accepted)) continue;
-      if (el.querySelector && el.querySelector(BLOCK_SELECTOR) && !hasDirectText(el)) continue;
-      if (viewportOnly) {
-        const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-        if (!rect || rect.width <= 0 || rect.height <= 0) continue;
-        if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) continue;
+
+    const pushBlock = (raw) => {
+      const text = clean(raw);
+      if (!text || total >= maxChars) return;
+      parts.push(text);
+      total += text.length + 2;
+    };
+
+    const walk = (el) => {
+      if (!el || total >= maxChars) return;
+      if (el.nodeType !== 1) return;
+      if (!isElementVisible(el)) return;
+      if (isShellOrNoise(el, rootEl)) return;
+
+      const tag = el.tagName;
+      if (tag === 'TABLE') {
+        pushBlock(serializeTable(el, viewportOnly, rootEl));
+        return;
       }
-      const blockText = clean(el.innerText || el.textContent);
-      if (!blockText) continue;
-      accepted.add(el);
-      parts.push(blockText);
-      total += blockText.length + 2;
-    }
+      if (tag === 'PRE') {
+        if (viewportOnly && !isInViewport(el)) return;
+        const code = String(readInlineText(el, rootEl) || '').replace(/\\r\\n/g, '\\n').replace(/^\\n+|\\n+$/g, '');
+        if (code.trim()) pushBlock('\`\`\`\\n' + code + '\\n\`\`\`');
+        return;
+      }
+      if (/^H[1-6]$/.test(tag)) {
+        if (viewportOnly && !isInViewport(el)) return;
+        const label = inlineClean(readInlineText(el, rootEl));
+        if (label) {
+          const level = Number(tag.slice(1)) || 1;
+          pushBlock('#'.repeat(Math.min(6, Math.max(1, level))) + ' ' + label);
+        }
+        return;
+      }
+
+      const childNodes = Array.from(el.childNodes || []);
+      const hasBlockChild = childNodes.some((child) => child.nodeType === 1 && BLOCK_TAGS.has(child.tagName));
+
+      if (!hasBlockChild) {
+        if (viewportOnly && !isInViewport(el)) return;
+        if (!viewportOnly && hasLayoutBoxes && !hasRenderedArea(el)) return;
+        const text = clean(readInlineText(el, rootEl));
+        if (!text) return;
+        if (tag === 'LI') pushBlock('- ' + text);
+        else if (tag === 'BLOCKQUOTE') pushBlock('> ' + text);
+        else pushBlock(text);
+        return;
+      }
+
+      let inlineBuf = '';
+      const flushInline = () => {
+        const text = clean(inlineBuf);
+        inlineBuf = '';
+        if (!text) return;
+        if (viewportOnly && !isInViewport(el)) return;
+        if (tag === 'LI') pushBlock('- ' + text);
+        else if (tag === 'BLOCKQUOTE') pushBlock('> ' + text);
+        else pushBlock(text);
+      };
+
+      for (const child of childNodes) {
+        if (total >= maxChars) break;
+        if (child.nodeType === 3) {
+          inlineBuf += child.textContent || '';
+        } else if (child.nodeType === 1) {
+          if (BLOCK_TAGS.has(child.tagName)) {
+            flushInline();
+            walk(child);
+          } else {
+            inlineBuf += readInlineText(child, rootEl);
+          }
+        }
+      }
+      flushInline();
+    };
+
+    walk(rootEl);
     return parts.join('\\n\\n').slice(0, maxChars);
   };
 
-  const bodyText = clean(document.body ? (document.body.innerText || document.body.textContent) : '');
-  const mainEl = document.querySelector('article, main, [role="main"]');
-  const mainText = mainEl ? clean(mainEl.innerText || mainEl.textContent) : '';
-  const hasMain = mainText.length >= 200 && mainText.length >= bodyText.length * 0.25;
-  const fallbackClean = !hasMain ? collectBlocks(document.body, false, MAX_TEXT) : '';
-  const text = (hasMain ? mainText : (fallbackClean.length >= Math.min(80, Math.max(20, Math.floor(bodyText.length * 0.2))) ? fallbackClean : bodyText)).slice(0, MAX_TEXT);
+  const collectVisibleTopArticles = (scopeEl) => {
+    if (!scopeEl) return [];
+    const all = Array.from(scopeEl.querySelectorAll('article')).filter((art) => {
+      if (!hasRenderedArea(art)) return false;
+      if (art.closest && art.closest(SHELL_SELECTOR)) return false;
+      return true;
+    });
+    return all.filter((art) => !all.some((other) => other !== art && other.contains(art)));
+  };
 
-  const root = hasMain ? mainEl : document.body;
-  const viewportCollected = collectBlocks(root, true, MAX_VIEWPORT);
-  const viewportText = (viewportCollected || text.slice(0, 20000)).slice(0, MAX_VIEWPORT);
+  const buildArticleLabel = (art, artText, index) => {
+    const roleNode = (art.getAttribute && art.getAttribute('data-message-author-role'))
+      ? art
+      : (art.querySelector ? art.querySelector('[data-message-author-role]') : null);
+    const authorRole = roleNode && roleNode.getAttribute ? (roleNode.getAttribute('data-message-author-role') || '').toLowerCase() : '';
+    const rolePrefix = authorRole === 'user' ? '用户：' : authorRole === 'assistant' ? '助手：' : '';
+    const firstHeading = art.querySelector
+      ? Array.from(art.querySelectorAll('h1,h2,h3,h4,h5,h6')).find((h) => isElementVisible(h) && inlineClean(readInlineText(h, art)))
+      : null;
+    const rawPreview = firstHeading
+      ? inlineClean(readInlineText(firstHeading, art))
+      : (artText.split('\\n').map((l) => l.replace(/^[#>\\-\\s]+/, '').trim()).find(Boolean) || ('第 ' + (index + 1) + ' 节'));
+    const clipped = rawPreview.length > 64 ? rawPreview.slice(0, 64) + '…' : rawPreview;
+    return (rolePrefix ? '第 ' + (index + 1) + ' 轮 · ' + rolePrefix : '') + clipped;
+  };
+
+  // 1. 优先筛选所有可见的 main / [role="main"]，按「当前视口交集面积 + 可见正文长度」择优，彻底避开 SPA 隐藏旧会话
+  const mainCandidates = Array.from(document.querySelectorAll('main, [role="main"]')).filter((el) => {
+    if (!hasRenderedArea(el)) return false;
+    if (el.closest && el.closest(SHELL_SELECTOR)) return false;
+    return true;
+  });
+
+  let bestMain = null;
+  let bestMainText = '';
+  let bestMainScore = -1;
+  for (const el of mainCandidates) {
+    const extracted = extractCleanText(el, false, MAX_TEXT);
+    if (!extracted) continue;
+    const overlap = viewportOverlapArea(el);
+    const score = (overlap > 0 ? 1e12 + overlap * 1000 : 0) + extracted.length;
+    if (score > bestMainScore) {
+      bestMainScore = score;
+      bestMain = el;
+      bestMainText = extracted;
+    }
+  }
+
+  // 2. 检测可见顶层 article 流（如 ChatGPT 多轮对话、论坛楼层或无 <main> 的正文页）
+  const articleScope = bestMain || document.body;
+  const visibleArticles = collectVisibleTopArticles(articleScope);
+  const sections = [];
+  if (visibleArticles.length >= 2) {
+    let secTotal = 0;
+    for (let i = 0; i < visibleArticles.length && sections.length < MAX_SECTIONS && secTotal < MAX_TEXT; i++) {
+      const art = visibleArticles[i];
+      const artText = extractCleanText(art, false, MAX_TEXT - secTotal);
+      if (!artText) continue;
+      const id = art.id ? '#' + encodeURIComponent(art.id) : undefined;
+      sections.push({
+        label: buildArticleLabel(art, artText, sections.length).slice(0, 200),
+        level: 1,
+        ...(id ? { href: id } : {}),
+        text: artText,
+      });
+      secTotal += artText.length + 2;
+    }
+  }
+
+  const singleArticle = !bestMain && visibleArticles.length === 1 ? visibleArticles[0] : null;
+  const singleArticleText = singleArticle ? extractCleanText(singleArticle, false, MAX_TEXT) : '';
+  const bodyClean = !bestMain && sections.length < 2 ? extractCleanText(document.body, false, MAX_TEXT) : '';
+
+  let root = document.body;
+  let text = '';
+  if (bestMain && (bestMainText.length >= 40 || !bodyClean)) {
+    root = bestMain;
+    text = bestMainText;
+  } else if (sections.length >= 2) {
+    root = articleScope || document.body;
+    text = sections.map((s) => s.text).join('\\n\\n').slice(0, MAX_TEXT);
+  } else if (singleArticle && singleArticleText.length >= Math.min(80, Math.max(20, Math.floor(bodyClean.length * 0.25)))) {
+    root = singleArticle;
+    text = singleArticleText;
+  } else {
+    root = document.body;
+    text = bodyClean;
+  }
+
+  // 3. 诚实采集当前视口可见内容：若选定主容器视口内无块，再尝试 body 视口兜底，绝不拿隐藏全文冒充视口
+  let viewportText = '';
+  if (sections.length >= 2 && !bestMain) {
+    viewportText = visibleArticles
+      .filter((art) => isInViewport(art))
+      .map((art) => extractCleanText(art, true, MAX_VIEWPORT))
+      .filter(Boolean)
+      .join('\\n\\n')
+      .slice(0, MAX_VIEWPORT);
+  } else {
+    viewportText = extractCleanText(root, true, MAX_VIEWPORT);
+  }
+  if (!viewportText && root !== document.body) {
+    viewportText = extractCleanText(document.body, true, MAX_VIEWPORT);
+  }
 
   const selectionText = clean(window.getSelection ? window.getSelection().toString() : '');
 
+  // 4. 目录：多 article 流用分节列表（与 sections 索引一一对齐），普通页面采可见 h1~h6
   const headings = [];
-  if (root) {
+  if (sections.length >= 2) {
+    for (const sec of sections) {
+      headings.push({
+        label: sec.label,
+        level: sec.level,
+        ...(sec.href ? { href: sec.href } : {}),
+      });
+    }
+  } else if (root) {
     for (const el of root.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
       if (headings.length >= MAX_HEADINGS) break;
-      if (!hasMain && el.closest && el.closest(SHELL_SELECTOR)) continue;
-      const label = clean(el.textContent);
+      if (!isElementVisible(el)) continue;
+      if (isShellOrNoise(el, root) || (el.closest && el.closest(SHELL_SELECTOR))) continue;
+      const label = inlineClean(readInlineText(el, root));
       if (!label) continue;
       const level = Number(el.tagName.slice(1)) || 1;
       const id = el.id ? '#' + encodeURIComponent(el.id) : undefined;
@@ -391,12 +709,11 @@ export const WEB_DOC_BROWSER_SNAPSHOT_SCRIPT = `(() => {
     }
   }
 
-  const vh = window.innerHeight || 800;
-  const vw = window.innerWidth || 1200;
   const images = [];
   const seen = new Set();
   for (const img of Array.from((document.images && document.images.length ? document.images : document.querySelectorAll('img')) || [])) {
     if (images.length >= MAX_IMAGES) break;
+    if (!isElementVisible(img)) continue;
     const src = img.currentSrc || img.src || '';
     if (!src || !/^https?:/i.test(src) || src.length > 2000 || seen.has(src)) continue;
     const rect = img.getBoundingClientRect ? img.getBoundingClientRect() : { width: 0, height: 0, bottom: 0, top: 0, right: 0, left: 0 };
@@ -419,6 +736,7 @@ export const WEB_DOC_BROWSER_SNAPSHOT_SCRIPT = `(() => {
     viewportText,
     selectionText,
     headings,
+    ...(sections.length >= 2 ? { sections } : {}),
     images,
   };
 })()`
@@ -666,6 +984,11 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
     })
   })
 
+  wc.on('dom-ready', () => {
+    if (typeof wc.insertCSS === 'function') {
+      void wc.insertCSS(WEB_DOC_BROWSER_NO_DRAG_CSS).catch(() => undefined)
+    }
+  })
   wc.on('did-start-loading', () => {
     managed.loadError = null
     applyBounds(managed)
@@ -971,6 +1294,19 @@ export async function readWebDocBrowserSnapshot(
       typeof raw?.url === 'string' && /^https?:\/\//i.test(raw.url)
         ? raw.url
         : managed.lastRequestedUrl
+    const rawSections = Array.isArray(raw?.sections)
+      ? raw.sections
+          .filter(
+            (item): item is { label: string; level: number; href?: string; text: string } =>
+              Boolean(item && typeof item === 'object' && typeof item.label === 'string' && typeof item.text === 'string'),
+          )
+          .map((item) => ({
+            label: item.label,
+            level: typeof item.level === 'number' && Number.isFinite(item.level) ? item.level : 1,
+            ...(typeof item.href === 'string' && item.href ? { href: item.href } : {}),
+            text: item.text,
+          }))
+      : undefined
     return ok({
       url,
       title: typeof raw?.title === 'string' ? raw.title : '',
@@ -978,6 +1314,7 @@ export async function readWebDocBrowserSnapshot(
       viewportText: typeof raw?.viewportText === 'string' ? raw.viewportText : '',
       selectionText: typeof raw?.selectionText === 'string' ? raw.selectionText : '',
       headings: Array.isArray(raw?.headings) ? raw.headings : [],
+      ...(rawSections && rawSections.length > 0 ? { sections: rawSections } : {}),
       images: Array.isArray(raw?.images) ? raw.images : [],
     })
   } catch (cause) {

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
+const mockOn = vi.hoisted(() => vi.fn())
+const mockInsertCSS = vi.hoisted(() => vi.fn(async () => 'css-key'))
 const mockCapturePage = vi.hoisted(() => vi.fn())
 const mockGetURL = vi.hoisted(() => vi.fn(() => 'https://example.com/docs'))
 const mockLoadURL = vi.hoisted(() => vi.fn(async () => undefined))
@@ -23,7 +25,7 @@ vi.mock('electron', () => ({
     setBounds = vi.fn()
     webContents = {
       id: 99,
-      on: vi.fn(),
+      on: mockOn,
       setWindowOpenHandler: vi.fn(),
       isDestroyed: vi.fn(() => false),
       getURL: mockGetURL,
@@ -34,6 +36,7 @@ vi.mock('electron', () => ({
       canGoBack: vi.fn(() => false),
       canGoForward: vi.fn(() => false),
       loadURL: mockLoadURL,
+      insertCSS: mockInsertCSS,
       close: vi.fn(),
       capturePage: mockCapturePage,
     }
@@ -64,6 +67,7 @@ import {
   shouldIgnoreLoadFailure,
   WEB_DOC_BROWSER_DEBUG_HOOK_SCRIPT,
   WEB_DOC_BROWSER_EXTRACT_SCRIPT,
+  WEB_DOC_BROWSER_NO_DRAG_CSS,
   WEB_DOC_BROWSER_SNAPSHOT_SCRIPT,
 } from './web-doc-browser-manager'
 import { redactDiagnosticsUrl, sanitizeExternalBrowserUserAgent } from './browser-session-security'
@@ -161,6 +165,148 @@ describe('web-doc-browser-manager pure helpers', () => {
     expect(snap.viewportText.match(/Nested quote text/g)).toHaveLength(1)
     expect(snap.headings.map((h) => h.label)).toEqual(['Real Heading'])
     expect(snap.images.map((i) => i.src)).toEqual(['https://example.com/diagram.png'])
+  })
+
+  it('ignores hidden SPA keep-alive main containers, preserves Markdown tables, strips UI noise, and segments multi-article turns', async () => {
+    const { Window } = await import('happy-dom')
+    const win = new Window({ url: 'https://chatgpt.com/c/6b18f2a5-d09c-83ca-aaff-a036688298cf' })
+    const doc = win.document
+    doc.title = '介绍RCS工具'
+    doc.body.innerHTML = `
+      <nav><a href="/c/old">解释SICP历久弥新</a><a href="/c/new">介绍RCS工具</a></nav>
+      <main id="cached-old-thread" style="display: none">
+        <article data-message-author-role="user"><div>请详细介绍 SICP 计算机程序的构造和解释</div></article>
+        <article data-message-author-role="assistant"><p>${'SICP 历史旧对话正文。'.repeat(200)}</p></article>
+      </main>
+      <main id="active-rcs-thread">
+        <article id="turn-1" data-message-author-role="user">
+          <div>可以介绍一下rcs这个工具到底是什么呢请问</div>
+        </article>
+        <article id="turn-2" data-message-author-role="assistant">
+          <h2>一、RCS 到底解决了什么问题？</h2>
+          <p>RCS（Rich Communication Services，富通信服务）是一套现代通信协议标准。</p>
+          <button type="button">复制代码</button>
+          <table>
+            <thead>
+              <tr><th>功能</th><th>SMS 短信</th><th>MMS 彩信</th><th>RCS</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>文本消息</td><td>支持</td><td>支持</td><td>支持</td></tr>
+              <tr><td>高清图片</td><td>不支持</td><td>有限</td><td>支持</td></tr>
+            </tbody>
+          </table>
+          <form><div contenteditable="true">Ask ChatGPT</div></form>
+        </article>
+      </main>
+    `
+    Object.defineProperty(win, 'innerWidth', { value: 1200, configurable: true })
+    Object.defineProperty(win, 'innerHeight', { value: 800, configurable: true })
+    const hiddenMain = doc.getElementById('cached-old-thread')!
+    const turn1 = doc.getElementById('turn-1')!
+    for (const el of Array.from(doc.querySelectorAll('*'))) {
+      if (el === hiddenMain || hiddenMain.contains(el)) {
+        el.getBoundingClientRect = () => ({ width: 0, height: 0, top: 0, bottom: 0, left: 0, right: 0 } as never)
+      } else if (el === turn1 || turn1.contains(el)) {
+        // 第 1 轮已滚动到视口上方，不在当前屏幕内
+        el.getBoundingClientRect = () => ({ width: 700, height: 40, top: -200, bottom: -160, left: 260, right: 960 } as never)
+      } else {
+        el.getBoundingClientRect = () => ({ width: 700, height: 400, top: 60, bottom: 460, left: 260, right: 960 } as never)
+      }
+    }
+
+    const snap = new Function('window', 'document', 'location', `return ${WEB_DOC_BROWSER_SNAPSHOT_SCRIPT}`)(
+      win,
+      doc,
+      win.location,
+    ) as {
+      title: string
+      text: string
+      viewportText: string
+      headings: Array<{ label: string; level: number; href?: string }>
+      sections?: Array<{ label: string; level: number; href?: string; text: string }>
+    }
+
+    expect(snap.title).toBe('介绍RCS工具')
+    expect(snap.text).not.toContain('SICP')
+    expect(snap.text).not.toContain('复制代码')
+    expect(snap.text).not.toContain('Ask ChatGPT')
+    expect(snap.text).toContain('可以介绍一下rcs这个工具到底是什么呢请问')
+    expect(snap.text).toContain('| 功能 | SMS 短信 | MMS 彩信 | RCS |')
+    expect(snap.text).toContain('| 高清图片 | 不支持 | 有限 | 支持 |')
+
+    // 视口只含当前屏可见的第 2 轮，不混入已滚出屏的第 1 轮，更不混入隐藏旧对话
+    expect(snap.viewportText).toContain('RCS（Rich Communication Services')
+    expect(snap.viewportText).toContain('| 功能 | SMS 短信 | MMS 彩信 | RCS |')
+    expect(snap.viewportText).not.toContain('可以介绍一下rcs这个工具到底是什么呢请问')
+    expect(snap.viewportText).not.toContain('SICP')
+
+    // 多 article 流自动输出对齐的 sections 与 headings 目录
+    expect(snap.sections).toHaveLength(2)
+    expect(snap.sections?.[0]?.label).toContain('第 1 轮 · 用户：')
+    expect(snap.sections?.[1]?.label).toContain('第 2 轮 · 助手：')
+    expect(snap.headings.map((h) => h.label)).toEqual(snap.sections?.map((s) => s.label))
+  })
+
+  it('aggregates all visible sibling articles without a main wrapper and returns empty viewportText when all blocks are offscreen', async () => {
+    const { Window } = await import('happy-dom')
+    const win = new Window({ url: 'https://forum.example.com/topic/1' })
+    const doc = win.document
+    doc.title = 'Forum Thread'
+    doc.body.innerHTML = `
+      <div id="feed">
+        <article hidden><p>Hidden draft article</p></article>
+        <article><h2>First Post</h2><p>Alpha post content.</p></article>
+        <article><h2>Second Post</h2><p>Beta post content.</p></article>
+      </div>
+    `
+    Object.defineProperty(win, 'innerWidth', { value: 1200, configurable: true })
+    Object.defineProperty(win, 'innerHeight', { value: 800, configurable: true })
+    for (const el of Array.from(doc.querySelectorAll('*'))) {
+      if (el.tagName === 'BODY' || el.id === 'feed') {
+        el.getBoundingClientRect = () => ({ width: 1000, height: 800, top: 0, bottom: 800, left: 0, right: 1000 } as never)
+      } else {
+        el.getBoundingClientRect = () => ({ width: 800, height: 100, top: -900, bottom: -800, left: 100, right: 900 } as never)
+      }
+    }
+
+    const snap = new Function('window', 'document', 'location', `return ${WEB_DOC_BROWSER_SNAPSHOT_SCRIPT}`)(
+      win,
+      doc,
+      win.location,
+    ) as { text: string; viewportText: string; sections?: Array<{ label: string; text: string }> }
+
+    expect(snap.text).not.toContain('Hidden draft article')
+    expect(snap.text).toContain('Alpha post content.')
+    expect(snap.text).toContain('Beta post content.')
+    expect(snap.sections).toHaveLength(2)
+    expect(snap.viewportText).toBe('')
+  })
+
+  it('injects no-drag CSS on dom-ready to prevent external web apps from hijacking clicks', async () => {
+    mockInsertCSS.mockClear()
+    mockOn.mockClear()
+    const fakeOwner = {
+      id: 781,
+      isDestroyed: vi.fn(() => false),
+      once: vi.fn(),
+      removeListener: vi.fn(),
+      getContentSize: vi.fn(() => [1280, 860]),
+      contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
+      webContents: { id: 782, isDestroyed: vi.fn(() => false), getZoomFactor: vi.fn(() => 1), send: vi.fn() },
+    } as unknown as Electron.BrowserWindow
+
+    const opened = await openWebDocBrowser(fakeOwner, {
+      url: 'https://chatgpt.com/c/123',
+      bounds: { x: 48, y: 108, width: 900, height: 700 },
+      visible: true,
+    })
+    expect(opened.ok).toBe(true)
+    const domReadyCall = mockOn.mock.calls.find(([eventName]) => eventName === 'dom-ready')
+    expect(domReadyCall).toBeDefined()
+    const handler = domReadyCall?.[1] as (() => void) | undefined
+    handler?.()
+    expect(mockInsertCSS).toHaveBeenCalledWith(WEB_DOC_BROWSER_NO_DRAG_CSS)
+    closeWebDocBrowser(fakeOwner)
   })
 
   it('normalizes console levels, bounds ring buffers, cleans UA tokens, and redacts sensitive URL params', () => {

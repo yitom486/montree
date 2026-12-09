@@ -82,6 +82,7 @@ describe('AppTitleBar', () => {
 
     const toggleBtn = container.querySelector('button[aria-label="折叠侧边栏"]') as HTMLButtonElement | null
     expect(toggleBtn).not.toBeNull()
+    expect(toggleBtn?.className ?? '').toContain('app-no-drag-region')
     act(() => {
       toggleBtn?.click()
     })

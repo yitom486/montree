@@ -201,10 +201,23 @@ export function WorkspaceShell({
           setSidebarVisible(true)
           return
         }
+        const panel = sidebarPanelRef.current
+        if (panel && !zenMode) {
+          const collapsed = panel.isCollapsed()
+          if (collapsed && sidebarVisible) {
+            // 手拖折叠导致 store 与实际面板失步时直接展开，避免第一次点击无反应
+            panel.expand()
+            return
+          }
+          if (!collapsed && !sidebarVisible) {
+            panel.collapse()
+            return
+          }
+        }
         toggleSidebar()
       })
     })
-  }, [isLibraryOpen, setIsLibraryOpen, setSidebarVisible, toggleSidebar])
+  }, [isLibraryOpen, setIsLibraryOpen, setSidebarVisible, sidebarPanelRef, sidebarVisible, toggleSidebar, zenMode])
 
   const handleSetSidebarVisible = (visible: boolean) => {
     runViewTransition('workspace-layout', () => preserveScrollAnchor(() => setSidebarVisible(visible)))

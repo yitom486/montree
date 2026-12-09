@@ -1,5 +1,5 @@
 import { getDocumentKind } from '@montree/contracts'
-import { resolveWebDocDocumentId, resolveWebDocSiteId } from '@montree/web-doc'
+import { resolveWebDocDocumentId, resolveWebDocSiteId, stripWebDocFragment } from '@montree/web-doc'
 import type { ReaderFormat } from '@montree/reader-core'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { useAppSettingsStore } from '@/stores/app-settings-store'
@@ -85,11 +85,15 @@ export function collectActiveDocument(): MontreeActiveDocument | null {
     }
   }
   const rawPath = useActiveDocumentStore.getState().filePath?.trim()
+  const webStore = useWebDocStore.getState()
   if (!rawPath) {
     const isWebSurface = useAppSettingsStore.getState().lastActiveSurface === 'web-doc'
-    const webUrl = useWebDocStore.getState().pageUrl?.trim()
+    const webUrl = webStore.pageUrl?.trim()
     if (isWebSurface && webUrl) {
-      const path = resolveWebDocDocumentId(webUrl, resolveWebDocSiteId(webUrl))
+      const path =
+        webStore.viewMode === 'browser'
+          ? stripWebDocFragment(webUrl)
+          : resolveWebDocDocumentId(webUrl, resolveWebDocSiteId(webUrl))
       return {
         path,
         kind: 'web',
@@ -99,8 +103,13 @@ export function collectActiveDocument(): MontreeActiveDocument | null {
     return null
   }
   const kind = getDocumentKind(rawPath)
+  const isLiveBrowserWeb = kind === 'web' && webStore.viewMode === 'browser' && Boolean(webStore.pageUrl)
   const path =
-    kind === 'web' ? resolveWebDocDocumentId(rawPath, resolveWebDocSiteId(rawPath)) : rawPath
+    kind === 'web'
+      ? isLiveBrowserWeb
+        ? stripWebDocFragment(rawPath)
+        : resolveWebDocDocumentId(rawPath, resolveWebDocSiteId(rawPath))
+      : rawPath
   return {
     path,
     kind,
@@ -182,9 +191,13 @@ export function collectTocTopLevelForDocument(
   doc: MontreeActiveDocument | null,
 ): string[] | undefined {
   if (!doc) return undefined
-  if (doc.kind === 'pptx' || doc.kind === 'html') {
+  if (doc.kind === 'pptx' || doc.kind === 'html' || doc.kind === 'web') {
     const provider = getReaderContentProvider()
-    return provider?.filePath === doc.path ? collectTocTopLevel(provider.getUnits?.() ?? []) : undefined
+    if (provider?.filePath === doc.path) {
+      const top = collectTocTopLevel(provider.getUnits?.() ?? [])
+      if (top) return top
+    }
+    if (doc.kind !== 'web') return undefined
   }
   const reader = useReaderNavigationStore.getState()
   if (!reader.ready || reader.filePath !== doc.path) return undefined

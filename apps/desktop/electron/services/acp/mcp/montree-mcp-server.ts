@@ -179,7 +179,7 @@ export function adaptMontreeTools(
             'scope=toc 返回紧凑目录：超过 80 条默认按层级自动折叠并附 childCount（防目录过长触发外部截断）；可用 flatIndex 展开单章子目录、query 按标题过滤、maxLevel 控制层级（0=一级章，1=章+节），或传 full=true 取全量（最多 600 条）。' +
             '若需对大目录/跨章结果做筛选或聚合，请直接在 montree_codemode 内调用 tools.montree_read 并用 JS 过滤，严禁调本地 bash/python 解析工具输出或临时文件。' +
             '本地 HTML 返回脚本执行后的可见纯文本和标题目录，不返回 HTML 源码或标签；请勿用原生文件读取或 montree_text_read 解析已打开的 HTML。' +
-            '单次正文返回上限默认 20,000 字（视口默认 20,000 字，章节默认 35,000 字）。' +
+            '单次正文默认按字符与约 28 KB UTF-8 字节双预算优雅截断（避免触发外层截断；视口上限 20,000 字，章节上限 35,000 字，显式传 maxChars 可放大至 50,000 字）。' +
             '若文本过长发生截断，可通过指定 offset 参数（如 offset=20000）继续无缝读取后续内容。' +
             '关键词检索可用 limit 控制返回的命中条数，hits 每项含 label、snippet、count、offset（可用时附带 flatIndex / page / href 可跳转坐标）。' +
             '在线文档与本地书籍使用同一接口：先 scope=toc 取得 index/label/href，再用 scope=chapter 与 flatIndex 或 title 后台读取目标文章，无需用户跳转或手动提供 URL。网页锚点返回对应小节；读取失败明确返回目标 URL 与原因，不是正文。只有当前实际工具列表提供 Web Fetch/Search 时才可用其降级，不能编造未读取的原文。',

@@ -87,6 +87,7 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
     show: false,
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
+    acceptFirstMouse: true,
     backgroundColor: '#1e1e1e',
     title: APP_TITLE,
     icon: windowIcon,

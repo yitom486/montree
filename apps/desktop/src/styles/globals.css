@@ -1130,4 +1130,15 @@ html[data-vt-kind="companion-tab"] [data-vt="companion-body"] {
   background: color-mix(in srgb, var(--muted-foreground) 48%, transparent);
 }
 
+/* Electron 自定义标题栏拖拽区与交互按钮排除区（同时声明标准与 webkit 前缀） */
+.app-drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.app-no-drag-region {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 

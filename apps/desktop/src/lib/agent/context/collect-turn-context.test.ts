@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  collectActiveDocument,
   collectReadingState,
   collectTocTopLevel,
   resolveReaderLocationKey,
   TOC_TOP_LEVEL_LIMIT,
 } from './collect-turn-context'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
+import { useWebDocStore } from '@/stores/web-doc-store'
 import { registerDocumentTools } from './document-tool-registry'
 import { registerReaderContent } from './reader-content-registry'
+import { resolveMontreeSnapshot } from './virtual-fs-resolver'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
 import { buildMontreePromptPrefix } from './build-prompt-prefix'
 import { resetTurnContextTracker } from './should-attach-turn-context'
@@ -124,5 +127,71 @@ describe('resolveReaderLocationKey', () => {
     expect(resolveReaderLocationKey(null, 36, 0)).toBeNull()
     expect(resolveReaderLocationKey('mobi', null, 0)).toBeNull()
     expect(resolveReaderLocationKey('pdf', 36, 0)).not.toContain('/book')
+  })
+})
+
+describe('collectActiveDocument 原网页模式身份对齐', () => {
+  it('原网页模式保留页面级 URL，跨 SPA 会话触发 documentChanged 并支持异步 toc.json', async () => {
+    const prevFilePath = useActiveDocumentStore.getState().filePath
+    const prevWeb = {
+      pageUrl: useWebDocStore.getState().pageUrl,
+      viewMode: useWebDocStore.getState().viewMode,
+    }
+    const threadId = 'web-browser-identity-test'
+    resetTurnContextTracker(threadId)
+
+    const urlA = 'https://chatgpt.com/c/aaa-111'
+    const urlB = 'https://chatgpt.com/c/bbb-222'
+    let disposeContent = () => {}
+
+    try {
+      useWebDocStore.setState({ pageUrl: urlA, viewMode: 'browser' })
+      useActiveDocumentStore.setState({ filePath: urlA })
+
+      expect(collectActiveDocument()?.path).toBe(urlA)
+      const firstBlocks = buildMontreePromptPrefix(threadId, { includeBootstrap: false })
+        .map((b) => (b.type === 'text' ? b.text : ''))
+        .join('')
+      expect(firstBlocks).toContain(`"path":"${urlA}"`)
+      expect(firstBlocks).toContain('"documentChanged":true')
+
+      // 切换到同一站点前缀 /c/ 下的另一条 SPA 会话，应立即触发 documentChanged: true
+      useWebDocStore.setState({ pageUrl: urlB, viewMode: 'browser' })
+      useActiveDocumentStore.setState({ filePath: urlB })
+      disposeContent = registerReaderContent({
+        filePath: urlB,
+        getCurrentText: () => 'RCS 正文',
+        getUnitsAsync: async () => [
+          { label: '第 1 轮 · 用户：介绍 RCS', level: 1 },
+          { label: '第 2 轮 · 助手：RCS 对比表', level: 1 },
+        ],
+      })
+
+      const switchedBlocks = buildMontreePromptPrefix(threadId, { includeBootstrap: false })
+        .map((b) => (b.type === 'text' ? b.text : ''))
+        .join('')
+      expect(switchedBlocks).toContain(`"path":"${urlB}"`)
+      expect(switchedBlocks).toContain('"documentChanged":true')
+
+      const toc = JSON.parse(await resolveMontreeSnapshot('toc.json')) as {
+        unitCount: number
+        entries: Array<{ label: string }>
+      }
+      expect(toc.unitCount).toBe(2)
+      expect(toc.entries.map((e) => e.label)).toEqual([
+        '第 1 轮 · 用户：介绍 RCS',
+        '第 2 轮 · 助手：RCS 对比表',
+      ])
+
+      // 切回阅读模式时，仍保持文档站级归并 ID（兼容文档站跨页目录与标注）
+      useWebDocStore.setState({ pageUrl: 'https://react.dev/learn/describing-the-ui', viewMode: 'reader' })
+      useActiveDocumentStore.setState({ filePath: 'https://react.dev/learn/describing-the-ui' })
+      expect(collectActiveDocument()?.path).toBe('https://react.dev/learn/')
+    } finally {
+      disposeContent()
+      useActiveDocumentStore.setState({ filePath: prevFilePath })
+      useWebDocStore.setState(prevWeb)
+      resetTurnContextTracker(threadId)
+    }
   })
 })

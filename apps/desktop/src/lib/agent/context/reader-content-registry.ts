@@ -1,14 +1,19 @@
 import type { ReaderImageReference } from '@montree/contracts'
 
-/** 单次返回给 Agent 的正文上限：一章再长也不该一次灌满上下文 */
+/** 单次返回给 Agent 的正文上限：兼顾字符与 UTF-8 字节双预算，避免被外层 ACP 运行时中途腰斩 */
 export const READER_TEXT_MAX_CHARS = 35_000
 
 /** 视口文本默认上限：由 8_000 提升至 20_000，保障长篇在线文档首屏能读全 */
 export const VIEWPORT_TEXT_MAX_CHARS = 20_000
 
+/** 未显式指定 maxChars 时的默认 UTF-8 字节上限（约 9,300～11,500 中英混排字，低于常见 ACP 外层截断线） */
+export const READER_TEXT_DEFAULT_MAX_BYTES = 28_000
+
 export interface ReaderTextReadOptions {
   /** 期望返回的最大字符数 */
   maxChars?: number
+  /** 期望返回的最大 UTF-8 字节数（省略且未传 maxChars 时默认应用 READER_TEXT_DEFAULT_MAX_BYTES） */
+  maxBytes?: number
   /** 字符起始偏移量（用于续读截断内容） */
   offset?: number
 }
@@ -31,6 +36,8 @@ export interface ReaderContentProvider {
   /** Optional document navigation; text documents use their editor/preview unit bridge. */
   navigateToFlatIndex?: (flatIndex: number, excerpt?: string) => Promise<boolean>
   getUnits?: () => Array<{ label: string; level?: number; href?: string }>
+  /** 跨进程视图（如原网页 WebContentsView）按需异步拉取目录单元 */
+  getUnitsAsync?: () => Promise<Array<{ label: string; level?: number; href?: string }>>
   getCurrentUnitIndex?: () => number
   /** 图片地址只是引用；像素由截图工具按需读取。 */
   getImages?: (scope: 'current' | 'viewport') => ReaderImageReference[] | Promise<ReaderImageReference[]>
@@ -94,7 +101,51 @@ export function getReaderContentProvider(): ReaderContentProvider | null {
   return providers.length > 0 ? providers[providers.length - 1]! : null
 }
 
-/** 折叠空白并截断，避免把整本书塞进一次工具返回；支持 offset 续读与智能引导 */
+function utf8ByteLengthOfCodePoint(codePoint: number): number {
+  if (codePoint <= 0x7f) return 1
+  if (codePoint <= 0x7ff) return 2
+  if (codePoint <= 0xffff) return 3
+  return 4
+}
+
+function sliceWithinBudget(
+  text: string,
+  offset: number,
+  maxChars: number,
+  maxBytes?: number,
+): string {
+  const charEnd = Math.min(text.length, offset + maxChars)
+  let end = charEnd
+  if (maxBytes !== undefined && maxBytes > 0) {
+    let cursor = offset
+    let bytes = 0
+    while (cursor < charEnd) {
+      const cp = text.codePointAt(cursor)!
+      const step = cp > 0xffff ? 2 : 1
+      const cpBytes = utf8ByteLengthOfCodePoint(cp)
+      if (bytes + cpBytes > maxBytes && cursor > offset) break
+      bytes += cpBytes
+      cursor += step
+    }
+    end = cursor
+  }
+  // 截断时优先回退到段落/换行边界，避免把句子或 Markdown 表格行从中间腰斩
+  if (end < text.length && end - offset > 400) {
+    const minCut = offset + Math.floor((end - offset) * 0.8)
+    const paraBreak = text.lastIndexOf('\n\n', end)
+    if (paraBreak >= minCut) {
+      end = paraBreak
+    } else {
+      const lineBreak = text.lastIndexOf('\n', end)
+      if (lineBreak >= minCut) {
+        end = lineBreak
+      }
+    }
+  }
+  return text.slice(offset, end)
+}
+
+/** 折叠空白并截断，避免把整本书塞进一次工具返回；支持 offset 续读、UTF-8 字节预算与段落边界切分 */
 export function normalizeReaderText(
   raw: string,
   options?: number | ReaderTextReadOptions,
@@ -105,9 +156,16 @@ export function normalizeReaderText(
 
   const totalChars = text.length
   const offset = Math.max(0, Math.trunc(opts.offset ?? 0))
+  const explicitMaxChars = typeof opts.maxChars === 'number' && Number.isFinite(opts.maxChars)
   const limit = Math.max(100, Math.min(opts.maxChars ?? READER_TEXT_MAX_CHARS, 60_000))
+  const byteBudget =
+    typeof opts.maxBytes === 'number' && Number.isFinite(opts.maxBytes)
+      ? Math.max(400, Math.trunc(opts.maxBytes))
+      : explicitMaxChars
+        ? undefined
+        : READER_TEXT_DEFAULT_MAX_BYTES
 
-  const slice = text.slice(offset, offset + limit)
+  const slice = sliceWithinBudget(text, offset, limit, byteBudget)
   const remaining = Math.max(0, totalChars - (offset + slice.length))
 
   if (remaining === 0 && offset === 0) {
@@ -136,8 +194,10 @@ export async function readCurrentDocumentText(
   if (expectedFilePath && provider.filePath !== expectedFilePath) {
     throw new Error('文档刚刚切换，请重新获取当前文档信息后再试')
   }
+  const hasExplicitMax = typeof options?.maxChars === 'number' && Number.isFinite(options.maxChars)
   const maxChars = options?.maxChars ?? READER_TEXT_MAX_CHARS
-  const text = normalizeReaderText(await provider.getCurrentText(), { ...options, maxChars })
+  const maxBytes = options?.maxBytes ?? (hasExplicitMax ? undefined : READER_TEXT_DEFAULT_MAX_BYTES)
+  const text = normalizeReaderText(await provider.getCurrentText(), { ...options, maxChars, maxBytes })
   return appendImageReferences(text, provider, 'current')
 }
 
@@ -156,8 +216,10 @@ export async function readViewportText(
   if (!provider.getViewportText) {
     throw new Error('当前文档不支持视口文本（Markdown 请直接读文件；阅读器用 montree_read(scope=viewport)）')
   }
+  const hasExplicitMax = typeof options?.maxChars === 'number' && Number.isFinite(options.maxChars)
   const maxChars = options?.maxChars ?? VIEWPORT_TEXT_MAX_CHARS
-  const text = normalizeReaderText(await provider.getViewportText(), { ...options, maxChars })
+  const maxBytes = options?.maxBytes ?? (hasExplicitMax ? undefined : READER_TEXT_DEFAULT_MAX_BYTES)
+  const text = normalizeReaderText(await provider.getViewportText(), { ...options, maxChars, maxBytes })
   return appendImageReferences(text, provider, 'viewport')
 }
 

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { isOk } from '@montree/contracts'
+import { stripWebDocFragment } from '@montree/web-doc'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,6 +28,16 @@ import {
 import { appApi } from '@/api/app-api'
 import { webDocBrowserApi } from '@/api/web-doc-api'
 import { hasOverlappingDomOverlay } from '@/lib/reader/web-doc/web-doc-overlay-overlap'
+import {
+  buildWebDocBrowserSearchUnits,
+  detectEmbeddedGoogleAuthBlocked,
+  formatWebDocBrowserCurrentText,
+  formatWebDocBrowserViewportText,
+  isGoogleAccountsUrl,
+  isTransientOAuthBounceUrl,
+  resolveWebDocBrowserUnitByIndex,
+  resolveWebDocBrowserUnits,
+} from '@/lib/reader/web-doc/web-doc-browser-snapshot'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { registerReaderContent } from '@/lib/agent/context/reader-content-registry'
@@ -36,9 +47,12 @@ import type {
   WebDocBrowserCommand,
   WebDocBrowserExtractedPage,
   WebDocBrowserHeading,
+  WebDocBrowserSection,
   WebDocBrowserSnapshot,
   WebDocBrowserState,
 } from '../../../contracts/web-doc'
+
+const SNAPSHOT_DEDUPE_TTL_MS = 400
 
 // DOM 浮层避让改为基于宿主容器的二维几何相交判定 + 截帧底图过渡，详见 web-doc-overlay-overlap.ts
 
@@ -124,8 +138,15 @@ export function WebDocBrowserView({
   })
   const [extracting, setExtracting] = useState(false)
   const [clearingSession, setClearingSession] = useState(false)
+  const [dismissedGoogleBlockedUrl, setDismissedGoogleBlockedUrl] = useState<string | null>(null)
   const lastNavigatedUrlRef = useRef<string>(pageUrl)
+  const lastNonGoogleUrlRef = useRef<string | null>(
+    !isGoogleAccountsUrl(pageUrl) && !isTransientOAuthBounceUrl(pageUrl) ? pageUrl : null,
+  )
   const latestHeadingsRef = useRef<WebDocBrowserHeading[]>([])
+  const latestSectionsRef = useRef<WebDocBrowserSection[]>([])
+  const latestImageCountRef = useRef<number>(0)
+  const latestSnapshotCacheRef = useRef<{ url: string; fetchedAt: number; snapshot: WebDocBrowserSnapshot } | null>(null)
   const latestTitleRef = useRef<string>('')
   const latestUrlRef = useRef<string>(pageUrl)
   const onUrlChangedRef = useRef(onUrlChanged)
@@ -290,7 +311,19 @@ export function WebDocBrowserView({
     return webDocBrowserApi.onState((next) => {
       setBrowserState(next)
       latestTitleRef.current = next.title
+      if (next.loading) {
+        latestSnapshotCacheRef.current = null
+      }
       if (next.url && /^https?:\/\//i.test(next.url)) {
+        if (!isGoogleAccountsUrl(next.url) && !isTransientOAuthBounceUrl(next.url)) {
+          lastNonGoogleUrlRef.current = next.url
+        }
+        if (stripWebDocFragment(next.url) !== stripWebDocFragment(latestUrlRef.current)) {
+          latestSnapshotCacheRef.current = null
+          latestHeadingsRef.current = []
+          latestSectionsRef.current = []
+          latestImageCountRef.current = 0
+        }
         latestUrlRef.current = next.url
         if (next.url !== lastNavigatedUrlRef.current) {
           lastNavigatedUrlRef.current = next.url
@@ -307,6 +340,9 @@ export function WebDocBrowserView({
     let active = true
     lastNavigatedUrlRef.current = pageUrl
     latestUrlRef.current = pageUrl
+    if (/^https?:\/\//i.test(pageUrl) && !isGoogleAccountsUrl(pageUrl) && !isTransientOAuthBounceUrl(pageUrl)) {
+      lastNonGoogleUrlRef.current = pageUrl
+    }
     const bounds = readHostBounds(hostRef.current)
     const visible = !obscuredRef.current && bounds.width > 0 && bounds.height > 0
     ++visibilitySeqRef.current
@@ -375,17 +411,34 @@ export function WebDocBrowserView({
 
   // 只读 MCP 桥接：在原网页模式下继续支持 montree_read / get_selection / list_images / capture_viewport
   useEffect(() => {
-    const activeUrl = browserState.url || pageUrl
+    const rawActiveUrl = browserState.url || pageUrl
+    const activeUrl = stripWebDocFragment(rawActiveUrl)
     let inflight: Promise<WebDocBrowserSnapshot | null> | null = null
-    const fetchSnapshot = (): Promise<WebDocBrowserSnapshot | null> => {
+    const fetchSnapshot = (forceFresh = false): Promise<WebDocBrowserSnapshot | null> => {
+      const cached = latestSnapshotCacheRef.current
+      if (
+        !forceFresh &&
+        cached &&
+        cached.url === activeUrl &&
+        Date.now() - cached.fetchedAt < SNAPSHOT_DEDUPE_TTL_MS
+      ) {
+        return Promise.resolve(cached.snapshot)
+      }
       if (inflight) return inflight
       inflight = webDocBrowserApi
         .readSnapshot()
         .then((res) => {
           if (!isOk(res)) return null
           latestHeadingsRef.current = res.value.headings
+          latestSectionsRef.current = res.value.sections ?? []
+          latestImageCountRef.current = res.value.images.length
           latestTitleRef.current = res.value.title
           if (res.value.url) latestUrlRef.current = res.value.url
+          latestSnapshotCacheRef.current = {
+            url: stripWebDocFragment(res.value.url || activeUrl),
+            fetchedAt: Date.now(),
+            snapshot: res.value,
+          }
           return res.value
         })
         .finally(() => {
@@ -398,23 +451,30 @@ export function WebDocBrowserView({
       filePath: activeUrl,
       getCurrentText: async () => {
         const snap = await fetchSnapshot()
-        return snap?.text ?? ''
+        return formatWebDocBrowserCurrentText(snap, rawActiveUrl)
       },
       getViewportText: async () => {
         const snap = await fetchSnapshot()
-        return snap?.viewportText || snap?.text || ''
+        return formatWebDocBrowserViewportText(snap, rawActiveUrl)
       },
-      getUnits: () => {
-        if (latestHeadingsRef.current.length > 0) {
-          return latestHeadingsRef.current.map((h) => ({
-            label: h.label,
-            level: h.level,
-            href: h.href,
-          }))
-        }
-        return [{ label: latestTitleRef.current || latestUrlRef.current || activeUrl, level: 1, href: activeUrl }]
+      getUnits: () =>
+        resolveWebDocBrowserUnits(
+          latestSectionsRef.current,
+          latestHeadingsRef.current,
+          latestTitleRef.current,
+          latestUrlRef.current || activeUrl,
+        ),
+      getUnitsAsync: async () => {
+        const snap = await fetchSnapshot()
+        return resolveWebDocBrowserUnits(
+          snap?.sections ?? latestSectionsRef.current,
+          snap?.headings ?? latestHeadingsRef.current,
+          snap?.title || latestTitleRef.current,
+          snap?.url || latestUrlRef.current || activeUrl,
+        )
       },
       getCurrentUnitIndex: () => 0,
+      getImageCount: () => latestImageCountRef.current,
       getImages: async (scope) => {
         const snap = await fetchSnapshot()
         if (!snap) return []
@@ -430,44 +490,13 @@ export function WebDocBrowserView({
       },
       iterateUnits: async function* () {
         const snap = await fetchSnapshot()
-        if (!snap) return
-        yield {
-          label: snap.title || snap.url || activeUrl,
-          flatIndex: 0,
-          text: snap.text,
-          href: snap.url || activeUrl,
+        for (const unit of buildWebDocBrowserSearchUnits(snap, rawActiveUrl)) {
+          yield unit
         }
       },
       getUnitByIndex: async (flatIndex) => {
         const snap = await fetchSnapshot()
-        if (!snap) return null
-        const headings = snap.headings.length > 0 ? snap.headings : latestHeadingsRef.current
-        if (headings.length === 0) {
-          if (flatIndex !== 0) return null
-          return {
-            label: snap.title || snap.url || activeUrl,
-            flatIndex: 0,
-            text: snap.text,
-            href: snap.url || activeUrl,
-          }
-        }
-        const target = headings[flatIndex]
-        if (!target) return null
-        const nextSibling = headings.slice(flatIndex + 1).find((h) => h.level <= target.level)
-        const startPos = target.label ? snap.text.indexOf(target.label) : -1
-        let sectionText = snap.text
-        if (startPos >= 0) {
-          const endPos = nextSibling?.label
-            ? snap.text.indexOf(nextSibling.label, startPos + target.label.length)
-            : -1
-          sectionText = endPos > startPos ? snap.text.slice(startPos, endPos).trim() : snap.text.slice(startPos).trim()
-        }
-        return {
-          label: target.label || snap.title || snap.url || activeUrl,
-          flatIndex,
-          text: sectionText || snap.text,
-          href: target.href || snap.url || activeUrl,
-        }
+        return resolveWebDocBrowserUnitByIndex(snap, flatIndex, latestHeadingsRef.current, rawActiveUrl)
       },
     })
 
@@ -475,7 +504,7 @@ export function WebDocBrowserView({
       filePath: activeUrl,
       getSelectionText: () => null,
       getSelectionTextAsync: async () => {
-        const snap = await fetchSnapshot()
+        const snap = await fetchSnapshot(true)
         const text = snap?.selectionText?.trim()
         return text || null
       },
@@ -527,7 +556,31 @@ export function WebDocBrowserView({
     }
   }
 
-  const hostIndicator = parseHostIndicator(browserState.url || pageUrl)
+  const handleNavigateTo = async (targetUrl: string) => {
+    const bounds = readHostBounds(hostRef.current)
+    const visible = !obscuredRef.current && bounds.width > 0 && bounds.height > 0
+    lastNavigatedUrlRef.current = targetUrl
+    latestUrlRef.current = targetUrl
+    const res = await webDocBrowserApi.open({ url: targetUrl, bounds, visible })
+    if (isOk(res)) {
+      setBrowserState(res.value)
+      latestTitleRef.current = res.value.title
+      onUrlChangedRef.current?.(targetUrl)
+    } else {
+      toast.error(res.error.message || '打开目标页面失败')
+    }
+  }
+
+  const currentDisplayUrl = browserState.url || pageUrl
+  const hostIndicator = parseHostIndicator(currentDisplayUrl)
+  const googleAuthBlocked = detectEmbeddedGoogleAuthBlocked(currentDisplayUrl, lastNonGoogleUrlRef.current)
+  const showGoogleBlockedBanner = Boolean(
+    googleAuthBlocked && dismissedGoogleBlockedUrl !== currentDisplayUrl && !browserState.loadError,
+  )
+
+  useEffect(() => {
+    syncBounds()
+  }, [showGoogleBlockedBanner, syncBounds])
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="web-doc-browser-mode">
@@ -647,6 +700,70 @@ export function WebDocBrowserView({
           </DropdownMenu>
         </div>
       </div>
+
+      {showGoogleBlockedBanner && googleAuthBlocked ? (
+        <div
+          role="status"
+          data-testid="web-doc-browser-google-auth-banner"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="min-w-0 leading-relaxed">
+              Google 限制在应用内置浏览器中登录账号。请返回
+              {googleAuthBlocked.siteHost ? ` ${googleAuthBlocked.siteHost} ` : '原站点'}
+              改用邮箱/验证码登录，或在系统浏览器中打开。
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {googleAuthBlocked.returnUrl ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="secondary"
+                className="h-6 px-2 text-xs"
+                onClick={() => {
+                  if (googleAuthBlocked.returnUrl) {
+                    void handleNavigateTo(googleAuthBlocked.returnUrl)
+                  }
+                }}
+              >
+                返回原站点登录
+              </Button>
+            ) : browserState.canGoBack ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="secondary"
+                className="h-6 px-2 text-xs"
+                onClick={() => void handleCommand('back')}
+              >
+                返回上一页
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="h-6 gap-1 px-2 text-xs"
+              onClick={() => void appApi.openExternal(googleAuthBlocked.externalUrl)}
+            >
+              <ExternalLink className="size-3" />
+              <span>系统浏览器打开</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-6"
+              aria-label="关闭提示"
+              onClick={() => setDismissedGoogleBlockedUrl(currentDisplayUrl)}
+            >
+              <X className="size-3" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <div
         ref={hostRef}

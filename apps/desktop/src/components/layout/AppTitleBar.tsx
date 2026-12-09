@@ -97,23 +97,19 @@ export function AppTitleBar({
   return (
     <header
       data-vt="ws-titlebar"
-      className="flex h-9 w-full shrink-0 items-center justify-between border-b border-border/50 bg-background/95 px-2 text-foreground select-none backdrop-blur-md transition-colors"
-      style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+      className="app-drag-region flex h-9 w-full shrink-0 items-center justify-between border-b border-border/50 bg-background/95 px-2 text-foreground select-none backdrop-blur-md transition-colors"
       onDoubleClick={handleDoubleClick}
       aria-label="应用标题栏"
     >
       {/* 左侧：Logo、品牌名与侧栏开关 */}
-      <div
-        className="flex items-center gap-1.5 min-w-0"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-      >
+      <div className="app-no-drag-region flex items-center gap-1.5 min-w-0">
         {onToggleSidebar && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button
                 type="button"
                 className={cn(
-                  'flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
+                  'app-no-drag-region flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
                   sidebarVisible && 'text-foreground bg-muted/40',
                 )}
                 onClick={onToggleSidebar}
@@ -134,14 +130,11 @@ export function AppTitleBar({
       </div>
 
       {/* 中间：VS Code 风格居中 Command Center 胶囊标题 */}
-      <div
-        className="flex flex-1 items-center justify-center max-w-lg min-w-0 px-2"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-      >
+      <div className="app-no-drag-region flex flex-1 items-center justify-center max-w-lg min-w-0 px-2">
         <button
           type="button"
           onClick={onQuickOpen}
-          className="group flex h-6.5 w-full items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 text-xs text-muted-foreground hover:border-border hover:bg-muted/70 hover:text-foreground transition-all shadow-xs"
+          className="app-no-drag-region group flex h-6.5 w-full items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 text-xs text-muted-foreground hover:border-border hover:bg-muted/70 hover:text-foreground transition-all shadow-xs"
           title="点击快速打开或检索文档 (Ctrl+P)"
         >
           <div className="flex items-center gap-1.5 truncate min-w-0">
@@ -166,10 +159,7 @@ export function AppTitleBar({
       </div>
 
       {/* 右侧：全局快捷工具 + 窗口控制按钮 */}
-      <div
-        className="flex items-center h-full"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-      >
+      <div className="app-no-drag-region flex items-center h-full">
         {/* 全局操作工具组 */}
         <div className="flex items-center gap-0.5 pr-1">
           {onToggleSecondaryPane && (
@@ -180,7 +170,7 @@ export function AppTitleBar({
                   data-testid="titlebar-dual-pane-toggle"
                   onClick={onToggleSecondaryPane}
                   className={cn(
-                    'flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
+                    'app-no-drag-region flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
                     secondaryPaneOpen && 'bg-primary/10 text-primary',
                   )}
                   aria-label={secondaryPaneOpen ? '关闭双屏' : '双屏'}
@@ -202,7 +192,7 @@ export function AppTitleBar({
                   type="button"
                   onClick={onToggleAgentPanel}
                   className={cn(
-                    'relative flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
+                    'app-no-drag-region relative flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors',
                     agentPanelOpen && 'bg-primary/10 text-primary',
                   )}
                   aria-label="AI 伴读"
@@ -225,7 +215,7 @@ export function AppTitleBar({
                 <button
                   type="button"
                   onClick={onCycleTheme}
-                  className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
+                  className="app-no-drag-region flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
                   aria-label="切换主题"
                 >
                   {theme === 'dark' ? (
@@ -247,7 +237,7 @@ export function AppTitleBar({
                 <button
                   type="button"
                   onClick={onOpenSettings}
-                  className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
+                  className="app-no-drag-region flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
                   aria-label="设置"
                 >
                   <Settings className="size-3.5" />
@@ -267,7 +257,7 @@ export function AppTitleBar({
             <button
               type="button"
               onClick={() => appApi.minimizeWindow()}
-              className="flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="app-no-drag-region flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               title="最小化"
               aria-label="最小化窗口"
             >
@@ -280,7 +270,7 @@ export function AppTitleBar({
             <button
               type="button"
               onClick={() => appApi.toggleMaximizeWindow()}
-              className="flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="app-no-drag-region flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               title={isMaximized ? '还原' : '最大化'}
               aria-label={isMaximized ? '还原窗口' : '最大化窗口'}
             >
@@ -302,7 +292,7 @@ export function AppTitleBar({
             <button
               type="button"
               onClick={() => appApi.closeWindow()}
-              className="flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-[#e81123] hover:text-white dark:hover:bg-[#c42b1c] transition-colors"
+              className="app-no-drag-region flex h-full w-10 items-center justify-center text-muted-foreground hover:bg-[#e81123] hover:text-white dark:hover:bg-[#c42b1c] transition-colors"
               title="关闭"
               aria-label="关闭窗口"
             >

@@ -329,7 +329,7 @@ function compactMarkForAgent(mark: Record<string, unknown>): Record<string, unkn
   return out
 }
 
-function buildTocSnapshot(args?: MontreeSnapshotArgs): MontreeTocSnapshot {
+async function buildTocSnapshot(args?: MontreeSnapshotArgs): Promise<MontreeTocSnapshot> {
   const document = collectActiveDocument()
   const filterOpts: BuildFilteredTocOptions = {
     ...(typeof args?.flatIndex === 'number' ? { flatIndex: args.flatIndex } : {}),
@@ -338,8 +338,8 @@ function buildTocSnapshot(args?: MontreeSnapshotArgs): MontreeTocSnapshot {
     ...(args?.full === true ? { full: true } : {}),
   }
   const provider = getReaderContentProvider()
-  if (provider?.filePath === document?.path && provider?.getUnits) {
-    const units = provider.getUnits()
+  if (provider && document && provider.filePath === document.path && (provider.getUnitsAsync || provider.getUnits)) {
+    const units = provider.getUnitsAsync ? await provider.getUnitsAsync() : provider.getUnits!()
     const res = buildFilteredTocEntries(units, filterOpts)
     return {
       document,
@@ -464,7 +464,7 @@ export async function resolveMontreeSnapshot(
       return JSON.stringify({ documentPath: provider.filePath, viewport: getReaderViewportRect() })
     }
     case 'toc.json':
-      return JSON.stringify(buildTocSnapshot(args))
+      return JSON.stringify(await buildTocSnapshot(args))
     case 'focused.json':
       return JSON.stringify(buildFocusedSnapshot())
     case 'chapter.txt': {
