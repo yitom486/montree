@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.11] - 2026-12-09
+
 - **多 Agent 运行时后台保活、持久化事件日志与并发流路由**：
   - 主进程引入 `AcpRuntimeHub` 与 JSONL 持久化事件日志（`AcpSessionJournal`，按窗口与运行时独立落盘并带单调序号去重），将 ACP 连接生命周期与前端 UI 运行时/线程切换彻底解绑：切去其他 Agent 或其他对话线程时原连接继续在后台运行、零重连切回，支持多个 Agent 并发后台流式输出互不串流；
   - 页面刷新/重载后自动通过 `listLiveRuntimes` 与 `replaySessionEvents` 水合恢复在途会话与漏收增量；运行时下拉菜单、历史线程列表与顶栏徽标实时展示各后台运行时的保活/运行中/待审批状态，并在溢出菜单提供「断开全部后台 Agent」入口。
@@ -1003,7 +1007,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.10...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.11...HEAD
+[0.5.11]: https://github.com/yitom486/montree/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/yitom486/montree/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/yitom486/montree/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/yitom486/montree/compare/v0.5.7...v0.5.8
