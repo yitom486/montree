@@ -1,13 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { BookmarkPlus, Check, Copy, FilePlus2 } from 'lucide-react'
+import { BookmarkPlus, Check, Copy, FilePlus2, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import type { PresentGenUi } from '@yitom/contracts'
-import { toChapterKey, type ReadingAnchor } from '@montree/contracts'
-import { normalizeLoadKey } from '@montree/reader-core'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { queryKeys } from '@/api/query-keys'
 import { readingMarksApi } from '@/api/reading-marks-api'
+import {
+  buildFallbackReadingAnchor,
+  resolveCurrentBookChapter,
+} from '@/lib/agent/card-host-bridge'
 import { subscribeDocumentTools } from '@/lib/agent/context/document-tool-registry'
 import { buildMarkdownFromGenUi } from '@/lib/agent/gen-ui-markdown'
 import {
@@ -16,61 +18,23 @@ import {
   insertMarkdownIntoActiveEditor,
 } from '@/lib/agent/gen-ui-persist'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
-import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 
-/** 解析当前阅读章节索引/标题/href，供图解与 GenUI 知识卡片共用的归档锚点构建。 */
-export function resolveCurrentBookChapter() {
-  const navState = useReaderNavigationStore.getState()
-  const currentUnit =
-    navState.nav.flatIndex >= 0
-      ? navState.units[navState.nav.flatIndex]
-      : navState.nav.current
-  const chapterLabel = currentUnit?.label || navState.nav.current?.label || '当前章节'
-  const rawHref =
-    (currentUnit && 'href' in currentUnit && currentUnit.href
-      ? currentUnit.href
-      : navState.nav.current?.href) || ''
-  const chapterKey = rawHref ? toChapterKey(normalizeLoadKey(rawHref)) : undefined
-  const chapterIndex = navState.nav.flatIndex >= 0 ? navState.nav.flatIndex : 0
-  const chapterRef = chapterKey
-    ? {
-        key: chapterKey,
-        label: chapterLabel,
-        index: chapterIndex,
-      }
-    : null
-  return { chapterLabel, rawHref, chapterRef }
-}
-
-/** 按当前文档路径格式构建最小回落阅读锚点。 */
-export function buildFallbackAnchor(
-  filePath: string,
-  selectedText?: string,
-  chapterHref?: string,
-): ReadingAnchor {
-  const lower = filePath.toLowerCase()
-  if (lower.endsWith('.pdf')) {
-    return { format: 'pdf', page: 1, selectedText }
-  }
-  if (lower.endsWith('.mobi') || lower.endsWith('.azw3')) {
-    return { format: 'mobi', chapterId: chapterHref || '', selectedText }
-  }
-  if (lower.startsWith('http://') || lower.startsWith('https://')) {
-    return { format: 'web', url: filePath, selectedText }
-  }
-  return { format: 'epub', cfi: '', href: chapterHref || undefined, selectedText }
-}
+export { resolveCurrentBookChapter, buildFallbackReadingAnchor as buildFallbackAnchor }
 
 /**
- * 声明式 GenUI 卡片头部的持久化操作组（复制 Markdown / 插入当前文档 / 存为本书知识卡片）。
- * 工具调用渲染的 `GenUiCard` 与正文内联流式 ` ```gen-ui ` 卡片共用同一组件。
+ * 声明式 GenUI 卡片头部的持久化与画布操作组（画布展开 / 复制 Markdown / 插入当前文档 / 存为本书知识卡片）。
+ * 工具调用渲染的 `GenUiCard`、正文内联流式 ` ```gen-ui ` 卡片与主工作区宽画布共用同一组件。
  */
 export function GenUiPersistActions({
   result,
   state,
+  onOpenInCanvas,
+  isCanvasOpen = false,
 }: {
   result: PresentGenUi
   state?: Record<string, unknown>
+  onOpenInCanvas?: () => void
+  isCanvasOpen?: boolean
 }) {
   const queryClient = useQueryClient()
   const activeFilePath = useActiveDocumentStore((s) => s.filePath)
@@ -149,7 +113,7 @@ export function GenUiPersistActions({
       aiSummary: result.summary?.trim() || undefined,
       excerpt,
       chapter: chapterRef,
-      anchor: buildFallbackAnchor(activeFilePath, excerpt, rawHref),
+      anchor: buildFallbackReadingAnchor(activeFilePath, excerpt, rawHref),
       note: markdown,
       tags: ['知识卡片', '生成式UI'],
     })
@@ -171,6 +135,28 @@ export function GenUiPersistActions({
       className="flex flex-wrap items-center gap-0.5"
       data-testid="gen-ui-persist-actions"
     >
+      {onOpenInCanvas ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          title={
+            isCanvasOpen
+              ? '收起主工作区画布'
+              : '在主工作区宽画布展开（保留右侧对话并排协作）'
+          }
+          onClick={onOpenInCanvas}
+          data-testid="gen-ui-canvas-toggle"
+          className={
+            isCanvasOpen
+              ? 'h-6 cursor-pointer gap-1 px-1.5 text-[11px] font-medium text-primary hover:bg-primary/10 hover:text-primary'
+              : 'h-6 cursor-pointer gap-1 px-1.5 text-[11px] font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+          }
+        >
+          {isCanvasOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+          <span>{isCanvasOpen ? '收起画布' : '画布'}</span>
+        </Button>
+      ) : null}
       <Button
         type="button"
         variant="ghost"

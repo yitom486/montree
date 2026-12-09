@@ -1012,4 +1012,108 @@ test.describe('生成式 UI 生产链路 G4', () => {
       await app.close()
     }
   })
+
+  test('宽画布并排协作与受控只读 cardHostBridge.onCallTool 真实闭环', async () => {
+    test.setTimeout(90_000)
+    const app = await launchBuiltApp({ ...MOCK_ENV, E2E_DOCUMENT_TOOLS: '1' })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      const panel = await openPanel(window)
+      const floating = window.getByTestId('floating-ai-hud')
+      if (await floating.isVisible()) await floating.getByTitle('停靠到侧栏').click()
+      await expect(panel).toBeVisible()
+      const sessionId = await connect(window)
+      const endpoint = (await app.evaluate(
+        async () => (globalThis as any).__montreeE2eMcpEndpoint(),
+      )) as McpEndpoint
+
+      // 1) GenUI 卡片展开至主工作区宽画布：右侧对话保持可见，画布内可交互提交并一键返回文档
+      const genUiRes = await mcpCall(window, endpoint, 'montree_render_ui', {
+        title: '并排宽画布看板',
+        summary: '宽屏数据分析与协作',
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', props: { gap: 'md' }, children: ['pick', 'go'] },
+          pick: {
+            type: 'Select',
+            props: {
+              id: 'view',
+              label: '分析维度',
+              defaultValue: 'summary',
+              options: [
+                { value: 'summary', label: '概览' },
+                { value: 'deep', label: '深潜' },
+              ],
+            },
+          },
+          go: { type: 'Button', props: { label: '按宽画布提交', action: 'submit' } },
+        },
+      })
+      expect(genUiRes.result.isError ?? false).toBe(false)
+      await prompt(window, sessionId, `present-raw-echo:${JSON.stringify(genUiRes.result)}`)
+
+      const sidebarCard = panel.getByTestId('gen-ui-card')
+      await expect(sidebarCard).toBeVisible({ timeout: 15_000 })
+      await sidebarCard.getByTestId('gen-ui-canvas-toggle').click()
+
+      const canvasPane = window.getByTestId('gen-ui-canvas-pane')
+      await expect(canvasPane).toBeVisible({ timeout: 10_000 })
+      await expect(panel).toBeVisible()
+      await expect(canvasPane.getByText('并排宽画布看板')).toBeVisible()
+
+      await canvasPane.getByRole('radio', { name: '深潜', exact: true }).click()
+      await canvasPane.getByRole('button', { name: '按宽画布提交' }).click()
+      await expect(panel.getByText(/view: deep/)).toBeVisible({ timeout: 15_000 })
+
+      await canvasPane.getByTestId('gen-ui-canvas-close').click()
+      await expect(canvasPane).toHaveCount(0)
+
+      // 2) React Artifact 经 window.montreeArtifact.callTool 调用只读工具放行、写工具拒绝
+      const bridgeRes = await mcpCall(window, endpoint, 'montree_present', {
+        kind: 'react-artifact',
+        title: '受控工具桥验证',
+        source: `
+          import { useState } from 'react'
+          export default function App() {
+            const [readOut, setReadOut] = useState('idle')
+            const [denyOut, setDenyOut] = useState('idle')
+            return (
+              <div>
+                <button onClick={async () => {
+                  const res = await window.montreeArtifact.callTool('montree_read', { scope: 'toc' })
+                  setReadOut('toc:' + String(res.unitCount))
+                }}>读取目录</button>
+                <button onClick={async () => {
+                  try {
+                    await window.montreeArtifact.callTool('montree_text_edit', {})
+                    setDenyOut('unexpected-allow')
+                  } catch (err) {
+                    setDenyOut('denied:' + err.message)
+                  }
+                }}>尝试写工具</button>
+                <p data-testid="read-out">{readOut}</p>
+                <p data-testid="deny-out">{denyOut}</p>
+              </div>
+            )
+          }
+        `,
+      })
+      expect(bridgeRes.result.isError ?? false).toBe(false)
+      await prompt(window, sessionId, `present-raw-echo:${JSON.stringify(bridgeRes.result)}`)
+
+      const artifactCard = panel.getByTestId('react-artifact-card').filter({ hasText: '受控工具桥验证' })
+      await expect(artifactCard).toHaveAttribute('data-build-status', 'ready', { timeout: 20_000 })
+      const frame = artifactCard.frameLocator('[data-testid="react-inline-frame"]')
+      await settleFrame(window, artifactCard.locator('iframe[data-testid="react-inline-frame"]'))
+
+      await frame.getByRole('button', { name: '读取目录' }).click()
+      await expect(frame.getByTestId('read-out')).toContainText('toc:0', { timeout: 10_000 })
+
+      await frame.getByRole('button', { name: '尝试写工具' }).click()
+      await expect(frame.getByTestId('deny-out')).toContainText('仅允许交互卡片调用只读文档工具', { timeout: 10_000 })
+    } finally {
+      await app.close()
+    }
+  })
 })

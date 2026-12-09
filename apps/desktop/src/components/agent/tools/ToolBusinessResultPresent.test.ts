@@ -135,9 +135,33 @@ describe('ToolBusinessResult present 分发', () => {
     expect(container.querySelector('iframe')).toBeNull()
   })
 
-  it('montree_present 非法载荷给可读失败不崩溃', () => {
-    render(toolMessage('{"kind":"chapter-comparison","schemaVersion":1}'))
+  it('montree_present 非法载荷给可读失败不崩溃，并支持一键让 Agent 修复', async () => {
+    const onGenerativeSubmit = vi.fn()
+    act(() => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(ToolBusinessResult, {
+            message: toolMessage('{"kind":"chapter-comparison","schemaVersion":1}'),
+            threadId: 'thread-repair',
+            onGenerativeSubmit,
+          }),
+        ),
+      )
+    })
     expect(container.textContent).toContain('呈现结果无法解析')
+    const repairBtn = container.querySelector('[data-testid="present-repair-button"]') as HTMLButtonElement
+    expect(repairBtn).not.toBeNull()
+    await act(async () => {
+      repairBtn.click()
+    })
+    expect(onGenerativeSubmit).toHaveBeenCalledTimes(1)
+    expect(onGenerativeSubmit.mock.calls[0]?.[0]).toMatchObject({
+      threadId: 'thread-repair',
+      selections: { action: 'repair', mode: 'present-failed' },
+    })
+    expect(String(onGenerativeSubmit.mock.calls[0]?.[0]?.promptText)).toContain('montree_present_guide')
   })
 
   it('agy 读取工具 schema 文件不误报呈现失败', () => {

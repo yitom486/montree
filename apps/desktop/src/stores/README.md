@@ -22,6 +22,7 @@ Selector 返回对象时必须 `useShallow`：见 `.cursor/rules/zustand-selecto
 | `annotation-agent-store.ts` | 批注 AI 助手：按书线程、独立 agentSessionIds（按运行时分桶）、pendingDraft |
 | `tts-store.ts` | 语音朗读状态适配与偏好持久化：保留组件公开动作、配置校验/主进程同步、播放器位置与最近 100 章播放位置快照；音频资源、流订阅、暂停/跳转与释放由 `lib/reader/tts/playback-engine` 实例管理，经状态端口回写；热更新释放实例。原有行为回归见 `tts-store-stream.test.ts`，引擎生命周期回归见 `lib/reader/tts/playback-engine.test`。 |
 | `subsession-progress-store.ts` | 独立副会话（目录 AI 整理等）流式进度与实时看板状态（步骤计数、当前工具、思考摘要） |
+| `gen-ui-canvas-store.ts` / `.test.ts` | 主工作区 GenUI 并排宽画布状态（仅驻内存，不落盘；支持从侧栏展开/收起卡片并随 `montree_patch_ui` 原地同步） |
 | `acp-chat-types.ts` | Agent 聊天消息结构与解析辅助（非独立 store）；兼容 ACP `content` 与 MCP `rawOutput.result.content/structuredContent`，主聊天与批注助手共用；现为 `@yitom/chat-core` 的兼容重导出层（类型/函数源已迁 core） |
 | `acp/` | ACP 智能体交互与次世代伴读 HUD 专职子状态（见 `acp/README.md`） |
 

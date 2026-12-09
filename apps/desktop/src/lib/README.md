@@ -162,6 +162,8 @@ Agent 正文分块由单个 Streamdown 实例维护，避免自研头尾渲染�
 | `generative-submit` / `.test.ts` | 生成式 UI 提交归属守卫纯函数（界面线程须等于活动线程，否则拒绝，防切线程串线）（已迁 @yitom/chat-core，见包内同名模块） |
 | `gen-ui-markdown` / `.test.ts` | `PresentGenUi`（`montree_render_ui`）转结构化 Markdown 纯函数（解析 `state`/`computed`/`{{var}}` 与 31 种内置 + 2 种宿主扩展组件，供复制、插入文档与知识卡沉淀） |
 | `gen-ui-persist` / `.test.ts` | 生成式 UI 知识沉淀闭环辅助：判断当前可编辑文本/阅读文档并向当前 TextDocument 末尾插入 Markdown（兼容审阅建议模式） |
+| `card-host-bridge` / `.test.ts` | 统一卡片宿主桥（`createMontreeCardHostBridge` / `executeCardReadOnlyTool` / `executeCardHostAction` / `locateDocumentExcerpt`）：为 GenUI / React Artifact / MCP App 提供受控只读白名单工具调用（48KiB 上限、严禁写/终端工具）与原生宿主动作（复制、提示、外链、原文定位、插入文档、存知识卡） |
+| `gen-ui-repair` / `.test.ts` | 内联 ` ```gen-ui ` 围栏健康度诊断（失败/局部跳过/未注册组件，自动感知 `montree_patch_ui` 修复）与一键「让 Agent 修复」提交负载构建 |
 | `tool-failure-message` | 工具失败 → 聊天气泡内业务说明（折叠标题 + 展开正文）（已迁 @yitom/chat-core，见包内同名模块） |
 | `tool-display-model` / `.test.ts` | 工具纯展示适配：ACP → 中文标题/目标摘要/展示状态/错误摘要/可靠时长（取消·未知不进成功；无元数据不编造目标）（已迁 @yitom/chat-core，见包内同名模块） |
 | `chat-timeline` / `.test.ts` | 聊天时间线纯分组：按真实 user 回合归属（同一回合普通调用汇总一条工作记录，文本保序；无 user 前缀独立成段，scopeKey 按线程隔离）；整回合计数+窗口适配（未加载注记）；失败/待审批/富结果提升单条；稳定 key（`groupChatTimeline` / `isRichToolMessage`；组件旧实现已删，`AnnotationNoteDialog` 同走此分组）（已迁 @yitom/chat-core，见包内同名模块） |

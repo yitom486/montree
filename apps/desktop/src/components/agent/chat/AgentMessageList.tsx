@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
 import {
   ChatMessageList,
-  InlineGenUiCard,
   currentRunStatus,
   type ChatCardHostBridge,
   type ChatMessageListHandle,
@@ -10,8 +10,7 @@ import {
   type GenerativeSubmitPayload,
   type InlineGenUiRenderProps,
 } from '@yitom/chat-ui'
-import { acpDevLog } from '@/lib/agent/acp-dev-log'
-import { getOwnedCardInitialState, updateOwnedCardUiContext } from '@/lib/agent/chat-session-authority'
+import { createMontreeCardHostBridge } from '@/lib/agent/card-host-bridge'
 import {
   ChapterMarkPlanCard,
   type ChapterMarkPlanSelectPayload,
@@ -34,8 +33,7 @@ import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { ToolBusinessResult } from '@/components/agent/tools/ToolBusinessResult'
-import { GenUiPersistActions } from '@/components/agent/tools/GenUiPersistActions'
-import { MONTREE_GEN_UI_HOST_CATALOG } from '@/components/agent/tools/montree-gen-ui-catalog'
+import { MontreeInlineGenUiCard } from '@/components/agent/tools/MontreeInlineGenUiCard'
 import { MermaidBlock } from '@/components/markdown/MermaidBlock'
 import { AgentPlanCard } from '@/components/agent/tools/AgentPlanCard'
 import { AgentMark } from '@/components/agent/AgentMark'
@@ -43,6 +41,7 @@ import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
 import { AgentElicitationPanel } from './AgentElicitationPanel'
 import { toast } from 'sonner'
 import { appApi } from '@/api/app-api'
+import { queryKeys } from '@/api/query-keys'
 import { adoptProposedMark, dismissProposedMark } from '@/lib/agent/context/propose-mark'
 import { toastMarkProposalFailure } from '@/lib/agent/mark-proposal-failure'
 import type { ProposedMark } from '@montree/annotations'
@@ -151,37 +150,20 @@ const ThreadMessageList = memo(function ThreadMessageList({
   const markProposalError = useCallback((cause: unknown, context: { flatIndex?: number }) => {
     toastMarkProposalFailure(cause, context)
   }, [])
+  const queryClient = useQueryClient()
   const prompting = useAcpUiStore((s) => s.prompting)
   const threadId = useAcpUiStore((s) => s.activeThreadId)
   const threadIdRef = useRef(threadId)
   threadIdRef.current = threadId
   const cardHostBridge = useMemo<ChatCardHostBridge>(
-    () => ({
-      onOpenLink: (url) => handleLinkClick(url),
-      getInitialCardState: (cardId) => getOwnedCardInitialState(threadIdRef.current, cardId),
-      onUpdateModelContext: (snapshot) => updateOwnedCardUiContext(threadIdRef.current, snapshot),
-      onHostAction: async (action, payload, meta) => {
-        if (action === 'copy' && typeof payload?.text === 'string') {
-          try {
-            await navigator.clipboard?.writeText(payload.text)
-            toast.success('已复制')
-          } catch {
-            // 剪贴板写入受限时静默
-          }
-          return
-        }
-        if ((action === 'open-link' || action === 'openLink') && typeof payload?.url === 'string') {
-          handleLinkClick(payload.url)
-          return
-        }
-        if ((action === 'notify' || action === 'toast') && typeof payload?.message === 'string') {
-          toast.message(payload.message.slice(0, 200))
-          return
-        }
-        acpDevLog('card-host-action-unhandled', { action, cardId: meta.cardId, kind: meta.kind })
-      },
-    }),
-    [handleLinkClick],
+    () =>
+      createMontreeCardHostBridge({
+        getThreadId: () => threadIdRef.current,
+        onOpenLink: handleLinkClick,
+        invalidateReadingMarks: (filePath) =>
+          queryClient.invalidateQueries({ queryKey: queryKeys.readingMarks(filePath) }),
+      }),
+    [handleLinkClick, queryClient],
   )
   // 线程级用量（usage_update 落库）：存量引用，替换时才变，不抖动订阅
   const threadUsage = useAcpUiStore((s) => s.threads.find((t) => t.id === s.activeThreadId)?.usage)
@@ -243,15 +225,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
   )
 
   const renderInlineGenUi = useCallback(
-    (props: InlineGenUiRenderProps) => (
-      <InlineGenUiCard
-        {...props}
-        catalog={MONTREE_GEN_UI_HOST_CATALOG}
-        renderHeaderActions={({ result, state }) => (
-          <GenUiPersistActions result={result} state={state} />
-        )}
-      />
-    ),
+    (props: InlineGenUiRenderProps) => <MontreeInlineGenUiCard {...props} />,
     [],
   )
 

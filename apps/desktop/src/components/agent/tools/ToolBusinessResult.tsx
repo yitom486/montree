@@ -1,5 +1,9 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { Loader2, Wrench } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { buildGenUiRepairPayload } from '@/lib/agent/gen-ui-repair'
+import { useGenUiCanvasStore } from '@/stores/gen-ui-canvas-store'
 import { queryKeys } from '@/api/query-keys'
 import { readingMarksApi } from '@/api/reading-marks-api'
 import {
@@ -316,6 +320,43 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
     () => isUnparsablePresentResult(detail, message.toolTitle),
     [detail, message.toolTitle],
   )
+  const resolvedThreadId = threadId ?? ''
+  const genUiCardId = presentPayload?.kind === 'gen-ui' ? presentPayload.id : null
+  const isGenUiCanvasOpen = useGenUiCanvasStore(
+    (s) =>
+      genUiCardId !== null &&
+      s.activeCard?.cardId === genUiCardId &&
+      s.activeCard?.threadId === resolvedThreadId,
+  )
+  useEffect(() => {
+    if (presentPayload?.kind === 'gen-ui') {
+      useGenUiCanvasStore
+        .getState()
+        .syncCardResult(presentPayload.id, resolvedThreadId, presentPayload, onGenerativeSubmit)
+    }
+  }, [presentPayload, resolvedThreadId, onGenerativeSubmit])
+  const [repairingPresent, setRepairingPresent] = useState(false)
+  const [presentRepairSent, setPresentRepairSent] = useState(false)
+  const handleRepairUnparsablePresent = async () => {
+    if (!onGenerativeSubmit || !resolvedThreadId || prompting || repairingPresent) return
+    setRepairingPresent(true)
+    try {
+      await Promise.resolve(
+        onGenerativeSubmit(
+          buildGenUiRepairPayload({
+            mode: 'present-failed',
+            cardId: message.toolCallId || message.id,
+            threadId: resolvedThreadId,
+            title: message.toolTitle,
+            raw: detail ?? '',
+          }),
+        ),
+      )
+      setPresentRepairSent(true)
+    } finally {
+      setRepairingPresent(false)
+    }
+  }
   const queryClient = useQueryClient()
   const activeFilePath = useActiveDocumentStore((s) => s.filePath)
   // M3d present 宿主实现：主题直传 + 导出（原卡内 `fileApi.exportHtml+toast` 下沉，取消静默）+ 编译直传主进程。
@@ -543,7 +584,19 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
             renderMermaid={(source) => <MermaidBlock source={source} />}
             onSubmit={onGenerativeSubmit}
             renderHeaderActions={({ result, state }) => (
-              <GenUiPersistActions result={result} state={state} />
+              <GenUiPersistActions
+                result={result}
+                state={state}
+                isCanvasOpen={isGenUiCanvasOpen}
+                onOpenInCanvas={() =>
+                  useGenUiCanvasStore.getState().toggleCard({
+                    cardId: result.id,
+                    threadId: resolvedThreadId,
+                    result,
+                    onSubmit: onGenerativeSubmit,
+                  })
+                }
+              />
             )}
           />
         </div>
@@ -610,10 +663,36 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
         </div>
       ) : null}
       {presentPayload == null && presentUnparsable ? (
-        <div className="mt-1 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2">
-          <p className="text-[11px] font-medium text-foreground/90">呈现结果无法解析</p>
-          <p className="mt-0.5 break-words text-[11px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-            工具返回了 montree_present 结果，但版本或字段校验未通过（需要 schemaVersion 1 与合法种类）。原始内容保留在上方文本区，可换种问法重试。
+        <div className="mt-1 space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-medium text-foreground/90">呈现结果无法解析</p>
+            {onGenerativeSubmit && resolvedThreadId ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={Boolean(prompting) || repairingPresent}
+                onClick={() => void handleRepairUnparsablePresent()}
+                data-testid="present-repair-button"
+                className="h-6 cursor-pointer gap-1 px-2 text-[11px]"
+              >
+                {repairingPresent ? (
+                  <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <Wrench className="size-3" />
+                )}
+                <span>
+                  {repairingPresent
+                    ? '发送修复中…'
+                    : presentRepairSent
+                      ? '已请求修复'
+                      : '让 Agent 修复'}
+                </span>
+              </Button>
+            ) : null}
+          </div>
+          <p className="break-words text-[11px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+            工具返回了 montree_present 结果，但版本或字段校验未通过（需要 schemaVersion 1 与合法种类）。原始内容保留在上方文本区，可一键让 Agent 修正重试。
           </p>
         </div>
       ) : null}

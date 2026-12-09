@@ -37,6 +37,8 @@ import type { useFileTreeActions } from '@/hooks/workspace/useFileTreeActions'
 import { preserveScrollAnchor } from '@/lib/reader/scroll-anchor'
 import { runViewTransition } from '@/lib/workspace/view-transition'
 import { DiagramModal } from '@/components/agent/DiagramModal'
+import { GenUiCanvasPane } from '@/components/agent/tools/GenUiCanvasPane'
+import { useGenUiCanvasStore } from '@/stores/gen-ui-canvas-store'
 import { NotesDrawer } from '@/components/reader/NotesDrawer'
 import { LibraryWorkspaceMain } from '@/components/reader/LibraryWorkspaceMain'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
@@ -224,6 +226,7 @@ export function WorkspaceShell({
   }
 
   const handleToggleLibrary = () => {
+    useGenUiCanvasStore.getState().closeCard()
     runViewTransition('library-switch', () => preserveScrollAnchor(() => setIsLibraryOpen(!isLibraryOpen)))
   }
 
@@ -457,12 +460,14 @@ export function WorkspaceShell({
               onOpenRemote={handleOpenRemoteModal}
               onCloseWorkspace={onCloseWorkspace}
               onOpenWebDoc={(url) => {
+                useGenUiCanvasStore.getState().closeCard()
                 setIsLibraryOpen(false)
                 onOpenWebDoc?.(url)
               }}
               onRescanWorkspace={onRescanWorkspace}
               isRescanningWorkspace={isRescanningWorkspace}
               onSelectFile={(path) => {
+                useGenUiCanvasStore.getState().closeCard()
                 setIsLibraryOpen(false)
                 onSelectFile(path)
               }}
@@ -558,6 +563,8 @@ export function WorkspaceShell({
                       />
                     </div>
                   )}
+
+                  <GenUiCanvasPane />
                 </div>
               </ResizablePanel>
               {terminalVisible && <ResizableHandle withHandle />}

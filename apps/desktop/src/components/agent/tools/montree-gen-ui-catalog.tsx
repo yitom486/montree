@@ -1,47 +1,21 @@
 import { useState, useSyncExternalStore } from 'react'
 import { BookOpen, Check, Copy, FilePlus2, MapPin } from 'lucide-react'
-import { toChapterKey } from '@montree/contracts'
-import { normalizeLoadKey } from '@montree/reader-core'
 import { resolveGenUiValue, type GenUiCatalog, type GenUiComponentProps } from '@yitom/chat-ui/gen-ui'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { locateDocumentExcerpt } from '@/lib/agent/card-host-bridge'
 import { subscribeDocumentTools } from '@/lib/agent/context/document-tool-registry'
 import {
   canInsertGenUiToActiveEditor,
   insertMarkdownIntoActiveEditor,
 } from '@/lib/agent/gen-ui-persist'
-import { openChapterForMarkRecovery } from '@/lib/agent/mark-proposal-failure'
-import { emitAnchorHighlight } from '@/lib/reader/marks/mark-linkage'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
-import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 
 function resolveText(value: unknown, scope: Record<string, unknown>): string {
   const resolved = resolveGenUiValue(value, scope)
   if (typeof resolved === 'string') return resolved.trim()
   if (typeof resolved === 'number' || typeof resolved === 'boolean') return String(resolved)
   return ''
-}
-
-function resolveUnitIndex(chapterKey: string, chapterLabel: string, explicitFlatIndex?: number): number {
-  const units = useReaderNavigationStore.getState().units
-  if (typeof explicitFlatIndex === 'number' && Number.isInteger(explicitFlatIndex) && explicitFlatIndex >= 0 && explicitFlatIndex < units.length) {
-    return explicitFlatIndex
-  }
-  if (chapterKey) {
-    const normalizedTarget = toChapterKey(normalizeLoadKey(chapterKey))
-    const byKey = units.findIndex((unit) => {
-      const href = 'href' in unit && typeof unit.href === 'string' ? unit.href : ''
-      if (!href) return false
-      return toChapterKey(normalizeLoadKey(href)) === normalizedTarget || href === chapterKey
-    })
-    if (byKey >= 0) return byKey
-  }
-  if (chapterLabel) {
-    const targetLower = chapterLabel.toLowerCase()
-    const byLabel = units.findIndex((unit) => unit.label.toLowerCase().includes(targetLower))
-    if (byLabel >= 0) return byLabel
-  }
-  return -1
 }
 
 /**
@@ -60,28 +34,17 @@ export function EvidenceGenUiComp({ props, runtime }: GenUiComponentProps) {
   if (!excerpt) return null
 
   const handleLocate = () => {
-    const activePath = useActiveDocumentStore.getState().filePath
-    if (!activePath) {
-      toast.message('当前未打开可定位的文档')
-      return
-    }
-    const targetIndex = resolveUnitIndex(chapterKey, chapterLabel, explicitFlatIndex)
     setLocating(true)
     void (async () => {
       try {
-        if (targetIndex >= 0) {
-          const navigated = await openChapterForMarkRecovery(targetIndex, excerpt)
-          if (useActiveDocumentStore.getState().filePath !== activePath) {
-            toast.message('文档已切换，已取消高亮定位')
-            return
-          }
-          if (navigated) {
-            emitAnchorHighlight(excerpt)
-          } else {
-            toast.message('已尝试切换章节，但未能定位到该段原文')
-          }
-        } else {
-          emitAnchorHighlight(excerpt)
+        const outcome = await locateDocumentExcerpt({
+          excerpt,
+          chapterKey,
+          chapterLabel,
+          flatIndex: explicitFlatIndex,
+        })
+        if (!outcome.ok && outcome.message) {
+          toast.message(outcome.message)
         }
       } catch (error) {
         toast.message(error instanceof Error ? error.message : '原文定位失败，请重试')
