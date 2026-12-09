@@ -319,6 +319,12 @@ describe('SDK tool catalog', () => {
       expect(onTools).toContain('montree_render_ui')
       expect(onTools).toContain('montree_patch_ui')
 
+      const rejectedLegacyComponentUi = await client.callTool({
+        name: 'montree_present',
+        arguments: { kind: 'component-ui', title: 'legacy', ui: { root: { component: 'Text', props: { text: 'hi' } } } },
+      })
+      expect(rejectedLegacyComponentUi.isError).toBe(true)
+
       const forgivingRender = await client.callTool({
         name: 'montree_render_ui',
         arguments: {

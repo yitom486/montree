@@ -598,6 +598,14 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
       case 'Button':
         return ''
 
+      case 'ActionChips': {
+        const stateKey = str(props.stateKey)
+        if (!stateKey) return ''
+        const label = rStr(props.label, scope).trim() || stateKey
+        const current = str(ctx.state[stateKey], str(props.defaultValue))
+        return current ? `- **${label}**: ${current}` : ''
+      }
+
       default: {
         const title = rStr(props.title, scope).trim()
         const content = rStr(props.content ?? props.text, scope).trim()

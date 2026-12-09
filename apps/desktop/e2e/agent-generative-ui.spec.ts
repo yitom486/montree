@@ -8,8 +8,8 @@ import { launchBuiltApp } from './helpers/launch-app'
 /**
  * G4 生成式 UI 生产链路（真实 Electron + mock ACP/MCP，不调用真实模型）：
  * 0. React artifact 内联：真实工具→聊天内直接 iframe 可交互；错误降级/隔离边界/宽度高度。
- * 1. 全流程：真实 MCP montree_present(component-ui) → 回放进聊天 → 用户选择维度
- *    → 点提交 → 原 ACP session 收到后续输入并继续回答（含 evidence 定位）。
+ * 1. 全流程：旧 kind="component-ui" 直调拒绝 + 真实 MCP 阅读预设（citation-guide / chapter-comparison / reading-quiz）
+ *    → 回放进聊天 → 证据定位 & 选择提交 → 原 ACP session 收到后续输入并继续回答。
  * 2. 线程隔离：新对话无旧卡；切回旧线程卡仍在；旧卡提交不串新线程。
  */
 
@@ -71,42 +71,20 @@ async function mcpCall(page: Page, endpoint: McpEndpoint, name: string, args: Re
   return JSON.parse(body)
 }
 
-function componentUiArgs() {
+function citationGuidePresetArgs() {
   return {
-    kind: 'component-ui',
+    kind: 'preset',
+    preset: 'citation-guide',
     title: '两章论证对比',
-    summary: '选维度后继续分析',
+    summary: '选引文后继续分析',
     chapters: [
       { key: 'c1', label: '第一章', title: '第一章' },
       { key: 'c2', label: '第二章', title: '第二章' },
     ],
-    ui: {
-      root: {
-        component: 'Column',
-        children: [
-          { component: 'Text', props: { text: '请选择要深入的对比维度', variant: 'title' } },
-          {
-            component: 'Select',
-            props: {
-              id: 'dim',
-              label: '对比维度',
-              options: [
-                { value: 'method', label: '论证方法' },
-                { value: 'evidence', label: '证据运用' },
-              ],
-            },
-          },
-          {
-            component: 'Row',
-            children: [
-              { component: 'Evidence', props: { excerpt: '甲论点原文在此。', chapterKey: 'c1' } },
-              { component: 'Evidence', props: { excerpt: '乙论点原文在此。', chapterKey: 'c2' } },
-            ],
-          },
-          { component: 'Button', props: { label: '继续分析', action: 'submit-selection' } },
-        ],
-      },
-    },
+    citations: [
+      { label: '论证方法', chapterKey: 'c1', excerpt: '甲论点原文在此。' },
+      { label: '证据运用', chapterKey: 'c2', excerpt: '乙论点原文在此。' },
+    ],
   }
 }
 
@@ -664,20 +642,29 @@ test.describe('生成式 UI 生产链路 G4', () => {
         async () => (globalThis as any).__montreeE2eMcpEndpoint(),
       )) as McpEndpoint
 
-      // 真实 MCP 调用产生界面结果（先读后呈，摘录逐条验原文）
-      const envelope = await mcpCall(window, endpoint, 'montree_present', componentUiArgs())
+      // 历史直调 kind="component-ui" 已从 MCP 接口移除，应被 Schema 直接拒绝
+      const legacyRejected = await mcpCall(window, endpoint, 'montree_present', {
+        kind: 'component-ui',
+        title: '旧版直调',
+        chapters: citationGuidePresetArgs().chapters,
+        ui: { root: { component: 'Text', props: { text: 'legacy' } } },
+      })
+      expect(legacyRejected.result.isError).toBe(true)
+
+      // 真实 MCP 调用产生界面结果（阅读预设 citation-guide：先读后呈，摘录逐条验原文）
+      const envelope = await mcpCall(window, endpoint, 'montree_present', citationGuidePresetArgs())
       expect(envelope.result.isError, JSON.stringify(envelope)).toBeFalsy()
       const result = JSON.parse(envelope.result.content[0].text)
       expect(result.kind).toBe('component-ui')
       expect(result.id).toMatch(/^present-component-ui-/)
       // 同一输入重放得同一 id
-      const replay = await mcpCall(window, endpoint, 'montree_present', componentUiArgs())
+      const replay = await mcpCall(window, endpoint, 'montree_present', citationGuidePresetArgs())
       expect(JSON.parse(replay.result.content[0].text).id).toBe(result.id)
-      // 非法树整单拒绝（未知组件）
+      // 伪造原文摘录整单拒绝
       const bad = await mcpCall(window, endpoint, 'montree_present', {
-        ...componentUiArgs(),
-        title: '坏树',
-        ui: { root: { component: 'Map', props: {} } },
+        ...citationGuidePresetArgs(),
+        title: '坏摘录',
+        citations: [{ label: '伪造', chapterKey: 'c1', excerpt: '根本不存在的原文。' }],
       })
       expect(bad.result.isError).toBe(true)
 
@@ -686,16 +673,16 @@ test.describe('生成式 UI 生产链路 G4', () => {
       const card = panel.getByTestId('component-ui-card')
       await expect(card).toBeVisible({ timeout: 15_000 })
       await expect(card.getByText('两章论证对比')).toBeVisible()
-      // 布局来自模型的树：Select 在 Evidence 之前
+      // 布局由预设组装：Select 在 Evidence 之前
       const order = await card.evaluate((el) => el.textContent ?? '')
-      expect(order.indexOf('对比维度')).toBeLessThan(order.indexOf('甲论点原文在此。'))
+      expect(order.indexOf('选择一条引用继续分析')).toBeLessThan(order.indexOf('甲论点原文在此。'))
 
-      // 用户选择维度并提交 → 原 ACP session 收到后续输入并继续回答
+      // 用户选择引用并提交 → 原 ACP session 收到后续输入并继续回答
       // （单选组为 radiogroup 语义，选项按 radio 定位）
       await card.getByRole('radio', { name: '论证方法', exact: true }).click()
-      await card.getByRole('button', { name: '继续分析' }).click()
+      await card.getByRole('button', { name: '分析所选引用' }).click()
       await expect(panel.getByText(/generative-ui-submit/)).toBeVisible({ timeout: 15_000 })
-      await expect(panel.getByText(/dim: method/)).toBeVisible({ timeout: 15_000 })
+      await expect(panel.getByText(/citation: citation-1/)).toBeVisible({ timeout: 15_000 })
 
       // 证据定位到真实原文
       await card.getByRole('button', { name: '定位原文' }).first().click()
@@ -708,7 +695,7 @@ test.describe('生成式 UI 生产链路 G4', () => {
       await panel.screenshot({ path: info.outputPath('generative-ui.png') })
       await info.attach('generative-ui', { path: info.outputPath('generative-ui.png'), contentType: 'image/png' })
       const chapters = [{ key: 'c1', label: '第一章', flatIndex: 0 }]
-      const comparison = await mcpCall(window, endpoint, 'montree_present', { kind: 'preset', preset: 'chapter-comparison', title: '内置对比', chapters: componentUiArgs().chapters, items: [] })
+      const comparison = await mcpCall(window, endpoint, 'montree_present', { kind: 'preset', preset: 'chapter-comparison', title: '内置对比', chapters: citationGuidePresetArgs().chapters, items: [] })
       expect(comparison.result.isError ?? false).toBe(false)
       expect(JSON.parse(comparison.result.content[0].text).kind).toBe('chapter-comparison')
 
@@ -765,7 +752,7 @@ test.describe('生成式 UI 生产链路 G4', () => {
       const endpoint = (await app.evaluate(
         async () => (globalThis as any).__montreeE2eMcpEndpoint(),
       )) as McpEndpoint
-      const envelope = await mcpCall(window, endpoint, 'montree_present', componentUiArgs())
+      const envelope = await mcpCall(window, endpoint, 'montree_present', citationGuidePresetArgs())
       const result = JSON.parse(envelope.result.content[0].text)
       await prompt(window, sessionId, `present-echo:${JSON.stringify(result)}`)
       const card = panel.getByTestId('component-ui-card')

@@ -429,5 +429,5 @@ export async function buildPresentResult(args: Record<string, unknown>): Promise
     if (!compiled.ok) fail(`React 编译失败：${compiled.error.message}`)
     return finalizePresentResult(result)
   }
-  fail('kind 须为 preset、chapter-comparison、html-artifact、component-ui 或 react-artifact')
+  fail('kind 须为 preset、chapter-comparison、html-artifact 或 react-artifact')
 }

@@ -64,7 +64,7 @@ const DOCX_WRITE_TOOLS = new Set([
 ])
 
 const GENERATIVE_UI_ONLY_TOOLS = new Set(['montree_render_ui', 'montree_patch_ui'])
-const GENERATIVE_UI_PRESENT_KINDS = new Set(['react-artifact', 'html-artifact', 'component-ui'])
+const GENERATIVE_UI_PRESENT_KINDS = new Set(['react-artifact', 'html-artifact'])
 const READING_ONLY_PRESENT_DESCRIPTION = '在聊天中呈现阅读专属预设卡片或参数化图解（纯展示、不改文件）。支持：1) kind="preset"：书籍原文对照/导览/测验（chapter-comparison / citation-guide / reading-quiz）及参数化 SVG 图解（preset="diagram"，先按需读 montree_diagram_guide）；2) kind="chapter-comparison"（2–6 个已读章节多维度对比）。成功后可用独立 ```montree-present 围栏仅写返回 id 嵌入正文段落之间（未写围栏也会自动附着到本回合主回答）。'
 
 export function isGenerativeUiBlockedCall(name: string, args?: Record<string, unknown>): string | null {
@@ -79,7 +79,7 @@ export function isGenerativeUiBlockedCall(name: string, args?: Record<string, un
 
 function narrowPresentToolForReadingOnly(tool: InkdownMcpToolDefinition): InkdownMcpToolDefinition {
   const rawSchema = tool.inputSchema as { properties?: Record<string, unknown>; [key: string]: unknown }
-  const { source: _source, css: _css, html: _html, ui: _ui, ...restProperties } = rawSchema.properties ?? {}
+  const { source: _source, css: _css, html: _html, ...restProperties } = rawSchema.properties ?? {}
   return {
     ...tool,
     title: '呈现阅读预设卡片或图解',

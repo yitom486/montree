@@ -344,7 +344,8 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
     },
     description:
       '生成带交互步骤流与正文穿透高亮/「存为知识卡片」的 Mermaid 图解卡（sequence/flowchart/mindmap/stateDiagram/classDiagram/erDiagram）。' +
-      'mermaidCode 仅传纯语法（勿含 ```mermaid 围栏）；返回 diagramId 后请用独立 ```montree-present 围栏仅写 diagramId 将卡片嵌入正文（若仅需内嵌在声明式界面中也可直接用 montree_render_ui 的 Diagram 组件）。',
+      '适用边界：仅在需要交互式步骤流或点击穿透高亮当前文档原文时调用；普通图解优先直接用正文内联 ```gen-ui 的 Diagram 组件或标准 ```mermaid。' +
+      'mermaidCode 仅传纯语法（勿含 ```mermaid 围栏）；返回 diagramId 后请用独立 ```montree-present 围栏仅写 diagramId 将卡片嵌入正文。',
     inputSchema: {
       type: 'object',
       properties: {

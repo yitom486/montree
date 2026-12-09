@@ -6,7 +6,6 @@ export const PRESENT_GUIDE_TOPICS = [
   'preset',
   'chapter-comparison',
   'html-artifact',
-  'component-ui',
   'react-artifact',
 ] as const
 
@@ -42,17 +41,18 @@ export interface MontreeMcpPromptDefinition {
 }
 
 const COMMON_PRESENT_RULES = [
-  '【montree_present 通用契约】',
+  '【montree_present 通用契约与选型边界】',
   '- 只做聊天内展示声明，不写文件、不改文档；同一输入重放得到同一 id；参数非法或超限整单拒绝。',
+  '- 选型边界：日常 75%–85% 的可视化、对比、步骤、公式调参、图表与即时测验，请优先用正文内联 ```gen-ui JSONL 围栏（流式零往返，支持 34 种声明式组件）；仅在需要离线自定义交互/动画（react-artifact / html-artifact，约 10%–15%）或书内原文校验/跳转定位预设（preset，约 5%–10%）时调用 montree_present。',
   '- 成功返回后，可在同一回合正文中用独立围栏 ```montree-present 嵌入该结果：围栏正文只写返回的 id，每个结果仅引用一次；未引用的结果保持独立卡片；围栏语法仅限聊天，非 Markdown 正文格式。',
 ].join('\n')
 
 const PRESET_GUIDE = [
-  '## 1. kind="preset"（优先使用内置模板，无需提交 ui 或 React/HTML 源码）',
-  '- `preset="diagram"`：先调用 `montree_diagram_guide` 读取目标图表规范，再传 `diagramType`（flowchart/sequence/architecture/mindmap/swimlane/timeline/fishbone/cycle/er）与 `nodes`/`edges` 纯参数（泳道图需 `lanes`，时间线可带 `when`，ER 需 `fields` 与两端基数），返回聊天内联可缩放 SVG。',
-  '- `preset="chapter-comparison"`：多章对比（2–6 个已读章节），传 `chapters` 与 `items`（规范同 `kind="chapter-comparison"`）。',
+  '## 1. kind="preset"（阅读器强绑定固定模板，约 5%–10%；关闭通用生成式 UI 时仍可用）',
+  '- `preset="diagram"`：先调用 `montree_diagram_guide` 读取目标图表规范，再传 `diagramType`（flowchart/sequence/architecture/mindmap/swimlane/timeline/fishbone/cycle/er）与 `nodes`/`edges` 纯参数（泳道图需 `lanes`，时间线可带 `when`，ER 需 `fields` 与两端基数），返回聊天内联可缩放 SVG。普通 Mermaid 图优先用内联 ```gen-ui 的 `Diagram` 或普通 ```mermaid。',
+  '- `preset="chapter-comparison"`：多章对比（2–6 个已读章节），传 `chapters` 与 `items`（规范同 `kind="chapter-comparison"`），自动校验章节原文并提供跳转定位。',
   '- `preset="citation-guide"`：引文导览（1–6 个已读章节），传 `citations: [{ label, chapterKey, excerpt, note? }]`；会核对章节原文并提供正文定位与“继续分析”入口。',
-  '- `preset="reading-quiz"`：随堂测验（1–6 个已读章节），传 `questions: [{ question, options }]`（2–6 个不重复选项）；用户选择后提交回当前会话由助手点评，不自动判分。',
+  '- `preset="reading-quiz"`：随堂测验（1–6 个已读章节），传 `questions: [{ question, options }]`（2–6 个不重复选项）；用户选择后提交回当前会话由助手点评，不自动判分（若只需端侧 0ms 即时自测判分，优先用内联 ```gen-ui 的 `Quiz` 组件）。',
 ].join('\n')
 
 const CHAPTER_COMPARISON_GUIDE = [
@@ -63,22 +63,15 @@ const CHAPTER_COMPARISON_GUIDE = [
 ].join('\n')
 
 const HTML_ARTIFACT_GUIDE = [
-  '## 3. kind="html-artifact"（离线单文件 HTML 小应用）',
+  '## 3. kind="html-artifact"（离线单文件 HTML/SVG/Canvas 小应用，非流式，约 10%–15% 与 react-artifact 共享）',
+  '- 适用边界：仅当 34 种声明式 GenUI 组件无法表达时使用（如自定义 Canvas/SVG 动画、自由画布、原生 HTML 交互演示）；常规图表、表单与对比请优先用内联 ```gen-ui。',
   '- `html`：完整单文件 HTML 源码，UTF-8 编码不超过 96 KiB。',
   '- 严格离线隔离：不得包含外链脚本/样式/图片（CDN/远程 URL）、不得读取本地文件、不得依赖网络请求。',
 ].join('\n')
 
-const COMPONENT_UI_GUIDE = [
-  '## 4. kind="component-ui"（白名单生成式交互 UI）',
-  '- `chapters`：1–6 个已读章节（必须先读后呈；组件内 `Evidence` 摘录须为对应章节原文）。',
-  '- `ui`：JSON 组件树 `{ root }`，约束如下：',
-  '  - 组件白名单仅限：`Card`、`Row`、`Column`、`Text`、`Select`、`Button`、`Evidence`。',
-  '  - 树深度 ≤ 12、总节点 ≤ 200、单段文本 ≤ 4000 字符，且至少包含 1 个 `Select`。',
-  '  - `Button.action` 仅允许 `submit-selection` 或 `locate`；禁止传入函数、JSX 或任何 IPC 名称。',
-].join('\n')
-
 const REACT_ARTIFACT_GUIDE = [
-  '## 5. kind="react-artifact"（单文件离线 React 交互组件）',
+  '## 4. kind="react-artifact"（单文件离线 React 交互组件，非流式，约 10%–15% 与 html-artifact 共享）',
+  '- 适用边界：仅当 34 种声明式 GenUI 组件无法表达时升级使用（如算法/物理连续动画模拟、拖拽/自由画布、多面板复杂联动沙盘）；能用声明式组件清晰表达的不要手写 React 源码。',
   '- `source`：单文件 JSX/TSX，须 `export default` 一个函数组件，UTF-8 不超过 96 KiB；可选 `css`（纯 CSS ≤ 16 KiB）。',
   '- 运行环境预置 `react`、`react/jsx-runtime`、`react-dom/client` 与 `lucide-react` 常用图标；内置跟随浅色/深色/护眼主题的 CSS 变量（`--bg`/`--fg`/`--surface`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--accent`/`--accent-fg`/`--success`/`--warning`/`--danger`/`--chart-1..5`）及窄屏自适应基础样式（`.stack`/`.row`/`.grid-2`/`.card`/`.kpi`/`.divider`/`.btn-primary`/`.btn-ghost`/`.badge`/`.pill`/`.table-wrap`）；无 CDN/网络、无文件系统/宿主直接 API；编译或缺少默认导出会返回带「修正提示」的错误信息供当轮自愈。',
   '- 若需与宿主或当前会话交互，可在用户触发的事件处理器中调用 `window.montreeArtifact`：`requestAnalysis(text)`（预填待确认追问，≤ 1536 UTF-8 字节）、`hostAction(action, payload?)`（触发宿主动作）、`callTool(toolName, args?)`（由宿主代理工具调用）、`updateModelContext({ state?, summary? })`（上报轻量交互状态供后续回合可见）、`openLink(url)`（通过宿主打开外链）。',
@@ -88,7 +81,6 @@ const TOPIC_SECTION: Record<Exclude<PresentGuideTopic, 'all'>, string> = {
   preset: PRESET_GUIDE,
   'chapter-comparison': CHAPTER_COMPARISON_GUIDE,
   'html-artifact': HTML_ARTIFACT_GUIDE,
-  'component-ui': COMPONENT_UI_GUIDE,
   'react-artifact': REACT_ARTIFACT_GUIDE,
 }
 
@@ -102,7 +94,6 @@ export function presentDesignGuide(topic?: unknown): string {
     PRESET_GUIDE,
     CHAPTER_COMPARISON_GUIDE,
     HTML_ARTIFACT_GUIDE,
-    COMPONENT_UI_GUIDE,
     REACT_ARTIFACT_GUIDE,
   ].join('\n\n')
 }
@@ -112,7 +103,7 @@ export const MONTREE_MCP_GUIDE_RESOURCES: readonly MontreeMcpResourceDefinition[
     uri: 'montree://guides/present',
     name: 'montree_present_guide',
     title: 'Montree 交互展示与小应用规范',
-    description: 'montree_present 的 preset、chapter-comparison、html-artifact、component-ui 与 react-artifact 完整参数和沙箱限制。',
+    description: 'montree_present 的 preset、chapter-comparison、html-artifact 与 react-artifact 完整参数、选型边界与沙箱限制。',
     mimeType: 'text/markdown',
     read: () => presentDesignGuide('all'),
   },

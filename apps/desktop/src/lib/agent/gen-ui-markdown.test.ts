@@ -230,4 +230,35 @@ describe('buildMarkdownFromGenUi', () => {
     expect(md).toContain('这是待插入的一段小结。')
     expect(md).toContain('- **完成度**: 88% / 100%')
   })
+
+  it('serializes state-bound ActionChips and omits pure follow-up prompt chips', () => {
+    const ui = makeGenUi({
+      title: '视角切换',
+      summary: undefined,
+      spec: {
+        root: 'root',
+        state: { angle: 'intuition' },
+        elements: {
+          root: { type: 'Stack', children: ['switchChips', 'followUpChips'] },
+          switchChips: {
+            type: 'ActionChips',
+            props: {
+              label: '当前视角',
+              stateKey: 'angle',
+              items: [{ label: '直觉', value: 'intuition' }, { label: '公式', value: 'math' }],
+            },
+          },
+          followUpChips: {
+            type: 'ActionChips',
+            props: {
+              items: [{ label: '举个例子' }],
+            },
+          },
+        },
+      },
+    })
+    const md = buildMarkdownFromGenUi(ui)
+    expect(md).toContain('- **当前视角**: intuition')
+    expect(md).not.toContain('举个例子')
+  })
 })

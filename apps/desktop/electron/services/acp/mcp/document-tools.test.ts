@@ -62,10 +62,18 @@ describe('montree_docx tools', () => {
 })
 
 describe('montree_render_ui & montree_patch_ui', () => {
-  it('montree_render_ui exposes 33-component catalog description (31 builtin + 2 host) and supports single-root nested specs', async () => {
+  it('montree_render_ui exposes 34-component catalog description (32 builtin + 2 host), routes new cards to inline gen-ui first, and supports single-root nested specs', async () => {
     const readSnapshot = vi.fn(async () => '')
     const renderUiTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_render_ui')!
-    expect(renderUiTool.description).toContain('可用组件目录（共 33 种）')
+    expect(renderUiTool.description).toContain('```gen-ui')
+    expect(renderUiTool.description).toContain('75%–85%')
+    expect(renderUiTool.description).toContain('可用组件目录（共 34 种）')
+    expect(renderUiTool.description).toContain('ActionChips')
+    const presentTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_present')!
+    const presentProps = presentTool.inputSchema.properties as Record<string, { enum?: string[] }>
+    expect(presentProps.kind?.enum).toEqual(['preset', 'chapter-comparison', 'html-artifact', 'react-artifact'])
+    expect(presentProps.ui).toBeUndefined()
+    expect(presentTool.description).not.toContain('component-ui')
     expect(renderUiTool.description).toContain('Callout')
     expect(renderUiTool.description).toContain('FlipCard')
     expect(renderUiTool.description).toContain('Math')

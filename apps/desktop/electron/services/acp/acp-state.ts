@@ -103,7 +103,7 @@ export interface AcpState {
   mcpCodeMode: MontreeMcpCodeMode
   /** 当前窗口活动文档对应的 MCP 顶层写入工具裁剪档位（all / reader / text / table / pptx）。 */
   mcpDocumentProfile: MontreeMcpDocumentProfile
-  /** 是否开启通用生成式 UI（默认开启；关闭时禁用 montree_render_ui / montree_patch_ui / 内联 gen-ui 与 react/html/component-ui，保留阅读预设与图解）。 */
+  /** 是否开启通用生成式 UI（默认开启；关闭时禁用 montree_render_ui / montree_patch_ui / 内联 gen-ui 与 react/html artifact，保留阅读预设与图解）。 */
   generativeUiEnabled: boolean
   /** Antigravity 下是否同时免确认 Montree 写入类 MCP 工具（只读工具默认免确认；运行中热切换生效）。 */
   antigravityTrustMontreeWrites: boolean

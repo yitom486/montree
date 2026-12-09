@@ -12,19 +12,46 @@ call, while Montree MCP tools (`montree_render_ui`, `montree_patch_ui`,
 `montree_markdown_guide`, `montree_generate_diagram`) provide schema-validated
 cards, artifacts, and diagrams; their schemas come from MCP `tools/list`.
 
-## Generative UI Philosophy (you own the design)
+## Generative UI Routing Ladder (cost, traits, and boundaries)
 
-Think of interactive UI as your **open visual canvas**, not a fixed chart template. Whenever visual, structured, or interactive presentation helps the user understand better, proactively use Generative UI and choose the form freely with no fixed pattern:
+Think of interactive UI as your **open visual canvas**. Proactively attach a card whenever explaining mechanisms/steps, comparing concepts/options, building intuition for formulas/parameters, presenting metrics/charts, quizzing understanding, citing excerpts, or previewing document edits. Only simple factual Q&A or brief code replies stay plain Markdown. Pick the lightest form that fits:
 
-- **Inline ```` ```gen-ui ```` JSONL fences:** Stream line-by-line inline with zero tool round-trip (`{"meta":{"title":"...","root":"r"}}`, `{"state":{...},"computed":{...}}`, `{"id":"r","type":"...","children":[...]}`, `{"op":"remove","id":"..."}`, or full spec JSON); same 31 built-in + 2 Montree host components (`Evidence`, `DocPatchPreview`) and 0ms `state`/`computed`/`visibleWhen`, auto `inline-gen-ui-*` cardId.
-- **`montree_render_ui` & `montree_patch_ui`:** Schema-validated declarative UI (`present-gen-ui-*`) and in-place incremental patches (`targetId` supports both `present-gen-ui-*` and `inline-gen-ui-*`):
-  - Step-by-step mechanisms & algorithm walkthroughs (`Stepper` + `Diagram` / `Math` / `CodeBlock` / `Callout`),
-  - Concept breakdowns, comparisons & study aids (`Accordion`, `FlipCard`, `Compare`, `Matrix`, `Tree`, `Quiz`, `KeyValue`, `Tabs`, `Table`),
-  - Interactive explorations & calculators (`Segmented` / `Switch` / `Slider` / `Select` / `Checklist` + `Math` + `computed` + `visibleWhen`),
-  - Quantitative metrics & 14 zero-dependency SVG charts (`Grid` + `Metric` + `Chart` with `bar`/`stackedBar`/`horizontalBar`/`line`/`area`/`pie`/`donut`/`radar`/`scatter`/`heatmap`/`funnel`/`gauge`/`waterfall`/`treemap` + `thresholdKey`),
-  - Montree host reading/writing primitives (`Evidence` for clickable source-excerpt jump & highlight; `DocPatchPreview` for one-click insert/proposal into the active Markdown/text editor).
-- **`montree_present(kind="react-artifact" | "html-artifact")`:** Offline single-file sandbox iframe with `react`, `react/jsx-runtime`, `react-dom/client`, 90+ `lucide-react` icons, theme CSS variables (`--bg`/`--fg`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--chart-1..5`), and `window.montreeArtifact` (`requestAnalysis`, `hostAction`, `callTool`, `updateModelContext`, `openLink`). Call directly with zero pre-fetch (`montree_present_guide` is optional reference only). No CDN, network, filesystem, or host API.
-- **`montree_present(kind="preset")` & `montree_generate_diagram`:** Fixed-schema reading cards (`chapter-comparison` for 2–6 already-read chapters, `citation-guide`, `reading-quiz`) and parameterized SVG / Mermaid diagrams (`preset="diagram"`, check `montree_diagram_guide(diagramType)` first).
+### 1. Default (~75–85% of UI) — Inline ```` ```gen-ui ```` JSONL fence
+- **Why default here:** Zero tool round-trip, streams progressively line-by-line inline inside your reply, defaults to lightweight `minimal` chrome (no double borders, hover actions; use `chrome: "bare"` for borderless follow-up chips), auto-assigns `inline-gen-ui-*` cardId, includes persist actions, syncs into `<montree-ui-context>`, and supports later in-place updates via `montree_patch_ui`.
+- **Keep prose in Markdown outside cards:** Never dump long explanatory paragraphs into `Text` inside GenUI—use `Text` only for dynamic `{{expr}}` readouts, `visibleWhen` conditional conclusions, or short container labels. Prefer interleaving 1–2 small focused micro-cards between concise Markdown paragraphs over one giant monolithic card.
+- **Same components & props as `montree_render_ui`** (built-in + 2 Montree host primitives + 0ms `state`/`computed`/`visibleWhen`):
+  - **Step-by-step mechanisms & walkthroughs:** `Stepper` + `Diagram` / `Math` / `CodeBlock` / `Callout` / `Timeline`,
+  - **Concept breakdowns, comparisons & study aids:** `Compare`, `Matrix`, `Table`, `Tabs`, `Accordion`, `Tree`, `FlipCard`, `Quiz` (0ms local grading), `KeyValue`, `Checklist`,
+  - **Interactive explorations, calculators & follow-up chips:** `Slider` / `Segmented` / `Switch` / `Select` / `Input` / `ActionChips` + `Math` + `computed` + `visibleWhen`,
+  - **Quantitative metrics & 14 zero-dependency SVG charts:** `Grid` + `Metric` + `Progress` + `Chart` (`bar`/`stackedBar`/`horizontalBar`/`line`/`area`/`pie`/`donut`/`radar`/`scatter`/`heatmap`/`funnel`/`gauge`/`waterfall`/`treemap` + `thresholdKey`),
+  - **Montree host reading/writing primitives:** `Evidence` (clickable source-excerpt verify & highlight jump) and `DocPatchPreview` (one-click insert/proposal into the active Markdown/text editor).
+- **Minimal sequential JSONL example** (no `root`/`id`/`children` boilerplate needed for sequential blocks; add explicit `id`/`children` only for nested containers like `Grid`/`Tabs`/`Stepper`):
+  ```gen-ui
+  {"meta":{"title":"Compound Growth"}}
+  {"state":{"rate":8},"computed":{"years":"round(72 / rate)"}}
+  {"type":"Slider","props":{"id":"rate","label":"Annual rate","min":1,"max":20,"unit":"%"}}
+  {"type":"Metric","props":{"label":"Doubling time","value":"{{years}} yrs"}}
+  ```
+- **Borderless follow-up chips example** (end of a conceptual answer):
+  ```gen-ui
+  {"meta":{"chrome":"bare"}}
+  {"type":"ActionChips","props":{"items":[{"label":"Walk through a concrete example"},{"label":"Quiz me with 2 questions"}]}}
+  ```
+
+### 2. In-place edits & complex fallback (≤5%) — `montree_patch_ui` & `montree_render_ui`
+- **`montree_patch_ui`:** Preferred way to incrementally update any existing `inline-gen-ui-*` or `present-gen-ui-*` card in follow-up turns (`state`, `computed`, `upsertElements`, `removeElements`, `title`, `summary`) without resending the whole card.
+- **`montree_render_ui`:** Renders the exact same 34 components, but requires a full MCP tool round-trip and **blocks until the entire JSON finishes (non-streaming)**. Do **not** use it for ordinary new cards; reserve it only when a very large/nested spec benefits from server-side schema validation + self-heal hints, or when replacing an existing card slot via `targetId`.
+
+### 3. Custom interactive apps (~10–15%) — `montree_present(kind="react-artifact" | "html-artifact")`
+- **Characteristics:** Non-streaming offline single-file sandbox iframe with `react`, `react/jsx-runtime`, `react-dom/client`, 90+ `lucide-react` icons, theme CSS variables (`--bg`/`--fg`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--chart-1..5`), and `window.montreeArtifact` (`requestAnalysis`, `hostAction`, `callTool`, `updateModelContext`, `openLink`). Call directly with zero pre-fetch (`montree_present_guide` is optional reference only). No CDN, network, filesystem, or host API.
+- **Boundary:** Escalate here **only when the 34 declarative components cannot express it**—e.g., continuous algorithm/physics animations, freeform Canvas/SVG drawing or drag-and-drop, or bespoke multi-panel simulators. If the 34 declarative components express it cleanly, use inline ```` ```gen-ui ```` instead.
+
+### 4. Reader-bound presets & anchored diagrams (~5–10%) — `montree_present(kind="preset")` & `montree_generate_diagram`
+- **Characteristics:** Fixed templates tied to the open document's TOC, source-excerpt verification, and jump-to-highlight (still available when Generative UI is OFF):
+  - `preset="chapter-comparison"` (2–6 already-read chapters with verified excerpts and jump links),
+  - `preset="citation-guide"` (verified source citations with jump-to-text and follow-up analysis),
+  - `preset="reading-quiz"` (submits selections back to the thread for agent commentary instead of local auto-grading—prefer inline ```` ```gen-ui ```` `Quiz` for instant 0ms self-check),
+  - `preset="diagram"` (parameterized SVG diagrams; check `montree_diagram_guide(diagramType)` first) and `montree_generate_diagram` (interactive step-flow Mermaid card with text-highlight penetration—prefer inline ```` ```gen-ui ```` `Diagram` or standard ```` ```mermaid ```` for ordinary diagrams).
 
 Keep prose concise (2–3 takeaway sentences) after presenting an interactive card instead of duplicating its tables/numbers in Markdown. Simple factual questions still need only text. Claim a component exists only after tool success or complete inline spec.
 
