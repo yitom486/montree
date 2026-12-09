@@ -8,7 +8,9 @@ import {
 } from '@/lib/agent/reader-chat'
 import {
   MAX_MESSAGES_PER_THREAD,
+  canonicalRuntimeKey,
   type AcpChatThread,
+  type AcpPendingPermission,
   type AcpUiStore,
 } from './acp-types'
 
@@ -116,6 +118,72 @@ export function ensureActiveThreadForRuntime(
   }
   const fresh = createEmptyThread(undefined, runtimeId)
   return { threads: [fresh, ...state.threads], activeThreadId: fresh.id }
+}
+
+export function collectRunningThreadIds(
+  state: Pick<AcpUiStore, 'promptingByThread' | 'pendingPermissionsByThread'>,
+): Set<string> {
+  const ids = new Set<string>()
+  for (const [threadId, running] of Object.entries(state.promptingByThread ?? {})) {
+    if (running) ids.add(threadId)
+  }
+  for (const threadId of Object.keys(state.pendingPermissionsByThread ?? {})) {
+    ids.add(threadId)
+  }
+  return ids
+}
+
+export function resolvePendingPermissionForView(
+  pendingPermissionsByThread: Record<string, AcpPendingPermission>,
+  threads: Pick<AcpChatThread, 'id'>[],
+  activeThreadId: string,
+  selectedRuntimeId: string,
+  runtimeSessionId?: string | null,
+): AcpPendingPermission | null {
+  const liveThreadIds = new Set(threads.map((t) => t.id))
+  const direct = pendingPermissionsByThread[activeThreadId]
+  if (direct && liveThreadIds.has(activeThreadId)) return direct
+  const selectedRid = canonicalRuntimeKey(selectedRuntimeId)
+  for (const [tid, perm] of Object.entries(pendingPermissionsByThread)) {
+    if (!liveThreadIds.has(tid)) continue
+    if (perm.runtimeId && canonicalRuntimeKey(perm.runtimeId) !== selectedRid) continue
+    if (!perm.sessionId || (runtimeSessionId && perm.sessionId === runtimeSessionId)) {
+      return perm
+    }
+  }
+  return null
+}
+
+/**
+ * 精确修改指定线程（支持后台非活跃线程），绝不切换 `activeThreadId`。
+ * 若 `targetThreadId` 缺失或不存在则回退 `patchActiveThread`。
+ */
+export function patchThreadById(
+  state: Pick<AcpUiStore, 'threads' | 'activeThreadId'> & {
+    selectedRuntimeId?: string
+  },
+  targetThreadId: string | undefined,
+  patch: (thread: AcpChatThread) => AcpChatThread,
+): { threads: AcpChatThread[]; activeThreadId?: string } {
+  if (!targetThreadId || targetThreadId === state.activeThreadId) {
+    // 若显式指定了 targetThreadId 且它正好是当前活跃线程且存在，也只在未错位或显式指定时处理：
+    // 未指定 targetThreadId 时仍走 patchActiveThread（保留错位纠偏防线）。
+    if (!targetThreadId) {
+      return patchActiveThread(state, patch)
+    }
+  }
+  const exists = state.threads.some((t) => t.id === targetThreadId)
+  if (!exists) return { threads: state.threads }
+  const threads = state.threads.map((t) => {
+    if (t.id !== targetThreadId) return t
+    const owned = ensureOwnedChatThread(t)
+    const projected =
+      owned.feed.messages === t.messages ? t : { ...t, messages: owned.feed.messages }
+    const next = patch(projected)
+    updateOwnedChatThreadMessages(next, next.messages)
+    return next
+  })
+  return { threads }
 }
 
 export function patchActiveThread(

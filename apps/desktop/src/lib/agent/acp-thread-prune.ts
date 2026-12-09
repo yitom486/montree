@@ -27,8 +27,9 @@ export function isBlankThread(thread: {
  */
 export function pruneBlankThreads<T extends { id: string; messages: AcpChatMessage[] }>(
   threads: T[],
-  options?: { keepId?: string },
+  options?: { keepId?: string; keepIds?: ReadonlySet<string> },
 ): T[] {
   const keepId = options?.keepId
-  return threads.filter((t) => t.id === keepId || !isBlankThread(t))
+  const keepIds = options?.keepIds
+  return threads.filter((t) => t.id === keepId || keepIds?.has(t.id) || !isBlankThread(t))
 }

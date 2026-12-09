@@ -3,7 +3,7 @@ import { registerTypstHandlers } from './typst-handlers'
 import { registerTerminalHandlers } from './terminal-handlers'
 import { registerInlineCompletionHandlers } from './inline-completion-handlers'
 import { registerAcpWindowHandlers, withAcpWindow } from './acp-window-handlers'
-import { setDefaultPresentCacheDirResolver } from '../services/acp/acp-state'
+import { setDefaultPresentCacheDirResolver, setDefaultSessionJournalDirResolver } from '../services/acp/acp-state'
 import { registerAgentInspectionHandlers } from './agent-inspection-handlers'
 import { registerHtmlPreviewHandlers } from './html-preview-handlers'
 import { registerResourceSlotsHandlers } from './resource-slots-handlers'
@@ -585,6 +585,14 @@ export function registerIpcHandlers(): void {
       try {
         const userData = app.getPath('userData')
         return userData ? path.join(userData, 'present-cache') : null
+      } catch {
+        return null
+      }
+    })
+    setDefaultSessionJournalDirResolver(() => {
+      try {
+        const userData = app.getPath('userData')
+        return userData ? path.join(userData, 'agent-journal') : null
       } catch {
         return null
       }

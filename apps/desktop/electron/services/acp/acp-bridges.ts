@@ -22,11 +22,15 @@ import {
   acpState,
   broadcastSettleComplete,
   disarmSuppressSettle,
+  getAcpSessionJournal,
+  nextWindowPermissionRequestId,
+  nextWindowSnapshotRequestId,
   slideSuppressSettle,
   touchAcpSessionActivity,
   type AcpPermissionBridge,
   type AcpSnapshotBridge,
 } from './acp-state'
+import type { AcpAvailableCommandItem } from '../../../contracts/acp'
 
 /** 非 codex-acp 运行时的中性 preflight：无本地登录痕迹 → gate 走协议 authMethods 弹向导 */
 const NEUTRAL_AUTH_PREFLIGHT: AcpAuthPreflightResult = {
@@ -140,9 +144,31 @@ export async function handlePermissionRequest(
     return { outcome: 'cancelled' }
   }
 
-  acpState.permissionSeq += 1
-  const requestId = acpState.permissionSeq
+  const requestId = nextWindowPermissionRequestId()
   const sid = permSessionId?.trim() ? permSessionId : (acpState.sessionId ?? undefined)
+  const runtimeId = acpState.runtimeId ?? currentAcpContext().runtimeId ?? ''
+  const toolCall =
+    params.toolCall && typeof params.toolCall === 'object' && !Array.isArray(params.toolCall)
+      ? (params.toolCall as Record<string, unknown>)
+      : undefined
+  const summary =
+    typeof toolCall?.title === 'string' && toolCall.title.trim()
+      ? toolCall.title.trim()
+      : '工具调用'
+  acpState.lastActiveAt = Date.now()
+  if (runtimeId) {
+    acpState.pendingPermissions.set(requestId, {
+      requestId,
+      runtimeId,
+      ...(sid ? { sessionId: sid } : {}),
+      summary,
+      ...(toolCall ? { toolCall } : {}),
+      options: params.options,
+    })
+    if (sid) {
+      getAcpSessionJournal().setRunState(runtimeId, sid, 'awaiting_permission')
+    }
+  }
   try {
     const outcome = await acpState.permissionBridge({ requestId, sessionId: sid, params })
     console.info('[acp] permissionBridge 返回', { requestId, outcome })
@@ -150,6 +176,18 @@ export async function handlePermissionRequest(
   } catch (error) {
     console.error('[acp] permissionBridge 异常，cancelled', error)
     return { outcome: 'cancelled' }
+  } finally {
+    acpState.pendingPermissions.delete(requestId)
+    acpState.lastActiveAt = Date.now()
+    if (runtimeId && sid) {
+      const stillPrompting =
+        acpState.activePromptSessionId === sid || acpState.activePromptSessions.has(sid)
+      getAcpSessionJournal().setRunState(
+        runtimeId,
+        sid,
+        stillPrompting ? 'running' : 'idle',
+      )
+    }
   }
 }
 
@@ -193,8 +231,65 @@ export function emitSessionUpdate(params: Record<string, unknown>): void {
   forwardSessionUpdate(params, false)
 }
 
+function syncMainStateFromUpdate(sid: string, update: Record<string, unknown>): void {
+  const kind = typeof update.sessionUpdate === 'string' ? update.sessionUpdate : ''
+  if (
+    (kind === 'config_option_update' || kind === 'config_options_update') &&
+    Array.isArray(update.configOptions)
+  ) {
+    const parsed = parseSessionConfigOptions(update.configOptions, {
+      sessionId: sid || undefined,
+      dialect: acpState.dialect,
+    })
+    if (parsed.length > 0) {
+      acpState.configOptions = parsed
+    }
+    return
+  }
+  if (kind === 'current_mode_update' && typeof update.currentModeId === 'string' && update.currentModeId.trim()) {
+    const modeId = update.currentModeId.trim()
+    if (acpState.sessionModes) {
+      acpState.sessionModes = { ...acpState.sessionModes, currentModeId: modeId }
+    }
+    return
+  }
+  if (kind === 'available_commands_update' && Array.isArray(update.availableCommands)) {
+    const seen = new Set<string>()
+    const parsed: AcpAvailableCommandItem[] = []
+    for (const item of update.availableCommands) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+      if (!name || seen.has(name)) continue
+      seen.add(name)
+      const description = typeof rec.description === 'string' ? rec.description : ''
+      const inputObj = rec.input && typeof rec.input === 'object' ? (rec.input as Record<string, unknown>) : null
+      const hint = inputObj && typeof inputObj.hint === 'string' ? inputObj.hint : null
+      parsed.push({
+        name,
+        description,
+        ...(hint !== null ? { input: { hint } } : {}),
+      })
+    }
+    acpState.availableCommands = parsed
+  }
+}
+
 function broadcastSessionUpdate(sid: string, update: Record<string, unknown>): void {
-  const event: AcpSessionUpdateEvent = { sessionId: sid, update }
+  acpState.lastActiveAt = Date.now()
+  syncMainStateFromUpdate(sid, update)
+  const runtimeId = acpState.runtimeId ?? currentAcpContext().runtimeId ?? undefined
+  let seq: number | undefined
+  if (runtimeId && sid) {
+    const recorded = getAcpSessionJournal().append(runtimeId, sid, update)
+    seq = recorded.seq
+  }
+  const event: AcpSessionUpdateEvent & { runtimeId?: string; seq?: number } = {
+    sessionId: sid,
+    ...(runtimeId ? { runtimeId } : {}),
+    ...(seq !== undefined ? { seq } : {}),
+    update,
+  }
   for (const listener of acpState.sessionUpdateListeners) {
     try {
       listener(event)
@@ -454,7 +549,7 @@ export async function handleSnapshotRequest(
   }
   const callOptions = currentSnapshotCallOptions()
   callOptions?.signal?.throwIfAborted()
-  acpState.snapshotRequestSeq += 1
+  const requestId = nextWindowSnapshotRequestId()
   touchAcpSessionActivity()
   try {
     const onProgress = callOptions?.onProgress
@@ -464,7 +559,7 @@ export async function handleSnapshotRequest(
         }
       : undefined
     return await acpState.snapshotBridge({
-      requestId: acpState.snapshotRequestSeq,
+      requestId,
       resource,
       args,
       ...(callOptions?.signal ? { signal: callOptions.signal } : {}),

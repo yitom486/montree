@@ -1,4 +1,4 @@
-import { Archive, BookOpen, Code2, Columns2, Ellipsis, ExternalLink, GitBranch, LogOut, Minimize2, Plus, Plug, RotateCcw, Trash2 } from 'lucide-react'
+import { Archive, BookOpen, Code2, Columns2, Ellipsis, ExternalLink, GitBranch, LogOut, Minimize2, Plus, Plug, RotateCcw, Trash2, Unplug } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -53,6 +53,9 @@ export interface AgentHeaderOverflowMenuProps {
   onFork?: () => void
   rewindSupported?: boolean
   onRewind?: () => void
+  /** 当前存活（已连接/连接中/待认证）的后台运行时数量，> 1 时展示「断开全部」入口 */
+  connectedRuntimeCount?: number
+  onDisconnectAll?: () => void
 }
 
 export function AgentHeaderOverflowMenu({
@@ -79,6 +82,8 @@ export function AgentHeaderOverflowMenu({
   onFork,
   rewindSupported = false,
   onRewind,
+  connectedRuntimeCount = 0,
+  onDisconnectAll,
 }: AgentHeaderOverflowMenuProps) {
   return (
     <DropdownMenu>
@@ -177,6 +182,12 @@ export function AgentHeaderOverflowMenu({
           <DropdownMenuItem onClick={onFloatPanel}>
             <ExternalLink className="size-4" />
             切换为悬浮伴读小窗
+          </DropdownMenuItem>
+        ) : null}
+        {onDisconnectAll && connectedRuntimeCount > 1 ? (
+          <DropdownMenuItem onClick={onDisconnectAll}>
+            <Unplug className="size-4" />
+            断开全部后台 Agent ({connectedRuntimeCount})
           </DropdownMenuItem>
         ) : null}
         {logoutSupported && onLogout ? (

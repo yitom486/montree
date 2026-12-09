@@ -9,6 +9,7 @@ import {
   normalizeMontreeMcpCodeMode,
   type AcpAvailableCommandItem,
   type AcpForkMode,
+  type AcpLiveRuntimeSnapshot,
   type AcpSessionModesState,
   type AcpSteeringMode,
   type MontreeMcpCodeMode,
@@ -19,13 +20,55 @@ import {
   rememberPreferredConfig,
   type AcpPreferredConfigMap,
 } from '@/lib/agent/acp-config-preferences'
-import type { AcpProviderNoticeState, AcpSubagentState, AcpUiStore } from './acp-types'
-import { createEmptyThread, patchActiveThread } from './chat-helpers'
+import { parsePermissionOptions, toolCallIdFromPermission } from '@/lib/agent/acp-permission'
+import {
+  canonicalRuntimeKey,
+  createEmptyRuntimeSessionView,
+  findThreadForSession,
+  getRuntimeSessionView,
+  projectRuntimeView,
+  sessionSeqKey,
+  type AcpPendingPermission,
+  type AcpProviderNoticeState,
+  type AcpRuntimeSessionView,
+  type AcpSubagentState,
+  type AcpUiStore,
+} from './acp-types'
+import {
+  collectRunningThreadIds,
+  createEmptyThread,
+  patchActiveThread,
+  patchThreadById,
+  resolvePendingPermissionForView,
+} from './chat-helpers'
 import { getOwnedChatSessionStore } from '@/lib/agent/chat-session-owner'
-import { reconcileOwnedChatThreadMetadata } from '@/lib/agent/chat-session-authority'
+import { findOwnedChatThread, reconcileOwnedChatThreadMetadata } from '@/lib/agent/chat-session-authority'
+
+function updateRuntimeSlice(
+  s: AcpUiStore,
+  runtimeId: string | undefined,
+  updater: (prev: AcpRuntimeSessionView) => AcpRuntimeSessionView,
+): Partial<AcpUiStore> | AcpUiStore {
+  const rid = canonicalRuntimeKey(runtimeId ?? s.selectedRuntimeId)
+  const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
+  const prev = getRuntimeSessionView(s, rid)
+  const next = updater(prev)
+  if (next === prev) return s
+  const runtimeStates = { ...s.runtimeStates, [rid]: next }
+  if (rid === selectedRid) {
+    return {
+      runtimeStates,
+      ...projectRuntimeView(next),
+    }
+  }
+  return { runtimeStates }
+}
 
 export interface SessionSlice {
   selectedRuntimeId: string
+  runtimeStates: Record<string, AcpRuntimeSessionView>
+  promptingByThread: Record<string, boolean>
+  lastSeenSeqBySession: Record<string, number>
   status: AcpConnectionStatus
   sessionId: string | null
   statusError?: string
@@ -75,35 +118,50 @@ export interface SessionSlice {
   setSelectedRuntimeId: (id: string) => void
   setPreferCodexAcpBridge: (enabled: boolean) => void
   adoptDetectedDefaultRuntime: (id: string) => void
-  setStatus: (status: AcpConnectionStatus, errorMessage?: string, errorCode?: AppErrorCode) => void
-  setSession: (sessionId: string | null, configOptions?: AcpConfigOption[]) => void
-  setPromptMode: (mode: AcpPromptMode, reason?: string) => void
-  setConfigOptions: (options: AcpConfigOption[]) => void
-  setSessionModes: (modes: AcpSessionModesState | null) => void
-  updateCurrentModeId: (modeId: string) => void
-  setAvailableCommands: (commands: AcpAvailableCommandItem[]) => void
-  setPromptCapabilities: (caps: AcpPromptCapabilities) => void
-  setCodeModeSupported: (supported: boolean) => void
-  setV1Capabilities: (caps: {
-    logout?: boolean
-    listSessions?: boolean
-    deleteSession?: boolean
-    steering?: AcpSteeringMode
-    compaction?: boolean
-    compactionInstructions?: boolean
-    fork?: AcpForkMode
-    rewind?: boolean
-    quota?: boolean
-  }) => void
-  setProviderNotice: (notice: AcpProviderNoticeState | null) => void
-  dismissProviderNotice: () => void
-  upsertSubagent: (entry: AcpSubagentState) => void
-  clearCompletedSubagents: () => void
-  setThreadGoal: (goal: string | null) => void
+  setStatus: (
+    status: AcpConnectionStatus,
+    errorMessage?: string,
+    errorCode?: AppErrorCode,
+    runtimeId?: string,
+  ) => void
+  setSession: (
+    sessionId: string | null,
+    configOptions?: AcpConfigOption[],
+    runtimeId?: string,
+    threadId?: string,
+  ) => void
+  setPromptMode: (mode: AcpPromptMode, reason?: string, runtimeId?: string) => void
+  setConfigOptions: (options: AcpConfigOption[], runtimeId?: string) => void
+  setSessionModes: (modes: AcpSessionModesState | null, runtimeId?: string) => void
+  updateCurrentModeId: (modeId: string, runtimeId?: string) => void
+  setAvailableCommands: (commands: AcpAvailableCommandItem[], runtimeId?: string) => void
+  setPromptCapabilities: (caps: AcpPromptCapabilities, runtimeId?: string) => void
+  setCodeModeSupported: (supported: boolean, runtimeId?: string) => void
+  setV1Capabilities: (
+    caps: {
+      logout?: boolean
+      listSessions?: boolean
+      deleteSession?: boolean
+      steering?: AcpSteeringMode
+      compaction?: boolean
+      compactionInstructions?: boolean
+      fork?: AcpForkMode
+      rewind?: boolean
+      quota?: boolean
+    },
+    runtimeId?: string,
+  ) => void
+  setProviderNotice: (notice: AcpProviderNoticeState | null, runtimeId?: string) => void
+  dismissProviderNotice: (runtimeId?: string) => void
+  upsertSubagent: (entry: AcpSubagentState, runtimeId?: string) => void
+  clearCompletedSubagents: (runtimeId?: string) => void
+  setThreadGoal: (goal: string | null, runtimeId?: string) => void
+  hydrateLiveRuntimes: (snapshots: AcpLiveRuntimeSnapshot[]) => void
+  recordSessionSeq: (runtimeId: string, sessionId: string, seq: number) => boolean
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
-  setPrompting: (prompting: boolean) => void
+  setPrompting: (prompting: boolean, threadId?: string) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (
     runtimeId: string,
@@ -129,6 +187,9 @@ export const createSessionSlice: StateCreator<
   SessionSlice
 > = (set, get) => ({
   selectedRuntimeId: DEFAULT_ACP_RUNTIME_ID,
+  runtimeStates: {},
+  promptingByThread: {},
+  lastSeenSeqBySession: {},
   status: 'disconnected',
   sessionId: null,
   statusError: undefined,
@@ -175,6 +236,14 @@ export const createSessionSlice: StateCreator<
     set((s) => {
       if (s.selectedRuntimeId === id) return { runtimeSelectionExplicit: true }
 
+      // 快照离开中的运行时状态，确保后台保活运行时信息完整保留不丢失
+      const prevRid = canonicalRuntimeKey(s.selectedRuntimeId)
+      const prevView = getRuntimeSessionView(s, prevRid)
+      const runtimeStates: Record<string, AcpRuntimeSessionView> = {
+        ...s.runtimeStates,
+        [prevRid]: prevView,
+      }
+
       // 寻找目标 Agent 下的已有线程列表，同时保证工作区亲和性（优先匹配当前工作区）
       const wsMatching = s.threads.filter(
         (t) =>
@@ -194,38 +263,30 @@ export const createSessionSlice: StateCreator<
         activeThreadId = fresh.id
       }
 
+      const nextView = runtimeStates[id] ?? createEmptyRuntimeSessionView(id)
+      const nextTurnSettled = findOwnedChatThread(pkg, activeThreadId)?.feed.turnSettled ?? false
+
       return {
         selectedRuntimeId: id,
         runtimeSelectionExplicit: true,
+        runtimeStates,
         threads,
         activeThreadId,
-        prompting: false,
-        pendingPermission: null,
-        // 切换 Agent 后立即清空旧 Agent 遗留的模型选项与能力缓存（含横杠目录）
-        configOptions: [],
-        sessionModes: null,
-        availableCommands: [],
-        promptCapabilities: {},
-        codeModeSupported: false,
-        logoutSupported: false,
-        listSessionsSupported: false,
-        deleteSessionSupported: false,
-        steeringMode: 'queue',
-        compactionSupported: false,
-        compactionInstructionsSupported: false,
-        forkMode: false,
-        rewindSupported: false,
-        quotaSupported: false,
-        providerNotice: null,
-        activeSubagents: [],
-        threadGoal: null,
-        modelCatalogByRuntime: {},
-        // 连接模式随新连接重裁，未确认前回落兼容（防旧 native 标记串到新会话）
-        sessionPromptMode: 'compatibility',
-        sessionPromptModeReason: undefined,
+        turnSettled: nextTurnSettled,
+        prompting: Boolean(s.promptingByThread[activeThreadId]),
+        pendingPermission: resolvePendingPermissionForView(
+          s.pendingPermissionsByThread,
+          threads,
+          activeThreadId,
+          id,
+          nextView.sessionId,
+        ),
+        ...projectRuntimeView(nextView),
       }
     })
-    reconcileOwnedChatThreadMetadata(pkg, get())
+    reconcileOwnedChatThreadMetadata(pkg, get(), {
+      skipFreezeThreadIds: collectRunningThreadIds(get()),
+    })
   },
 
   setPreferCodexAcpBridge: (enabled) => set({ preferCodexAcpBridge: enabled === true }),
@@ -234,141 +295,396 @@ export const createSessionSlice: StateCreator<
     const id = normalizeAcpRuntimeId(rawId) || DEFAULT_ACP_RUNTIME_ID
     const current = get()
     if (current.runtimeSelectionExplicit || current.preferCodexAcpBridge) return
-    if (current.selectedRuntimeId === id) return
+    const prevSelectedRid = canonicalRuntimeKey(current.selectedRuntimeId)
+    if (prevSelectedRid === canonicalRuntimeKey(id)) return
+    const selectedView = getRuntimeSessionView(current, prevSelectedRid)
+    if (selectedView.status !== 'disconnected' || selectedView.sessionId) return
     const activeThread = current.threads.find((t) => t.id === current.activeThreadId)
     if (activeThread) {
       const hasMessages = activeThread.messages.some((m) => m.role !== 'system')
-      const hasBoundSession = Boolean(activeThread.agentSessionIds?.[DEFAULT_ACP_RUNTIME_ID]?.trim())
+      const hasBoundSession = Object.values(activeThread.agentSessionIds ?? {}).some((sid) =>
+        Boolean(sid?.trim()),
+      )
       if (hasMessages || hasBoundSession) return
     }
     const pkg = getOwnedChatSessionStore()
     set((s) => {
-      if (s.runtimeSelectionExplicit || s.preferCodexAcpBridge || s.selectedRuntimeId === id) return s
+      const curSelectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
+      const curView = getRuntimeSessionView(s, curSelectedRid)
+      if (
+        s.runtimeSelectionExplicit ||
+        s.preferCodexAcpBridge ||
+        curSelectedRid === canonicalRuntimeKey(id) ||
+        curView.status !== 'disconnected' ||
+        curView.sessionId
+      ) {
+        return s
+      }
       return {
         selectedRuntimeId: id,
         threads: s.threads.map((t) =>
           t.id === s.activeThreadId &&
-          (normalizeAcpRuntimeId(t.runtimeId) || DEFAULT_ACP_RUNTIME_ID) === DEFAULT_ACP_RUNTIME_ID
+          canonicalRuntimeKey(t.runtimeId) === curSelectedRid
             ? { ...t, runtimeId: id }
             : t,
         ),
       }
     })
-    reconcileOwnedChatThreadMetadata(pkg, get())
+    reconcileOwnedChatThreadMetadata(pkg, get(), {
+      skipFreezeThreadIds: collectRunningThreadIds(get()),
+    })
   },
 
-  setStatus: (status, errorMessage, errorCode) =>
-    set({
-      status,
-      statusError: errorMessage,
-      statusErrorCode: errorCode,
-      ...(status === 'connected'
-        ? { statusError: undefined, statusErrorCode: undefined }
-        : {}),
-      ...(status === 'disconnected' || status === 'error'
+  setStatus: (status, errorMessage, errorCode, runtimeId) =>
+    set((s) => {
+      const explicitRuntime = runtimeId !== undefined && runtimeId.trim().length > 0
+      const rid = canonicalRuntimeKey(runtimeId ?? s.selectedRuntimeId)
+      const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
+      const prev = getRuntimeSessionView(s, rid)
+
+      const isTerminal = status === 'disconnected' || status === 'error'
+      const nextView: AcpRuntimeSessionView = isTerminal
         ? {
-            prompting: false,
-            pendingPermission: null,
-            promptCapabilities: {},
-            codeModeSupported: false,
-            logoutSupported: false,
-            listSessionsSupported: false,
-            deleteSessionSupported: false,
-            steeringMode: 'queue' as AcpSteeringMode,
-            compactionSupported: false,
-            compactionInstructionsSupported: false,
-            forkMode: false as AcpForkMode,
-            rewindSupported: false,
-            quotaSupported: false,
-            providerNotice: null,
-            activeSubagents: [],
-            threadGoal: null,
-            configOptions: [],
-            sessionModes: null,
-            availableCommands: [],
-            modelCatalogByRuntime: {},
-            sessionPromptMode: 'compatibility' as AcpPromptMode,
-            sessionPromptModeReason: undefined,
+            ...createEmptyRuntimeSessionView(rid),
+            status,
+            statusError: errorMessage,
+            statusErrorCode: errorCode,
           }
-        : {}),
+        : {
+            ...prev,
+            status,
+            statusError: status === 'connected' ? undefined : errorMessage,
+            statusErrorCode: status === 'connected' ? undefined : errorCode,
+          }
+
+      const runtimeStates = { ...s.runtimeStates, [rid]: nextView }
+
+      if (!isTerminal) {
+        return rid === selectedRid
+          ? { runtimeStates, ...projectRuntimeView(nextView) }
+          : { runtimeStates }
+      }
+
+      // 仅清理归属该运行时的运行态与待审批，绝不误伤后台其他运行时
+      const threadRuntimeById = new Map(
+        s.threads.map((t) => [t.id, canonicalRuntimeKey(t.runtimeId)]),
+      )
+      const nextPromptingByThread: Record<string, boolean> = {}
+      for (const [tid, running] of Object.entries(s.promptingByThread)) {
+        if (!running) continue
+        const tRid = threadRuntimeById.get(tid)
+        if (tRid === rid || (!explicitRuntime && tid === s.activeThreadId)) continue
+        nextPromptingByThread[tid] = true
+      }
+
+      const nextPendingByThread: Record<string, AcpPendingPermission> = {}
+      for (const [tid, perm] of Object.entries(s.pendingPermissionsByThread)) {
+        const permRid = perm.runtimeId
+          ? canonicalRuntimeKey(perm.runtimeId)
+          : threadRuntimeById.get(tid)
+        if (permRid === rid || (!explicitRuntime && (!perm.runtimeId || tid === s.activeThreadId))) {
+          continue
+        }
+        nextPendingByThread[tid] = perm
+      }
+
+      let nextModelCatalog = s.modelCatalogByRuntime
+      if (!explicitRuntime) {
+        nextModelCatalog = {}
+      } else if (rid in s.modelCatalogByRuntime) {
+        const copy = { ...s.modelCatalogByRuntime }
+        delete copy[rid]
+        nextModelCatalog = copy
+      }
+
+      const activeView = rid === selectedRid ? nextView : getRuntimeSessionView(s, selectedRid)
+      return {
+        runtimeStates,
+        promptingByThread: nextPromptingByThread,
+        pendingPermissionsByThread: nextPendingByThread,
+        modelCatalogByRuntime: nextModelCatalog,
+        prompting: Boolean(nextPromptingByThread[s.activeThreadId]),
+        pendingPermission: resolvePendingPermissionForView(
+          nextPendingByThread,
+          s.threads,
+          s.activeThreadId,
+          selectedRid,
+          activeView.sessionId,
+        ),
+        ...(rid === selectedRid ? projectRuntimeView(nextView) : {}),
+      }
     }),
 
-  setSession: (sessionId, configOptions) =>
-    set((s) => ({
-      sessionId,
-      ...(configOptions ? { configOptions } : {}),
-      // 仅在拿到有效 session 时写入 thread；断开时按运行时保留以便恢复
-      ...(sessionId
-        ? patchActiveThread(s, (t) => ({
+  setSession: (sessionId, configOptions, runtimeId, threadId) =>
+    set((s) => {
+      const rid = canonicalRuntimeKey(runtimeId ?? s.selectedRuntimeId)
+      const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
+      const prev = getRuntimeSessionView(s, rid)
+      const nextView: AcpRuntimeSessionView = {
+        ...prev,
+        sessionId,
+        ...(sessionId ? { workspaceRoot: s.currentWorkspaceRoot ?? null } : {}),
+        ...(configOptions ? { configOptions } : {}),
+      }
+      const runtimeStates = { ...s.runtimeStates, [rid]: nextView }
+
+      let threadPatch: { threads: AcpUiStore['threads']; activeThreadId?: string } = {
+        threads: s.threads,
+      }
+      if (sessionId) {
+        if (threadId) {
+          threadPatch = patchThreadById(s, threadId, (t) => ({
             ...t,
             agentSessionIds: {
               ...(t.agentSessionIds ?? {}),
-              [s.selectedRuntimeId]: sessionId,
+              [rid]: sessionId,
             },
             updatedAt: Date.now(),
           }))
-        : {}),
-    })),
-
-  setConfigOptions: (options) => set({ configOptions: options }),
-  setSessionModes: (modes) => set({ sessionModes: modes }),
-  updateCurrentModeId: (modeId) =>
-    set((s) => {
-      if (!s.sessionModes) return s
-      if (s.sessionModes.currentModeId === modeId) return s
-      return { sessionModes: { ...s.sessionModes, currentModeId: modeId } }
-    }),
-  setAvailableCommands: (commands) => set({ availableCommands: commands }),
-  setPromptMode: (mode, reason) =>
-    set((s) => {
-      if (s.sessionPromptMode === mode && s.sessionPromptModeReason === reason) return s
-      return { sessionPromptMode: mode, sessionPromptModeReason: reason }
-    }),
-  setPromptCapabilities: (caps) => set({ promptCapabilities: caps }),
-  setCodeModeSupported: (supported) => set({ codeModeSupported: supported === true }),
-  setV1Capabilities: (caps) =>
-    set({
-      logoutSupported: caps.logout === true,
-      listSessionsSupported: caps.listSessions === true,
-      deleteSessionSupported: caps.deleteSession === true,
-      steeringMode: caps.steering === 'inject' ? 'inject' : 'queue',
-      compactionSupported: caps.compaction === true,
-      compactionInstructionsSupported: caps.compactionInstructions === true,
-      forkMode: caps.fork === 'checkpoint' || caps.fork === 'tip' ? caps.fork : false,
-      rewindSupported: caps.rewind === true,
-      quotaSupported: caps.quota === true,
-    }),
-  setProviderNotice: (notice) => set({ providerNotice: notice }),
-  dismissProviderNotice: () => set({ providerNotice: null }),
-  upsertSubagent: (entry) =>
-    set((s) => {
-      const idx = s.activeSubagents.findIndex((item) => item.agentId === entry.agentId)
-      const next = [...s.activeSubagents]
-      if (idx >= 0) {
-        const prev = next[idx]!
-        next[idx] = {
-          ...prev,
-          ...entry,
-          label: entry.label ?? prev.label,
+        } else if (rid === selectedRid) {
+          threadPatch = patchActiveThread(s, (t) => ({
+            ...t,
+            agentSessionIds: {
+              ...(t.agentSessionIds ?? {}),
+              [rid]: sessionId,
+            },
+            updatedAt: Date.now(),
+          }))
+        } else {
+          // 后台运行时拿到 sessionId：只更新该运行时最新线程，不切 activeThreadId
+          const targetThread = [...s.threads]
+            .filter((t) => canonicalRuntimeKey(t.runtimeId) === rid)
+            .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+          if (targetThread) {
+            threadPatch = patchThreadById(s, targetThread.id, (t) => ({
+              ...t,
+              agentSessionIds: {
+                ...(t.agentSessionIds ?? {}),
+                [rid]: sessionId,
+              },
+              updatedAt: Date.now(),
+            }))
+          }
         }
-      } else {
-        next.push(entry)
       }
+
       return {
-        activeSubagents: next
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-          .slice(0, 8),
+        runtimeStates,
+        ...(rid === selectedRid ? projectRuntimeView(nextView) : {}),
+        ...(sessionId ? threadPatch : {}),
       }
     }),
-  clearCompletedSubagents: () =>
+
+  setConfigOptions: (options, runtimeId) =>
+    set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, configOptions: options }))),
+  setSessionModes: (modes, runtimeId) =>
+    set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, sessionModes: modes }))),
+  updateCurrentModeId: (modeId, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => {
+        if (!prev.sessionModes) return prev
+        if (prev.sessionModes.currentModeId === modeId) return prev
+        return { ...prev, sessionModes: { ...prev.sessionModes, currentModeId: modeId } }
+      }),
+    ),
+  setAvailableCommands: (commands, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, availableCommands: commands })),
+    ),
+  setPromptMode: (mode, reason, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => {
+        if (prev.sessionPromptMode === mode && prev.sessionPromptModeReason === reason) return prev
+        return { ...prev, sessionPromptMode: mode, sessionPromptModeReason: reason }
+      }),
+    ),
+  setPromptCapabilities: (caps, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, promptCapabilities: caps })),
+    ),
+  setCodeModeSupported: (supported, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => ({
+        ...prev,
+        codeModeSupported: supported === true,
+      })),
+    ),
+  setV1Capabilities: (caps, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => ({
+        ...prev,
+        logoutSupported: caps.logout === true,
+        listSessionsSupported: caps.listSessions === true,
+        deleteSessionSupported: caps.deleteSession === true,
+        steeringMode: caps.steering === 'inject' ? 'inject' : 'queue',
+        compactionSupported: caps.compaction === true,
+        compactionInstructionsSupported: caps.compactionInstructions === true,
+        forkMode: caps.fork === 'checkpoint' || caps.fork === 'tip' ? caps.fork : false,
+        rewindSupported: caps.rewind === true,
+        quotaSupported: caps.quota === true,
+      })),
+    ),
+  setProviderNotice: (notice, runtimeId) =>
+    set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, providerNotice: notice }))),
+  dismissProviderNotice: (runtimeId) =>
+    set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, providerNotice: null }))),
+  upsertSubagent: (entry, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => {
+        const idx = prev.activeSubagents.findIndex((item) => item.agentId === entry.agentId)
+        const next = [...prev.activeSubagents]
+        if (idx >= 0) {
+          const existing = next[idx]!
+          next[idx] = {
+            ...existing,
+            ...entry,
+            label: entry.label ?? existing.label,
+          }
+        } else {
+          next.push(entry)
+        }
+        return {
+          ...prev,
+          activeSubagents: next.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8),
+        }
+      }),
+    ),
+  clearCompletedSubagents: (runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => ({
+        ...prev,
+        activeSubagents: prev.activeSubagents.filter((item) => item.state === 'running'),
+      })),
+    ),
+  setThreadGoal: (goal, runtimeId) =>
+    set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, threadGoal: goal }))),
+
+  hydrateLiveRuntimes: (snapshots) =>
+    set((s) => {
+      const nextRuntimeStates: Record<string, AcpRuntimeSessionView> = { ...s.runtimeStates }
+      const nextModelCatalog: Record<string, string[]> = { ...s.modelCatalogByRuntime }
+      const nextPromptingByThread: Record<string, boolean> = { ...s.promptingByThread }
+      const nextPendingByThread: Record<string, AcpPendingPermission> = {
+        ...s.pendingPermissionsByThread,
+      }
+      const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
+
+      for (const snap of snapshots) {
+        const rid = canonicalRuntimeKey(snap.runtimeId)
+        const base = nextRuntimeStates[rid] ?? createEmptyRuntimeSessionView(rid)
+        const caps = snap.v1Capabilities
+        const view: AcpRuntimeSessionView = {
+          ...base,
+          runtimeId: rid,
+          workspaceRoot: snap.workspaceRoot,
+          status: snap.status,
+          sessionId: snap.sessionId,
+          statusError: snap.errorMessage,
+          statusErrorCode: undefined,
+          configOptions: snap.configOptions ?? [],
+          sessionModes: snap.sessionModes ?? null,
+          availableCommands: snap.availableCommands ?? [],
+          promptCapabilities: snap.promptCapabilities ?? {},
+          codeModeSupported: snap.codeModeSupported === true,
+          logoutSupported: caps?.logout === true,
+          listSessionsSupported: caps?.listSessions === true,
+          deleteSessionSupported: caps?.deleteSession === true,
+          steeringMode: caps?.steering === 'inject' ? 'inject' : 'queue',
+          compactionSupported: caps?.compaction === true,
+          compactionInstructionsSupported: caps?.compactionInstructions === true,
+          forkMode: caps?.fork === 'checkpoint' || caps?.fork === 'tip' ? caps.fork : false,
+          rewindSupported: caps?.rewind === true,
+          quotaSupported: caps?.quota === true,
+          sessionPromptMode: snap.promptMode ?? 'compatibility',
+          sessionPromptModeReason: snap.promptModeReason,
+        }
+        nextRuntimeStates[rid] = view
+
+        if (snap.modelCatalog && snap.modelCatalog.length > 0) {
+          nextModelCatalog[rid] = [...snap.modelCatalog]
+        }
+
+        // 先按该运行时重建运行态：活跃 prompt 的线程置 true
+        const runtimeThreads = s.threads.filter((t) => canonicalRuntimeKey(t.runtimeId) === rid)
+        for (const t of runtimeThreads) {
+          delete nextPromptingByThread[t.id]
+        }
+        for (const activeSid of snap.activePromptSessionIds ?? []) {
+          const found = findThreadForSession(s.threads, activeSid, rid, s.activeThreadId)
+          if (found) {
+            nextPromptingByThread[found.thread.id] = true
+          } else if (rid === selectedRid) {
+            nextPromptingByThread[s.activeThreadId] = true
+          }
+        }
+
+        // 恢复主进程仍挂起的工具审批
+        for (const perm of snap.pendingPermissions ?? []) {
+          const found = perm.sessionId
+            ? findThreadForSession(s.threads, perm.sessionId, rid, s.activeThreadId)
+            : null
+          const tid =
+            found?.thread.id ??
+            (rid === selectedRid ? s.activeThreadId : runtimeThreads[0]?.id)
+          if (!tid) continue
+          nextPendingByThread[tid] = {
+            requestId: perm.requestId,
+            runtimeId: rid,
+            sessionId: perm.sessionId,
+            toolCallId: toolCallIdFromPermission(perm.toolCall),
+            summary: perm.summary,
+            options: parsePermissionOptions(perm.options),
+            toolCall: perm.toolCall,
+          }
+        }
+      }
+
+      const activeView = nextRuntimeStates[selectedRid] ?? getRuntimeSessionView(s, selectedRid)
+      return {
+        runtimeStates: nextRuntimeStates,
+        modelCatalogByRuntime: nextModelCatalog,
+        promptingByThread: nextPromptingByThread,
+        pendingPermissionsByThread: nextPendingByThread,
+        prompting: Boolean(nextPromptingByThread[s.activeThreadId]),
+        pendingPermission: resolvePendingPermissionForView(
+          nextPendingByThread,
+          s.threads,
+          s.activeThreadId,
+          selectedRid,
+          activeView.sessionId,
+        ),
+        ...projectRuntimeView(activeView),
+      }
+    }),
+
+  recordSessionSeq: (runtimeId, sessionId, seq) => {
+    if (!sessionId || !Number.isFinite(seq) || seq <= 0) return true
+    const key = sessionSeqKey(runtimeId, sessionId)
+    const prev = get().lastSeenSeqBySession[key] ?? 0
+    if (seq <= prev) return false
     set((s) => ({
-      activeSubagents: s.activeSubagents.filter((item) => item.state === 'running'),
-    })),
-  setThreadGoal: (goal) => set({ threadGoal: goal }),
+      lastSeenSeqBySession: { ...s.lastSeenSeqBySession, [key]: seq },
+    }))
+    return true
+  },
+
   setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),
   setGenerativeUiEnabled: (enabled) => set({ generativeUiEnabled: normalizeMontreeGenerativeUiEnabled(enabled) }),
   setAntigravityTrustMontreeMcp: (enabled) => set({ antigravityTrustMontreeMcp: enabled }),
-  setPrompting: (prompting) => set({ prompting }),
+  setPrompting: (prompting, threadId) =>
+    set((s) => {
+      const tid = threadId ?? s.activeThreadId
+      const nextMap = { ...s.promptingByThread }
+      if (prompting) {
+        nextMap[tid] = true
+      } else {
+        delete nextMap[tid]
+      }
+      return {
+        promptingByThread: nextMap,
+        ...(tid === s.activeThreadId ? { prompting } : {}),
+      }
+    }),
   setModelCatalog: (runtimeId, catalog) =>
     set((s) => {
       const rid = runtimeId.trim()

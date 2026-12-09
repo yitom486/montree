@@ -1,5 +1,6 @@
 import { ChevronRight, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
+import type { AcpConnectionStatus } from '@yitom/contracts'
 import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -14,10 +15,17 @@ import {
 } from '@/lib/agent/acp-runtimes'
 import { cn } from '@/lib/utils'
 
+export interface RuntimeLiveIndicator {
+  status: AcpConnectionStatus
+  runningCount: number
+  pendingApprovalCount: number
+}
+
 interface AgentRuntimeMenuGroupsProps {
   catalog: MontreeRuntimeCatalog
   selectedRuntimeId: string
   connected?: boolean
+  runtimeIndicators?: Record<string, RuntimeLiveIndicator>
   refreshing?: boolean
   headerLabel?: string
   onRefresh?: () => void
@@ -28,12 +36,21 @@ function RuntimeRadioRow({
   runtime,
   selectedRuntimeId,
   connected,
+  indicator,
 }: {
   runtime: MontreeAcpRuntimeView
   selectedRuntimeId: string
   connected?: boolean
+  indicator?: RuntimeLiveIndicator
 }) {
   const badge = formatAcpAvailabilityBadge(runtime)
+  const isConnected = indicator
+    ? indicator.status === 'connected'
+    : Boolean(connected && runtime.id === selectedRuntimeId)
+  const isSelected = runtime.id === selectedRuntimeId
+  const hasApproval = (indicator?.pendingApprovalCount ?? 0) > 0
+  const isRunning = (indicator?.runningCount ?? 0) > 0
+
   return (
     <DropdownMenuRadioItem
       value={runtime.id}
@@ -42,7 +59,24 @@ function RuntimeRadioRow({
     >
       <span className="truncate">{runtime.name}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        {badge ? (
+        {hasApproval ? (
+          <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
+            待审批
+          </span>
+        ) : isRunning ? (
+          <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-medium text-sky-700 dark:text-sky-400">
+            <span className="size-1.5 animate-pulse rounded-full bg-sky-500 motion-reduce:animate-none" />
+            运行中
+          </span>
+        ) : indicator?.status === 'connecting' ? (
+          <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
+            连接中
+          </span>
+        ) : indicator?.status === 'awaiting_auth' ? (
+          <span className="rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-medium text-sky-700 dark:text-sky-400">
+            待认证
+          </span>
+        ) : badge ? (
           <span
             className={cn(
               'rounded px-1 py-0.5 text-[9px] font-medium',
@@ -56,8 +90,14 @@ function RuntimeRadioRow({
             {badge.label}
           </span>
         ) : null}
-        {connected && runtime.id === selectedRuntimeId ? (
-          <span className="size-1.5 rounded-full bg-emerald-500" />
+        {isConnected ? (
+          <span
+            title={isSelected ? '已连接' : '后台保活中'}
+            className={cn(
+              'size-1.5 rounded-full bg-emerald-500',
+              !isSelected && 'opacity-75',
+            )}
+          />
         ) : null}
       </span>
     </DropdownMenuRadioItem>
@@ -73,6 +113,7 @@ export function AgentRuntimeMenuGroups({
   catalog,
   selectedRuntimeId,
   connected,
+  runtimeIndicators,
   refreshing,
   headerLabel = '本机可用',
   onRefresh,
@@ -113,6 +154,7 @@ export function AgentRuntimeMenuGroups({
               runtime={rt}
               selectedRuntimeId={selectedRuntimeId}
               connected={connected}
+              indicator={runtimeIndicators?.[rt.id]}
             />
           ))
         ) : (
@@ -148,6 +190,7 @@ export function AgentRuntimeMenuGroups({
                     runtime={rt}
                     selectedRuntimeId={selectedRuntimeId}
                     connected={connected}
+                    indicator={runtimeIndicators?.[rt.id]}
                   />
                 ))
               : null}

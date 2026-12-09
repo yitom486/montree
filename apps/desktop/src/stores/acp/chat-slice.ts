@@ -33,16 +33,61 @@ import type { MarkProposalStatus } from '@montree/annotations'
 import type { AcpAvailableCommandItem } from '../../../contracts/acp'
 import {
   MAX_THREADS,
+  canonicalRuntimeKey,
+  createEmptyRuntimeSessionView,
+  getRuntimeSessionView,
+  projectRuntimeView,
   type AcpChatThread,
+  type AcpRuntimeSessionView,
   type AcpUiStore,
 } from './acp-types'
 import {
   attachPendingMarkProposals,
+  collectRunningThreadIds,
   createEmptyThread,
   newId,
   patchActiveThread,
+  patchThreadById,
+  resolvePendingPermissionForView,
   titleFromMessages,
 } from './chat-helpers'
+
+function parseIncomingConfigOptions(raw: unknown): AcpConfigOption[] {
+  if (!Array.isArray(raw)) return []
+  const result: AcpConfigOption[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const configId =
+      typeof rec.configId === 'string' && rec.configId.trim()
+        ? rec.configId.trim()
+        : typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : ''
+    if (!configId) continue
+    const name = typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : configId
+    const type: AcpConfigOption['type'] = rec.type === 'boolean' ? 'boolean' : 'select'
+    const currentValue =
+      typeof rec.currentValue === 'string' || typeof rec.currentValue === 'boolean'
+        ? rec.currentValue
+        : undefined
+    const category = typeof rec.category === 'string' ? rec.category : undefined
+    const description = typeof rec.description === 'string' ? rec.description : undefined
+    const options = Array.isArray(rec.options)
+      ? (rec.options as AcpConfigOption['options'])
+      : undefined
+    result.push({
+      configId,
+      name,
+      type,
+      ...(category !== undefined ? { category } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(currentValue !== undefined ? { currentValue } : {}),
+      ...(options !== undefined ? { options } : {}),
+    })
+  }
+  return result
+}
 
 function freezeLightMessages(thread: AcpChatThread): AcpChatMessage[] {
   return dispatchOwnedChatEvent(thread, { type: 'freeze-light' }).messages
@@ -72,23 +117,27 @@ export interface ChatSlice {
   chatScrollByThread: Record<string, ChatScrollState>
 
   setHistoryOpen: (open: boolean) => void
-  appendUserMessage: (text: string, attachments?: AcpMessageAttachment[]) => void
-  appendSystemMessage: (text: string) => void
-  beginAgentReply: () => void
+  appendUserMessage: (
+    text: string,
+    attachments?: AcpMessageAttachment[],
+    threadId?: string,
+  ) => void
+  appendSystemMessage: (text: string, threadId?: string) => void
+  beginAgentReply: (threadId?: string) => void
   clearMessages: () => void
-  finishStreaming: () => void
-  freezeSettledStreaming: () => void
+  finishStreaming: (threadId?: string) => void
+  freezeSettledStreaming: (threadId?: string) => void
   /**
    * 用户/服务端确认取消后调用：把仍在进行的工具调用显式标 cancelled。
    * 与收尾冻结配合——取消走 cancelled，未获知结果的残留走展示层“状态未知”。
    */
-  cancelActiveTools: () => void
+  cancelActiveTools: (threadId?: string) => void
   /**
    * 失败回合回滚：prompt 返回失败后，删掉本回合新增的 agent/thought 文本
    * （如额度/网络失败前流进来的错误正文不再以正常气泡残留），工具记录保留。
    * 由发送方传入回合开始时的已有消息 id 快照（id 锚定，不用墙钟）。
    */
-  rollbackFailedTurn: (keepIds: string[]) => void
+  rollbackFailedTurn: (keepIds: string[], threadId?: string) => void
   attachMarkProposalsFromSnapshot: (content: string) => void
   resolveMarkProposal: (proposalId: string, status: Exclude<MarkProposalStatus, 'pending'>) => void
   selectChapterMarkPlan: (entryId: string) => void
@@ -99,7 +148,10 @@ export interface ChatSlice {
   switchWorkspace: (workspaceRoot?: string) => string
   deleteThread: (threadId: string) => void
   renameThread: (threadId: string, title: string) => void
-  applySessionUpdate: (update: Record<string, unknown>) => void
+  applySessionUpdate: (
+    update: Record<string, unknown>,
+    target?: { threadId?: string; runtimeId?: string },
+  ) => void
   setChatScroll: (threadId: string, scroll: ChatScrollState) => void
 }
 
@@ -120,19 +172,24 @@ type ReplayUserOutcome =
  * - 用户原文粘贴标记串的极端情况随定居门限走，不单独处理。
  */
 function consumeReplayUserChunk(
-  state: Pick<AcpUiStore, 'activeThreadId' | 'prompting' | 'pendingReplayUserText'>,
+  state: Pick<AcpUiStore, 'activeThreadId' | 'prompting' | 'promptingByThread' | 'pendingReplayUserText'>,
   chunk: string,
+  targetThreadId?: string,
 ): ReplayUserOutcome {
-  const activeThreadId = state.activeThreadId
+  const threadId = targetThreadId ?? state.activeThreadId
   const pending = state.pendingReplayUserText
-  const continuing = pending !== null && pending.threadId === activeThreadId
-  if (!continuing && state.prompting && !hasReplayScaffoldingMarkers(chunk)) {
+  const continuing = pending !== null && pending.threadId === threadId
+  const isPrompting =
+    threadId === state.activeThreadId
+      ? state.prompting
+      : Boolean(state.promptingByThread[threadId])
+  if (!continuing && isPrompting && !hasReplayScaffoldingMarkers(chunk)) {
     return { kind: 'append', text: chunk }
   }
   const candidate = continuing && pending ? pending.raw + chunk : chunk
   const stripped = stripReplayScaffolding(candidate)
   if (stripped.dangling) {
-    return { kind: 'defer', pending: { threadId: activeThreadId, raw: candidate } }
+    return { kind: 'defer', pending: { threadId, raw: candidate } }
   }
   if (!stripped.text) return { kind: 'drop' }
   return { kind: 'append', text: stripped.text }
@@ -183,12 +240,12 @@ export const createChatSlice: StateCreator<
 
   setHistoryOpen: (open) => set({ historyOpen: open }),
 
-  appendUserMessage: (text, attachments) => {
+  appendUserMessage: (text, attachments, threadId) => {
     set((s) => ({
       pendingMarkProposalSnapshotContents: [],
       // 本地新输入 supersede 未落定的回放悬垂（load 半截时用户直接说话）
       pendingReplayUserText: null,
-      ...patchActiveThread(s, (t) => {
+      ...patchThreadById(s, threadId, (t) => {
         const feed = dispatchOwnedChatEvent(t, { type: 'user-append', text, attachments })
         const messages = feed.messages
         return {
@@ -201,18 +258,22 @@ export const createChatSlice: StateCreator<
     }))
   },
 
-  appendSystemMessage: (text) => {
+  appendSystemMessage: (text, threadId) => {
     set((s) =>
-      patchActiveThread(s, (t) => {
+      patchThreadById(s, threadId, (t) => {
         const feed = dispatchOwnedChatEvent(t, { type: 'system-append', text })
         return { ...t, messages: feed.messages, updatedAt: Date.now() }
       }),
     )
   },
 
-  beginAgentReply: () => {
+  beginAgentReply: (threadId) => {
     set((s) => {
-      const patched = patchActiveThread(s, (t) => {
+      const targetId = threadId ?? s.activeThreadId
+      const targetThread = s.threads.find((t) => t.id === targetId)
+      const targetRid = canonicalRuntimeKey(targetThread?.runtimeId ?? s.selectedRuntimeId)
+      const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
+      const patched = patchThreadById(s, threadId, (t) => {
         // 新回合边界先冻结上一回合可能漏掉的 streaming 残留，避免它让后续
         // 工作记录一直显示「工作中」；只处理最新 user 之前的消息，绝不误冻当前回合。
         const lastUserIndex = t.messages.findLastIndex((message) => message.role === 'user')
@@ -223,39 +284,59 @@ export const createChatSlice: StateCreator<
         if (feed.messages === t.messages) return t
         return { ...t, messages: feed.messages, updatedAt: Date.now() }
       })
+      const prevView = getRuntimeSessionView(s, targetRid)
+      const nextSubagents = prevView.activeSubagents.filter((item) => item.state === 'running')
+      const nextView = { ...prevView, activeSubagents: nextSubagents }
+      const runtimeStates = { ...s.runtimeStates, [targetRid]: nextView }
       // 新回合开场：迟到标记清零，清除上一轮已完结子代理气泡，后续 chunk 正常点亮流式
       return {
         ...patched,
-        turnSettled: false,
-        activeSubagents: s.activeSubagents.filter((item) => item.state === 'running'),
+        runtimeStates,
+        ...(targetId === s.activeThreadId ? { turnSettled: false } : {}),
+        ...(targetRid === selectedRid ? { activeSubagents: nextSubagents } : {}),
       }
     })
   },
 
   clearMessages: () => {
     emitThreadLifecycle({ kind: 'clear', threadId: get().activeThreadId })
-    set((s) => ({
-      pendingMarkProposalSnapshotContents: [],
-      pendingReplayUserText: null,
-      turnSettled: false,
-      providerNotice: null,
-      activeSubagents: [],
-      threadGoal: null,
-      ...patchActiveThread(s, (t) => {
-        const next = { ...t, messages: [] as AcpChatMessage[], title: '新对话', updatedAt: Date.now() }
-        updateOwnedChatThreadMessages(next, next.messages, false)
-        clearOwnedCardUiContext(next.id)
-        return next
-      }),
-    }))
+    set((s) => {
+      const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
+      const prevView = getRuntimeSessionView(s, selectedRid)
+      const nextView = {
+        ...prevView,
+        providerNotice: null,
+        activeSubagents: [],
+        threadGoal: null,
+      }
+      return {
+        pendingMarkProposalSnapshotContents: [],
+        pendingReplayUserText: null,
+        turnSettled: false,
+        runtimeStates: { ...s.runtimeStates, [selectedRid]: nextView },
+        providerNotice: null,
+        activeSubagents: [],
+        threadGoal: null,
+        ...patchActiveThread(s, (t) => {
+          const next = { ...t, messages: [] as AcpChatMessage[], title: '新对话', updatedAt: Date.now() }
+          updateOwnedChatThreadMessages(next, next.messages, false)
+          clearOwnedCardUiContext(next.id)
+          return next
+        }),
+      }
+    })
   },
 
-  finishStreaming: () => {
+  finishStreaming: (threadId) => {
     set((s) => {
+      const targetId = threadId ?? s.activeThreadId
+      const nextPromptingByThread = { ...s.promptingByThread }
+      delete nextPromptingByThread[targetId]
+      const isTargetActive = targetId === s.activeThreadId
       return {
-        prompting: false,
-        turnSettled: true,
-        ...patchActiveThread(s, (t) => {
+        promptingByThread: nextPromptingByThread,
+        ...(isTargetActive ? { prompting: false, turnSettled: true } : {}),
+        ...patchThreadById(s, threadId, (t) => {
           const proposalFallback = collectStoreFallbackProposal(t.messages)
           const feed = dispatchOwnedChatEvent(t, { type: 'finish-turn', meta: { proposalFallback } })
           return { ...t, messages: feed.messages, updatedAt: Date.now() }
@@ -266,10 +347,10 @@ export const createChatSlice: StateCreator<
 
   // 定居收尾：复用 finishStreaming 的冻结语义，但不碰 prompting。
   // load 恢复时 prompting 本就 false（断言式保持：prompt 回合的收尾仍走 finishStreaming）。
-  freezeSettledStreaming: () => {
+  freezeSettledStreaming: (threadId) => {
     set((s) => {
       return {
-        ...patchActiveThread(s, (t) => {
+        ...patchThreadById(s, threadId, (t) => {
           const proposalFallback = collectStoreFallbackProposal(t.messages)
           const feed = dispatchOwnedChatEvent(t, { type: 'finish-turn', meta: { proposalFallback }, settle: false })
           return { ...t, messages: feed.messages, updatedAt: Date.now() }
@@ -278,10 +359,11 @@ export const createChatSlice: StateCreator<
     })
   },
 
-  cancelActiveTools: () => {
-    emitThreadLifecycle({ kind: 'cancel', threadId: get().activeThreadId })
+  cancelActiveTools: (threadId) => {
+    const targetId = threadId ?? get().activeThreadId
+    emitThreadLifecycle({ kind: 'cancel', threadId: targetId })
     set((s) =>
-      patchActiveThread(s, (t) => {
+      patchThreadById(s, threadId, (t) => {
         const feed = dispatchOwnedChatEvent(t, { type: 'cancel-tools' })
         const now = Date.now()
         let changed = false
@@ -298,9 +380,9 @@ export const createChatSlice: StateCreator<
     )
   },
 
-  rollbackFailedTurn: (keepIds) => {
+  rollbackFailedTurn: (keepIds, threadId) => {
     set((s) =>
-      patchActiveThread(s, (t) => {
+      patchThreadById(s, threadId, (t) => {
         const feed = dispatchOwnedChatEvent(t, { type: 'rollback-turn', keepIds })
         if (feed.messages.length === t.messages.length) return t
         return { ...t, messages: feed.messages, updatedAt: Date.now() }
@@ -375,37 +457,56 @@ export const createChatSlice: StateCreator<
         : workspaceRoot !== undefined
           ? workspaceRoot
           : get().currentWorkspaceRoot
-    const rId = runtimeId ?? get().selectedRuntimeId
-    const prevSelected = get().selectedRuntimeId
+    const rId = canonicalRuntimeKey(runtimeId ?? get().selectedRuntimeId)
+    const prevSelected = canonicalRuntimeKey(get().selectedRuntimeId)
     const thread = createEmptyThread(ws, rId)
     set((s) => {
+      const runningIds = collectRunningThreadIds(s)
       const frozen = s.threads.map((t) =>
-        t.id === s.activeThreadId
+        t.id === s.activeThreadId && !runningIds.has(t.id)
           ? { ...t, messages: freezeLightMessages(t), updatedAt: Date.now() }
           : t,
       )
-      // 新建时丢掉其它空白草稿（含刚离开的空会话）
-      const kept = pruneBlankThreads(frozen)
+      // 新建时丢掉其它空白草稿（含刚离开的空会话，但保留后台运行中的线程）
+      const kept = pruneBlankThreads(frozen, { keepIds: runningIds })
       const threads = [thread, ...kept].slice(0, MAX_THREADS)
-      // 显式跨 runtime 建线程时同样对齐 selected，避免 active 与 selected 错位
+      // 显式跨 runtime 建线程时同样对齐 selected，并保留旧运行时后台视图
       const runtimeChanged = rId !== prevSelected
+      const runtimeStates: Record<string, AcpRuntimeSessionView> = runtimeChanged
+        ? { ...s.runtimeStates, [prevSelected]: getRuntimeSessionView(s, prevSelected) }
+        : s.runtimeStates
+      const nextView = runtimeChanged
+        ? (runtimeStates[rId] ?? createEmptyRuntimeSessionView(rId))
+        : getRuntimeSessionView(s, prevSelected)
       return {
         threads,
         activeThreadId: thread.id,
         currentWorkspaceRoot: ws,
-        ...(runtimeChanged ? { selectedRuntimeId: rId } : {}),
+        ...(runtimeChanged
+          ? {
+              selectedRuntimeId: rId,
+              runtimeStates,
+              ...projectRuntimeView(nextView),
+            }
+          : {}),
         prompting: false,
         turnSettled: false,
         historyOpen: false,
         pendingMarkProposalSnapshotContents: [],
         pendingReplayUserText: null,
-        ...(runtimeChanged
-          ? { configOptions: [], promptCapabilities: {}, pendingPermission: null }
-          : {}),
+        pendingPermission: resolvePendingPermissionForView(
+          s.pendingPermissionsByThread,
+          threads,
+          thread.id,
+          rId,
+          nextView.sessionId,
+        ),
       }
     })
     // 生命周期边界同步完整线程表，包含宿主的空草稿修剪与历史上限。
-    reconcileOwnedChatThreadMetadata(pkg, get())
+    reconcileOwnedChatThreadMetadata(pkg, get(), {
+      skipFreezeThreadIds: collectRunningThreadIds(get()),
+    })
     return thread.id
   },
 
@@ -423,22 +524,23 @@ export const createChatSlice: StateCreator<
       return s.activeThreadId
     }
 
-    const currentRuntimeId = s.selectedRuntimeId || DEFAULT_ACP_RUNTIME_ID
+    const currentRuntimeId = canonicalRuntimeKey(s.selectedRuntimeId)
+    const runningIds = collectRunningThreadIds(s)
 
-    // 冻结当前正在进行的线程消息
+    // 冻结当前非运行中的线程消息（后台运行中的线程保持流式不中断）
     const frozen = s.threads.map((t) =>
-      t.id === s.activeThreadId
+      t.id === s.activeThreadId && !runningIds.has(t.id)
         ? { ...t, messages: freezeLightMessages(t), updatedAt: Date.now() }
         : t,
     )
 
     // 切走时清理空白草稿
-    const kept = pruneBlankThreads(frozen)
+    const kept = pruneBlankThreads(frozen, { keepIds: runningIds })
 
     // 寻找目标工作区下属于当前 Agent 运行时的历史线程
     const matching = kept.filter(
       (t) =>
-        (t.runtimeId || DEFAULT_ACP_RUNTIME_ID) === currentRuntimeId &&
+        canonicalRuntimeKey(t.runtimeId) === currentRuntimeId &&
         isSameWorkspace(t.workspaceRoot, targetWs),
     )
 
@@ -455,21 +557,32 @@ export const createChatSlice: StateCreator<
       targetThreadId = fresh.id
     }
 
+    const activeView = getRuntimeSessionView(s, currentRuntimeId)
+    const nextTurnSettled = findOwnedChatThread(pkg, targetThreadId)?.feed.turnSettled ?? false
+
     set({
       currentWorkspaceRoot: targetWs,
       threads: nextThreads,
       activeThreadId: targetThreadId,
-      prompting: false,
-      turnSettled: false,
+      prompting: Boolean(s.promptingByThread[targetThreadId]),
+      turnSettled: nextTurnSettled,
       historyOpen: false,
       pendingMarkProposalSnapshotContents: [],
       pendingReplayUserText: null,
       providerNotice: null,
       activeSubagents: [],
       threadGoal: null,
-      pendingPermission: null,
+      pendingPermission: resolvePendingPermissionForView(
+        s.pendingPermissionsByThread,
+        nextThreads,
+        targetThreadId,
+        currentRuntimeId,
+        activeView.sessionId,
+      ),
     })
-    reconcileOwnedChatThreadMetadata(pkg, get())
+    reconcileOwnedChatThreadMetadata(pkg, get(), {
+      skipFreezeThreadIds: collectRunningThreadIds(get()),
+    })
 
     return targetThreadId
   },
@@ -478,45 +591,55 @@ export const createChatSlice: StateCreator<
     const pkg = getOwnedChatSessionStore()
     const s = get()
     if (threadId === s.activeThreadId) return
-    if (s.prompting) return
     const target = s.threads.find((t) => t.id === threadId)
     if (!target) return
+    const runningIds = collectRunningThreadIds(s)
     const frozen = s.threads.map((t) =>
-      t.id === s.activeThreadId
+      t.id === s.activeThreadId && !runningIds.has(t.id)
         ? { ...t, messages: freezeLightMessages(t), updatedAt: Date.now() }
         : t,
     )
-    // 切走时若原会话空白则删除；目标会话即使空白也保留
-    const threads = pruneBlankThreads(frozen, { keepId: threadId })
+    // 切走时若原会话空白则删除；目标会话与运行中会话均保留
+    const threads = pruneBlankThreads(frozen, { keepId: threadId, keepIds: runningIds })
     // 线程↔运行时绑定：线程是归属真相源，切到异 runtime 线程时自动对齐
-    // selectedRuntimeId，否则后续 setSession/append 经 patchActiveThread 会把
-    // 新 runtime 消息写进旧 thread（codex 历史混入 opencode 视图之根因）。
-    // 对齐时同步清空旧 runtime 残留的模型选项/能力/审批（同 setSelectedRuntimeId 语义）。
-    const targetRuntimeId = target.runtimeId || DEFAULT_ACP_RUNTIME_ID
-    const runtimeChanged = targetRuntimeId !== s.selectedRuntimeId
+    // selectedRuntimeId，并投影目标运行时的持久化视图（保留原运行时后台态）。
+    const prevRuntimeId = canonicalRuntimeKey(s.selectedRuntimeId)
+    const targetRuntimeId = canonicalRuntimeKey(target.runtimeId)
+    const runtimeChanged = targetRuntimeId !== prevRuntimeId
+    const runtimeStates: Record<string, AcpRuntimeSessionView> = runtimeChanged
+      ? { ...s.runtimeStates, [prevRuntimeId]: getRuntimeSessionView(s, prevRuntimeId) }
+      : s.runtimeStates
+    const nextView = runtimeChanged
+      ? (runtimeStates[targetRuntimeId] ?? createEmptyRuntimeSessionView(targetRuntimeId))
+      : getRuntimeSessionView(s, prevRuntimeId)
+    const nextTurnSettled = findOwnedChatThread(pkg, threadId)?.feed.turnSettled ?? false
+
     set({
       activeThreadId: threadId,
-      ...(runtimeChanged ? { selectedRuntimeId: targetRuntimeId } : {}),
-      prompting: false,
-      turnSettled: false,
+      ...(runtimeChanged
+        ? {
+            selectedRuntimeId: targetRuntimeId,
+            runtimeStates,
+            ...projectRuntimeView(nextView),
+          }
+        : {}),
+      prompting: Boolean(s.promptingByThread[threadId]),
+      turnSettled: nextTurnSettled,
       historyOpen: false,
       threads,
       pendingMarkProposalSnapshotContents: [],
       pendingReplayUserText: null,
-      providerNotice: null,
-      activeSubagents: [],
-      threadGoal: null,
-      ...(runtimeChanged
-        ? {
-            configOptions: [],
-            sessionModes: null,
-            availableCommands: [],
-            promptCapabilities: {},
-            pendingPermission: null,
-          }
-        : {}),
+      pendingPermission: resolvePendingPermissionForView(
+        s.pendingPermissionsByThread,
+        threads,
+        threadId,
+        targetRuntimeId,
+        nextView.sessionId,
+      ),
     })
-    reconcileOwnedChatThreadMetadata(pkg, get())
+    reconcileOwnedChatThreadMetadata(pkg, get(), {
+      skipFreezeThreadIds: collectRunningThreadIds(get()),
+    })
   },
 
   deleteThread: (threadId) => {
@@ -526,26 +649,56 @@ export const createChatSlice: StateCreator<
       let threads = s.threads.filter((t) => t.id !== threadId)
       const chatScrollByThread = { ...s.chatScrollByThread }
       delete chatScrollByThread[threadId]
-      const currentRuntimeId = s.selectedRuntimeId
+      const nextPromptingByThread = { ...s.promptingByThread }
+      delete nextPromptingByThread[threadId]
+      const nextPendingByThread = { ...s.pendingPermissionsByThread }
+      delete nextPendingByThread[threadId]
+      const currentRuntimeId = canonicalRuntimeKey(s.selectedRuntimeId)
       const runtimeThreads = threads.filter(
-        (t) => (t.runtimeId || DEFAULT_ACP_RUNTIME_ID) === currentRuntimeId,
+        (t) => canonicalRuntimeKey(t.runtimeId) === currentRuntimeId,
       )
+      const activeView = getRuntimeSessionView(s, currentRuntimeId)
       if (runtimeThreads.length === 0) {
         const fresh = createEmptyThread(undefined, currentRuntimeId)
         threads = [fresh, ...threads]
         return {
           threads,
           activeThreadId: fresh.id,
+          promptingByThread: nextPromptingByThread,
+          pendingPermissionsByThread: nextPendingByThread,
           prompting: false,
+          pendingPermission: resolvePendingPermissionForView(
+            nextPendingByThread,
+            threads,
+            fresh.id,
+            currentRuntimeId,
+            activeView.sessionId,
+          ),
           chatScrollByThread,
         }
       }
       const activeThreadId =
         s.activeThreadId === threadId ? runtimeThreads[0]!.id : s.activeThreadId
-      return { threads, activeThreadId, prompting: false, chatScrollByThread }
+      return {
+        threads,
+        activeThreadId,
+        promptingByThread: nextPromptingByThread,
+        pendingPermissionsByThread: nextPendingByThread,
+        prompting: Boolean(nextPromptingByThread[activeThreadId]),
+        pendingPermission: resolvePendingPermissionForView(
+          nextPendingByThread,
+          threads,
+          activeThreadId,
+          currentRuntimeId,
+          activeView.sessionId,
+        ),
+        chatScrollByThread,
+      }
     })
     // 宿主可能为当前运行时补建新草稿，按实际结果同步其稳定身份。
-    reconcileOwnedChatThreadMetadata(pkg, get())
+    reconcileOwnedChatThreadMetadata(pkg, get(), {
+      skipFreezeThreadIds: collectRunningThreadIds(get()),
+    })
   },
 
   renameThread: (threadId, title) => {
@@ -594,33 +747,56 @@ export const createChatSlice: StateCreator<
       ...(active?.usage ? { usage: active.usage } : {}),
     }
     updateOwnedChatThreadMessages(forked, baseMessages, false)
-    set((state) => ({
-      threads: [
-        forked,
-        ...pruneBlankThreads(state.threads.filter((t) => t.id !== forked.id)),
-      ].slice(0, MAX_THREADS),
-      activeThreadId: forked.id,
-      sessionId: forkedSessionId,
-      ...(configOptions && configOptions.length > 0 ? { configOptions } : {}),
-      prompting: false,
-      turnSettled: false,
-      historyOpen: false,
-      pendingMarkProposalSnapshotContents: [],
-      pendingReplayUserText: null,
-      pendingPermission: null,
-      providerNotice: null,
-      activeSubagents: [],
-      threadGoal: null,
-    }))
-    reconcileOwnedChatThreadMetadata(pkg, get())
+    set((state) => {
+      const rid = canonicalRuntimeKey(state.selectedRuntimeId)
+      const prevView = getRuntimeSessionView(state, rid)
+      const nextView: AcpRuntimeSessionView = {
+        ...prevView,
+        sessionId: forkedSessionId,
+        ...(configOptions && configOptions.length > 0 ? { configOptions } : {}),
+        providerNotice: null,
+        activeSubagents: [],
+        threadGoal: null,
+      }
+      return {
+        threads: [
+          forked,
+          ...pruneBlankThreads(
+            state.threads.filter((t) => t.id !== forked.id),
+            { keepIds: collectRunningThreadIds(state) },
+          ),
+        ].slice(0, MAX_THREADS),
+        activeThreadId: forked.id,
+        runtimeStates: { ...state.runtimeStates, [rid]: nextView },
+        ...projectRuntimeView(nextView),
+        prompting: false,
+        turnSettled: false,
+        historyOpen: false,
+        pendingMarkProposalSnapshotContents: [],
+        pendingReplayUserText: null,
+        pendingPermission: null,
+      }
+    })
+    reconcileOwnedChatThreadMetadata(pkg, get(), {
+      skipFreezeThreadIds: collectRunningThreadIds(get()),
+    })
     return forked.id
   },
 
-  applySessionUpdate: (update) => {
+  applySessionUpdate: (update, target) => {
+    const targetThreadId = target?.threadId
+    const targetRuntimeId = target?.runtimeId
     const kind = typeof update.sessionUpdate === 'string' ? update.sessionUpdate : ''
+    if (kind === 'config_option_update' || kind === 'config_options_update') {
+      const parsed = parseIncomingConfigOptions(update.configOptions)
+      if (parsed.length > 0) {
+        get().setConfigOptions(parsed, targetRuntimeId)
+      }
+      return
+    }
     if (kind === 'current_mode_update') {
       const modeId = typeof update.currentModeId === 'string' ? update.currentModeId.trim() : ''
-      if (modeId) get().updateCurrentModeId(modeId)
+      if (modeId) get().updateCurrentModeId(modeId, targetRuntimeId)
       return
     }
     if (kind === 'available_commands_update') {
@@ -642,7 +818,7 @@ export const createChatSlice: StateCreator<
           ...(hint !== null ? { input: { hint } } : {}),
         })
       }
-      get().setAvailableCommands(parsed)
+      get().setAvailableCommands(parsed, targetRuntimeId)
       return
     }
     if (kind === 'provider_notice') {
@@ -661,12 +837,15 @@ export const createChatSlice: StateCreator<
             : typeof update.resetsAt === 'number' && Number.isFinite(update.resetsAt)
               ? String(update.resetsAt)
               : undefined
-        get().setProviderNotice({
-          kind: noticeKind,
-          message: msg,
-          ...(resetsAt ? { resetsAt } : {}),
-          receivedAt: Date.now(),
-        })
+        get().setProviderNotice(
+          {
+            kind: noticeKind,
+            message: msg,
+            ...(resetsAt ? { resetsAt } : {}),
+            receivedAt: Date.now(),
+          },
+          targetRuntimeId,
+        )
       }
       return
     }
@@ -681,20 +860,23 @@ export const createChatSlice: StateCreator<
         const label = typeof update.label === 'string' && update.label.trim() ? update.label.trim() : undefined
         const summary = typeof update.summary === 'string' && update.summary.trim() ? update.summary.trim() : undefined
         const error = typeof update.error === 'string' && update.error.trim() ? update.error.trim() : undefined
-        get().upsertSubagent({
-          agentId,
-          state,
-          ...(label ? { label } : {}),
-          ...(summary ? { summary } : {}),
-          ...(error ? { error } : {}),
-          updatedAt: Date.now(),
-        })
+        get().upsertSubagent(
+          {
+            agentId,
+            state,
+            ...(label ? { label } : {}),
+            ...(summary ? { summary } : {}),
+            ...(error ? { error } : {}),
+            updatedAt: Date.now(),
+          },
+          targetRuntimeId,
+        )
       }
       return
     }
     if (kind === 'thread_goal') {
       if (update.state === 'cleared') {
-        get().setThreadGoal(null)
+        get().setThreadGoal(null, targetRuntimeId)
       } else {
         const rawGoal = update.goal
         const goalText =
@@ -708,18 +890,21 @@ export const createChatSlice: StateCreator<
                     '',
                 ).trim()
               : ''
-        get().setThreadGoal(goalText || null)
+        get().setThreadGoal(goalText || null, targetRuntimeId)
       }
       return
     }
     if (kind === 'plan_proposed') {
       const text = typeof update.text === 'string' ? update.text.trim() : ''
       if (text) {
-        get().setProviderNotice({
-          kind: 'plan',
-          message: text,
-          receivedAt: Date.now(),
-        })
+        get().setProviderNotice(
+          {
+            kind: 'plan',
+            message: text,
+            receivedAt: Date.now(),
+          },
+          targetRuntimeId,
+        )
       }
       return
     }
@@ -739,23 +924,24 @@ export const createChatSlice: StateCreator<
         // 主进程定居收尾：先把回放清洗悬垂落定（有则成泡、无则丢），再冻结残留，
         // 不新增空泡，不碰 prompting
         const st = get()
+        const resolvedTid = targetThreadId ?? st.activeThreadId
         const pending = st.pendingReplayUserText
-        if (pending && pending.threadId === st.activeThreadId && pending.raw) {
+        if (pending && pending.threadId === resolvedTid && pending.raw) {
           set((s) => ({
             pendingReplayUserText: null,
-            ...patchActiveThread(s, (t) => appendFlushedReplayUserText(t, pending.raw)),
+            ...patchThreadById(s, targetThreadId, (t) => appendFlushedReplayUserText(t, pending.raw)),
           }))
-        } else if (pending) {
+        } else if (pending && (!targetThreadId || pending.threadId === resolvedTid)) {
           set({ pendingReplayUserText: null })
         }
-        get().freezeSettledStreaming()
+        get().freezeSettledStreaming(targetThreadId)
         return
       }
 
       case 'tool-content-chunk': {
         const { toolCallId, text: chunkText } = intent
         set((s) => {
-          return patchActiveThread(s, (t) => {
+          return patchThreadById(s, targetThreadId, (t) => {
             const proposalFallback = collectStoreFallbackProposal(t.messages)
             const feed = dispatchOwnedChatEvent(t, { type: 'tool-chunk', toolCallId, text: chunkText, meta: { proposalFallback } })
             return { ...t, messages: feed.messages, updatedAt: Date.now() }
@@ -765,20 +951,18 @@ export const createChatSlice: StateCreator<
       }
 
       // ACP usage_update：线程级纯记录（used/size/cost + `_meta.thinkingTokens`，
-      // 缺省不写该键），只写当前线程的 `usage`，不新建消息，不碰其他分支。
-      // usage 是宿主产品元数据，不映射为包 feed 事件；
-      // 包 `ChatThread` 也是刻意最小提炼（非 feed 宿主态不进包），显示直读宿主线程。
+      // 缺省不写该键），只写目标线程的 `usage`，不新建消息，不碰其他分支。
       case 'usage': {
         const { usage } = intent
         set((s) =>
-          patchActiveThread(s, (t) => ({ ...t, usage, updatedAt: Date.now() })),
+          patchThreadById(s, targetThreadId, (t) => ({ ...t, usage, updatedAt: Date.now() })),
         )
         return
       }
       case 'plan': {
         const { entries, active } = intent
         set((s) =>
-          patchActiveThread(s, (t) => {
+          patchThreadById(s, targetThreadId, (t) => {
             const feed = dispatchOwnedChatEvent(t, { type: 'plan', entries, active })
             return { ...t, messages: feed.messages, updatedAt: Date.now() }
           }),
@@ -794,7 +978,7 @@ export const createChatSlice: StateCreator<
           let remaining = s.pendingMarkProposalSnapshotContents
           let attachedCount = 0
           let proposalToolTitle: string | undefined
-          const patched = patchActiveThread(s, (t) => {
+          const patched = patchThreadById(s, targetThreadId, (t) => {
             const proposalFallback = isProposeMarkToolTitle(call?.title)
               ? null : collectStoreFallbackProposal(t.messages)
             const base = call
@@ -846,7 +1030,7 @@ export const createChatSlice: StateCreator<
       case 'plan-remove': {
         // 计划删除：经包归约器 plan-remove 删单例卡（与包 ingest 同语义）。
         set((s) =>
-          patchActiveThread(s, (t) => {
+          patchThreadById(s, targetThreadId, (t) => {
             const feed = dispatchOwnedChatEvent(t, { type: 'plan-remove' })
             if (feed.messages === t.messages) return t
             return { ...t, messages: feed.messages, updatedAt: Date.now() }
@@ -857,17 +1041,21 @@ export const createChatSlice: StateCreator<
 
       case 'text': {
         const { role, text } = intent
+        const resolvedTid = targetThreadId ?? get().activeThreadId
         // cursor load 回放清洗（第二道网）：仅 user-chunk 分支洗脚手架。
         // 悬垂（defer）时暂缓渲染、缓存原文等下一 chunk；洗空（drop）即丢弃该消息。
         let effectiveText = text
         if (role === 'user') {
-          const outcome = consumeReplayUserChunk(get(), text)
+          const outcome = consumeReplayUserChunk(get(), text, resolvedTid)
           if (outcome.kind === 'defer') {
             set({ pendingReplayUserText: outcome.pending })
             return
           }
           if (outcome.kind === 'drop') {
-            if (get().pendingReplayUserText) set({ pendingReplayUserText: null })
+            const pending = get().pendingReplayUserText
+            if (pending && pending.threadId === resolvedTid) {
+              set({ pendingReplayUserText: null })
+            }
             return
           }
           effectiveText = outcome.text
@@ -876,26 +1064,33 @@ export const createChatSlice: StateCreator<
           //（同消息的撕裂 chunk 总是连续同 role，这是纯防御）
           const st = get()
           const pending = st.pendingReplayUserText
-          if (pending && pending.threadId === st.activeThreadId && pending.raw) {
+          if (pending && pending.threadId === resolvedTid && pending.raw) {
             set((s) => ({
               pendingReplayUserText: null,
-              ...patchActiveThread(s, (t) => appendFlushedReplayUserText(t, pending.raw)),
+              ...patchThreadById(s, targetThreadId, (t) => appendFlushedReplayUserText(t, pending.raw)),
             }))
-          } else if (pending) {
+          } else if (pending && !targetThreadId) {
             set({ pendingReplayUserText: null })
           }
         }
 
+        const pkg = getOwnedChatSessionStore()
         set((s) => ({
-          ...(role === 'user' ? { pendingReplayUserText: null } : {}),
-          ...patchActiveThread(s, (t) => {
+          ...(role === 'user' && s.pendingReplayUserText?.threadId === resolvedTid
+            ? { pendingReplayUserText: null }
+            : {}),
+          ...patchThreadById(s, targetThreadId, (t) => {
+            const threadTurnSettled =
+              t.id === s.activeThreadId
+                ? s.turnSettled
+                : (findOwnedChatThread(pkg, t.id)?.feed.turnSettled ?? false)
             // 迟到 chunk 合并：仅当回合已收尾（turnSettled=true，即 finishStreaming
             // 之后）到达的同 role 文本（如 agy 尾包“开启它。”）才拼入最后一个
             // 同 role 气泡，不另起新气泡。包归约器只在 last.streaming 时追加，
             // 冻结后会另起一条；此处先拦截，保证单气泡 + 不点亮流式。
             // 恢复定居（freezeSettledStreaming，不碰 turnSettled）不在此列：
             // 后续合法消息仍走包路径继续流式（见 stream-host 回归测试）。
-            if ((role === 'agent' || role === 'thought') && effectiveText && s.turnSettled) {
+            if ((role === 'agent' || role === 'thought') && effectiveText && threadTurnSettled) {
               const last = t.messages[t.messages.length - 1]
               if (last && last.role === role && !last.streaming) {
                 const messages = [...t.messages]

@@ -25,19 +25,53 @@ import {
 } from '@/lib/agent/acp-model-thinking'
 import { acpDevLog, acpDevWarn } from '@/lib/agent/acp-dev-log'
 import { toast } from 'sonner'
-import { flushAcpStreamBuffer, registerStreamAuthReset } from '@/lib/agent/acp-stream-host'
+import {
+  flushAcpStreamBuffer,
+  registerStreamAuthReset,
+  replayDurableEventsIntoHost,
+} from '@/lib/agent/acp-stream-host'
 import { formatAcpConnectedMessage } from '@/lib/agent/acp-session-restore'
 import {
+  canonicalRuntimeKey,
+  getRuntimeSessionView,
   selectActiveThreadAgentSessionId,
   selectActiveThreadHasSubstantiveMessages,
+  sessionSeqKey,
+  threadAgentSessionForRuntime,
 } from '@/stores/acp-ui-store'
 import { reportAppError, reportUnknownError } from '@/lib/workspace/report-error'
 import { updateOwnedChatThreadMessages } from '@/lib/agent/chat-session-authority'
-import { captureAcpTurnIdentity, getAcpTurnController, isAcpTurnIdentityCurrent, isAcpTurnRouteCurrent } from '@/lib/agent/acp-turn-controller'
+import {
+  captureAcpTurnIdentity,
+  getAcpTurnController,
+  isAcpTurnIdentityCurrent,
+  isAcpTurnRouteCurrent,
+  isAcpTurnTargetCurrent,
+} from '@/lib/agent/acp-turn-controller'
+import { appApi } from '@/api/app-api'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 
-function activeThreadAgentSessionId(): string | undefined {
-  return selectActiveThreadAgentSessionId(useAcpUiStore.getState())
+const hydratedWindowScopes = new Set<string>()
+
+function threadForRuntime(runtimeId: string) {
+  const state = useAcpUiStore.getState()
+  const rid = canonicalRuntimeKey(runtimeId)
+  if (rid === canonicalRuntimeKey(state.selectedRuntimeId)) {
+    return state.threads.find((t) => t.id === state.activeThreadId)
+  }
+  return [...state.threads]
+    .filter((t) => canonicalRuntimeKey(t.runtimeId) === rid)
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+}
+
+function activeThreadAgentSessionId(runtimeId?: string): string | undefined {
+  if (!runtimeId) {
+    return selectActiveThreadAgentSessionId(useAcpUiStore.getState())
+  }
+  const rid = canonicalRuntimeKey(runtimeId)
+  const thread = threadForRuntime(rid)
+  if (!thread) return undefined
+  return threadAgentSessionForRuntime(thread, rid) || undefined
 }
 
 /**
@@ -48,9 +82,14 @@ function resolveAcpRuntimeDisplayName(runtimeId: string): string {
   return findBuiltinAcpRuntime(runtimeId)?.name ?? runtimeId
 }
 
-/** 空线程例外提示：当前激活线程是否有本地实质消息，供主进程决定 load 回放压制与否 */
-function activeThreadHasLocalHistory(): boolean {
-  return selectActiveThreadHasSubstantiveMessages(useAcpUiStore.getState())
+/** 空线程例外提示：目标线程是否有本地实质消息，供主进程决定 load 回放压制与否 */
+function activeThreadHasLocalHistory(runtimeId?: string): boolean {
+  if (!runtimeId) {
+    return selectActiveThreadHasSubstantiveMessages(useAcpUiStore.getState())
+  }
+  const thread = threadForRuntime(runtimeId)
+  if (!thread) return false
+  return thread.messages.some((m) => m.role !== 'system')
 }
 
 function activeMcpCodeMode() {
@@ -132,86 +171,159 @@ export function useAcpSession(workspaceRoot?: string) {
   const [authError, setAuthError] = useState<string | null>(null)
   /** 弹窗内 methods 归属的运行时：completeAuth 前必须与当前选中一致，防止串 runtime */
   const [authRuntimeId, setAuthRuntimeId] = useState<string | null>(null)
+  const authRuntimeIdRef = useRef<string | null>(null)
+  const updateAuthRuntimeId = useCallback((rid: string | null) => {
+    authRuntimeIdRef.current = rid
+    setAuthRuntimeId(rid)
+  }, [])
 
   /**
-   * 连接代际：connect / switchRuntime / sync / disconnect 任一新流程启动即 +1。
-   * 渲染端此前对滞后 IPC 响应无任何防线——旧运行时的 needs_auth 会盖掉新连接的
-   * connected（标题读 live selectedRuntimeId，methods 却是旧的），必须丢弃。
+   * 按运行时分桶的连接代际：每个运行时独立维护 epoch，
+   * 并行连接运行时 B 时绝不误弃运行时 A 的在途握手响应。
    */
-  const connectionEpochRef = useRef(0)
-  const bumpConnectionEpoch = useCallback(() => {
-    connectionEpochRef.current += 1
-    return connectionEpochRef.current
+  const connectionEpochByRuntimeRef = useRef<Map<string, number>>(new Map())
+  const bumpConnectionEpoch = useCallback((runtimeId?: string) => {
+    const rid = canonicalRuntimeKey(runtimeId ?? useAcpUiStore.getState().selectedRuntimeId)
+    const next = (connectionEpochByRuntimeRef.current.get(rid) ?? 0) + 1
+    connectionEpochByRuntimeRef.current.set(rid, next)
+    return next
+  }, [])
+  const isConnectionEpochCurrent = useCallback((runtimeId: string, epoch: number) => {
+    const rid = canonicalRuntimeKey(runtimeId)
+    return (connectionEpochByRuntimeRef.current.get(rid) ?? 0) === epoch
   }, [])
   // 接收冲刷走应用级宿主（`acp-stream-host`）；各发送/取消/断开路径先冲刷再收尾，
   // 否则尾部 chunk 可能丢失或错序
-  const flushBufferedChunks = useCallback(() => {
-    flushAcpStreamBuffer()
+  const flushBufferedChunks = useCallback((threadId?: string) => {
+    flushAcpStreamBuffer(threadId)
   }, [])
 
   useEffect(() => {
-    // 本实例只登记认证弹窗清理回调；IPC 订阅的生命周期归应用宿主，
-    // 与本组件挂载与否无关（见 `acp-stream-host.ts`）
+    // 本实例只登记认证弹窗清理回调；仅当弹窗归属的运行时断连时才关闭，
+    // 后台其他运行时断连不会误关当前弹窗。
     return registerStreamAuthReset({
-      resetAuthUi: () => {
+      resetAuthUi: (runtimeId) => {
+        if (
+          runtimeId &&
+          authRuntimeIdRef.current !== null &&
+          canonicalRuntimeKey(authRuntimeIdRef.current) !== canonicalRuntimeKey(runtimeId)
+        ) {
+          return
+        }
         setAuthOpen(false)
         setAuthMethods([])
-        setAuthRuntimeId(null)
+        updateAuthRuntimeId(null)
       },
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 应用启动 / 渲染进程重载：从主进程连接池水合存活运行时状态，并按游标重放遗漏的事件日志
+  useEffect(() => {
+    if (typeof acpApi.getRuntimeStates !== 'function') return
+    const scope = appApi.getWindowScopeId()
+    if (hydratedWindowScopes.has(scope)) return
+    hydratedWindowScopes.add(scope)
+
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await acpApi.getRuntimeStates()
+        if (cancelled || !isOk(res) || res.value.length === 0) return
+        useAcpUiStore.getState().hydrateLiveRuntimes(res.value)
+        if (typeof acpApi.replaySessionEvents !== 'function') return
+        for (const snap of res.value) {
+          if (cancelled) return
+          const sessionIds = new Set<string>()
+          if (snap.sessionId) sessionIds.add(snap.sessionId)
+          for (const activeSid of snap.activePromptSessionIds ?? []) {
+            if (activeSid) sessionIds.add(activeSid)
+          }
+          for (const sid of sessionIds) {
+            const serverLastSeq = snap.lastSeqBySession?.[sid] ?? 0
+            if (serverLastSeq <= 0) continue
+            const seenSeq =
+              useAcpUiStore.getState().lastSeenSeqBySession[sessionSeqKey(snap.runtimeId, sid)] ?? 0
+            if (serverLastSeq <= seenSeq) continue
+            const replay = await acpApi.replaySessionEvents({
+              runtimeId: snap.runtimeId,
+              sessionId: sid,
+              sinceSeq: seenSeq,
+            })
+            if (cancelled) return
+            if (isOk(replay) && replay.value.events.length > 0) {
+              replayDurableEventsIntoHost(replay.value.events)
+            }
+          }
+        }
+      } catch (error) {
+        acpDevWarn('hydrate live runtimes failed', error)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const finalizeConnected = useCallback(
-    async (result: AcpConnectReadyResult, prefix: string) => {
-      setStatus('connected')
-      // 成功即收掉可能残留的认证弹窗（滞后 needs_auth 不应再出现，见 epoch 防线）
-      setAuthOpen(false)
-      setAuthMethods([])
-      setAuthRuntimeId(null)
-      setAuthError(null)
+    async (
+      result: AcpConnectReadyResult,
+      prefix: string,
+      explicitRuntimeId?: string,
+      targetThreadId?: string,
+    ) => {
+      const rid = canonicalRuntimeKey(
+        explicitRuntimeId ?? result.runtimeId ?? useAcpUiStore.getState().selectedRuntimeId,
+      )
+      setStatus('connected', undefined, undefined, rid)
+      // 成功即收掉归属该运行时的认证弹窗
+      if (
+        authRuntimeIdRef.current === null ||
+        canonicalRuntimeKey(authRuntimeIdRef.current) === rid
+      ) {
+        setAuthOpen(false)
+        setAuthMethods([])
+        updateAuthRuntimeId(null)
+        setAuthError(null)
+      }
       const options = result.configOptions ?? []
       acpDevLog('session configOptions', {
-        runtimeId: useAcpUiStore.getState().selectedRuntimeId,
+        runtimeId: rid,
         options,
       })
-      setSession(result.sessionId, options)
+      setSession(result.sessionId, options, rid, targetThreadId)
       const extResult = result as AcpConnectResultWithCodeMode
-      setSessionModes(extResult.modes ?? null)
+      setSessionModes(extResult.modes ?? null, rid)
       if (Array.isArray(extResult.availableCommands) && extResult.availableCommands.length > 0) {
-        setAvailableCommands(extResult.availableCommands)
+        setAvailableCommands(extResult.availableCommands, rid)
       }
       if (result.sessionRestored && result.requestedSessionId === result.sessionId && result.recoveredToolOutputs?.length) {
         const outputs = result.recoveredToolOutputs
         const state = useAcpUiStore.getState()
-        const thread = state.threads.find(t => t.id === state.activeThreadId)
+        const resolvedTid = targetThreadId ?? state.activeThreadId
+        const thread = state.threads.find((t) => t.id === resolvedTid)
         if (thread) updateOwnedChatThreadMessages(thread, recoverPresentToolMessages(thread.messages, outputs))
       }
-      setPromptCapabilities(result.promptCapabilities ?? {})
-      // 原生绑定模式随连接确认写入（缺席=兼容）；断开/切换由 slice 清零
-      setPromptMode(result.promptMode ?? 'compatibility', result.promptModeReason)
+      setPromptCapabilities(result.promptCapabilities ?? {}, rid)
+      // 原生绑定模式随连接确认写入（缺席=兼容）；断开由 slice 清零
+      setPromptMode(result.promptMode ?? 'compatibility', result.promptModeReason, rid)
       // 横杠目录写入内存态（无目录=后续逻辑一律跳过，行为与现状一致）
       try {
-        const ridForCatalog =
-          result.runtimeId?.trim() || useAcpUiStore.getState().selectedRuntimeId
-        useAcpUiStore.getState().setModelCatalog(ridForCatalog, result.modelCatalog ?? null)
+        useAcpUiStore.getState().setModelCatalog(rid, result.modelCatalog ?? null)
       } catch {
         // 目录写入失败不阻断连接
       }
-      appendSystemMessage(formatAcpConnectedMessage(result, prefix))
+      appendSystemMessage(formatAcpConnectedMessage(result, prefix), targetThreadId)
 
-      const applied = await applyStoredConfigPreferences(
-        result.sessionId,
-        useAcpUiStore.getState().selectedRuntimeId,
-        options,
-      )
+      const applied = await applyStoredConfigPreferences(result.sessionId, rid, options)
       let latest = applied
       // fast 默认关一次：首次连接该运行时若 Agent 默认开且用户从未拨过，关一次并记住；
       // 有存储偏好后永不强改（用户偏好为准）。失败不抛，静默保留 Agent 原值。
       const fastTarget = selectFastDefaultOffTarget(
         applied,
         useAcpUiStore.getState().preferredConfigByRuntime,
-        useAcpUiStore.getState().selectedRuntimeId,
+        rid,
       )
       if (fastTarget) {
         const offResult = await acpApi.setConfigOption({
@@ -220,11 +332,7 @@ export function useAcpSession(workspaceRoot?: string) {
           value: false,
         })
         if (isOk(offResult)) {
-          useAcpUiStore.getState().rememberConfigPreference(
-            useAcpUiStore.getState().selectedRuntimeId,
-            fastTarget.configId,
-            false,
-          )
+          useAcpUiStore.getState().rememberConfigPreference(rid, fastTarget.configId, false)
           if (offResult.value.configOptions.length > 0) {
             latest = offResult.value.configOptions
           }
@@ -232,14 +340,9 @@ export function useAcpSession(workspaceRoot?: string) {
           acpDevWarn('fast 默认关闭失败', { configId: fastTarget.configId, error: offResult.error })
         }
       }
-      // 尾缀 fast 默认关一次（dash 受控尝试，最后候补）：boolean 版无目标、当前尾缀
-      // fast=true、用户从未拨过该模型项、目录有精确 dash off 对应时，静默试一次。
-      // 尾缀 listed 版默认关已删除（见 parameterized-model-picker.md §6），此处只试 dash；
-      // 成功即记住（“一次”语义），失败静默保留 Agent 原值，不打扰用户。
       if (!fastTarget) {
         try {
           const suffix = selectSuffixFastState(latest)
-          const rid = useAcpUiStore.getState().selectedRuntimeId
           const cid = suffix?.configId.trim() ?? ''
           const stored = cid ? (useAcpUiStore.getState().preferredConfigByRuntime[rid]?.[cid] ?? null) : '__skip__'
           if (suffix?.checked && cid && (stored == null || stored === '')) {
@@ -277,7 +380,7 @@ export function useAcpSession(workspaceRoot?: string) {
         }
       }
       if (latest !== options) {
-        setConfigOptions(latest)
+        setConfigOptions(latest, rid)
       }
 
       if (
@@ -293,6 +396,7 @@ export function useAcpSession(workspaceRoot?: string) {
         })
       } else {
         acpDevLog('session ready', {
+          runtimeId: rid,
           sessionId: result.sessionId,
           sessionRestored: result.sessionRestored,
           restoreMethod: result.restoreMethod,
@@ -309,67 +413,81 @@ export function useAcpSession(workspaceRoot?: string) {
       setSession,
       setSessionModes,
       setStatus,
+      updateAuthRuntimeId,
     ],
   )
 
   const connect = useCallback(async (explicitRuntimeId?: string) => {
     const cwd = workspaceRoot?.trim() || undefined
-    const statusNow = useAcpUiStore.getState().status
+    const runtimeIdToUse = canonicalRuntimeKey(
+      explicitRuntimeId || useAcpUiStore.getState().selectedRuntimeId,
+    )
+    const statusNow = getRuntimeSessionView(useAcpUiStore.getState(), runtimeIdToUse).status
+    const targetThread = threadForRuntime(runtimeIdToUse)
+    const targetThreadId =
+      targetThread?.id ??
+      (runtimeIdToUse === canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)
+        ? useAcpUiStore.getState().activeThreadId
+        : undefined)
+
     if (statusNow === 'connecting' || statusNow === 'awaiting_auth') {
-      appendSystemMessage('正在连接中，请稍候…')
+      appendSystemMessage('正在连接中，请稍候…', targetThreadId)
       return
     }
-    const epoch = bumpConnectionEpoch()
-    setStatus('connecting')
+    const epoch = bumpConnectionEpoch(runtimeIdToUse)
+    setStatus('connecting', undefined, undefined, runtimeIdToUse)
     setAuthError(null)
-    const runtimeIdToUse = explicitRuntimeId || useAcpUiStore.getState().selectedRuntimeId
-    const resumeSessionId = activeThreadAgentSessionId()
+    const resumeSessionId = activeThreadAgentSessionId(runtimeIdToUse)
     const displayName = resolveAcpRuntimeDisplayName(runtimeIdToUse)
     appendSystemMessage(
       resumeSessionId
         ? `正在连接 ${displayName}（尝试恢复会话 ${resumeSessionId.slice(0, 8)}…）…`
         : `正在连接 ${displayName}${cwd ? '' : '（网页会话）'}…`,
+      targetThreadId,
     )
     const result = await acpApi.connect({
       runtimeId: runtimeIdToUse,
       cwd,
       resumeSessionId,
-      hasLocalHistory: activeThreadHasLocalHistory(),
+      hasLocalHistory: activeThreadHasLocalHistory(runtimeIdToUse),
       mcpCodeMode: activeMcpCodeMode(),
       generativeUiEnabled: activeGenerativeUiEnabled(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
-        recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
+      recoverToolCallIds: presentRecoveryToolCallIds(targetThread?.messages ?? []),
     })
-    // 滞后响应：连接期间用户已切走（新流程 bump 了 epoch），一律丢弃
-    if (epoch !== connectionEpochRef.current) return
+    // 滞后响应：连接期间同一运行时开启了新连接或已断开，一律丢弃
+    if (!isConnectionEpochCurrent(runtimeIdToUse, epoch)) return
     if (!isOk(result)) {
-      setStatus('error', result.error.message, result.error.code)
+      setStatus('error', result.error.message, result.error.code, runtimeIdToUse)
       reportAppError(result.error)
-      appendSystemMessage(`连接失败：${result.error.message}`)
+      appendSystemMessage(`连接失败：${result.error.message}`, targetThreadId)
       return
     }
 
-    setCodeModeSupported(result.value.codeModeSupported === true)
-    setV1Capabilities(extractV1Capabilities(result.value))
+    setCodeModeSupported(result.value.codeModeSupported === true, runtimeIdToUse)
+    setV1Capabilities(extractV1Capabilities(result.value), runtimeIdToUse)
     if (result.value.phase === 'needs_auth') {
-      // 防串 runtime：只接受归属当前选中运行时的认证请求
-      if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) return
-      setStatus('awaiting_auth')
-      setAuthMethods(result.value.authMethods)
-      setAuthRuntimeId(result.value.runtimeId)
-      setAuthOpen(true)
-      appendSystemMessage('需要认证：请选择登录方式')
+      setStatus('awaiting_auth', undefined, undefined, runtimeIdToUse)
+      // 仅当目标运行时仍为当前视图时自动弹出认证框，避免后台运行时突然抢弹窗
+      if (canonicalRuntimeKey(result.value.runtimeId) === canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)) {
+        setAuthMethods(result.value.authMethods)
+        updateAuthRuntimeId(result.value.runtimeId)
+        setAuthOpen(true)
+      }
+      appendSystemMessage('需要认证：请选择登录方式', targetThreadId)
       return
     }
 
-    await finalizeConnected(result.value, '已连接')
+    await finalizeConnected(result.value, '已连接', runtimeIdToUse, targetThreadId)
   }, [
     appendSystemMessage,
     bumpConnectionEpoch,
     finalizeConnected,
+    isConnectionEpochCurrent,
     setCodeModeSupported,
     setV1Capabilities,
     setStatus,
+    updateAuthRuntimeId,
     workspaceRoot,
   ])
 
@@ -387,17 +505,20 @@ export function useAcpSession(workspaceRoot?: string) {
 
   const completeAuth = useCallback(
     async (methodId: string) => {
+      const selectedRid = canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)
       // 弹窗打开后用户可能已切换 Agent：归属不一致则拒绝，避免把旧方式发给新服务端
       if (
         authRuntimeId !== null &&
-        authRuntimeId !== useAcpUiStore.getState().selectedRuntimeId
+        canonicalRuntimeKey(authRuntimeId) !== selectedRid
       ) {
         setAuthError('已切换 Agent，该登录方式已过期，请重新连接。')
         return
       }
+      const targetRid = authRuntimeId ? canonicalRuntimeKey(authRuntimeId) : selectedRid
+      const targetThreadId = useAcpUiStore.getState().activeThreadId
       setAuthBusy(true)
       setAuthError(null)
-      const result = await acpApi.authenticate({ methodId })
+      const result = await acpApi.authenticate({ methodId, runtimeId: targetRid })
       setAuthBusy(false)
       if (!isOk(result)) {
         setAuthError(result.error.message)
@@ -406,162 +527,165 @@ export function useAcpSession(workspaceRoot?: string) {
       }
       setAuthOpen(false)
       setAuthMethods([])
-      setAuthRuntimeId(null)
+      updateAuthRuntimeId(null)
       const typed = result.value as AcpConnectResultWithCodeMode
-      setCodeModeSupported(typed.codeModeSupported === true)
-      setV1Capabilities(extractV1Capabilities(typed))
-      await finalizeConnected(result.value, '已认证并连接')
+      setCodeModeSupported(typed.codeModeSupported === true, targetRid)
+      setV1Capabilities(extractV1Capabilities(typed), targetRid)
+      await finalizeConnected(result.value, '已认证并连接', targetRid, targetThreadId)
     },
-    [authRuntimeId, finalizeConnected, setCodeModeSupported, setV1Capabilities],
+    [authRuntimeId, finalizeConnected, setCodeModeSupported, setV1Capabilities, updateAuthRuntimeId],
   )
 
   const cancelAuth = useCallback(async () => {
-    bumpConnectionEpoch()
+    const targetRid = canonicalRuntimeKey(
+      authRuntimeIdRef.current ?? useAcpUiStore.getState().selectedRuntimeId,
+    )
+    bumpConnectionEpoch(targetRid)
     setAuthOpen(false)
     setAuthMethods([])
-    setAuthRuntimeId(null)
+    updateAuthRuntimeId(null)
     setAuthError(null)
-    await acpApi.disconnect()
-    setSession(null)
-    setStatus('disconnected')
+    await acpApi.disconnect({ runtimeId: targetRid })
+    setSession(null, undefined, targetRid)
+    setStatus('disconnected', undefined, undefined, targetRid)
     appendSystemMessage('已取消认证')
-  }, [appendSystemMessage, bumpConnectionEpoch, setSession, setStatus])
+  }, [appendSystemMessage, bumpConnectionEpoch, setSession, setStatus, updateAuthRuntimeId])
 
-  const disconnect = useCallback(async () => {
-    bumpConnectionEpoch()
-    const result = await acpApi.disconnect()
+  const disconnect = useCallback(
+    async (explicitRuntimeId?: string) => {
+      const targetRid = canonicalRuntimeKey(
+        explicitRuntimeId ?? useAcpUiStore.getState().selectedRuntimeId,
+      )
+      bumpConnectionEpoch(targetRid)
+      const result = await acpApi.disconnect({ runtimeId: targetRid })
+      if (!isOk(result)) {
+        reportAppError(result.error)
+        return
+      }
+      setSession(null, undefined, targetRid)
+      setStatus('disconnected', undefined, undefined, targetRid)
+      const state = useAcpUiStore.getState()
+      for (const thread of state.threads) {
+        if (canonicalRuntimeKey(thread.runtimeId) !== targetRid) continue
+        flushBufferedChunks(thread.id)
+        if (state.promptingByThread[thread.id] || thread.id === state.activeThreadId) {
+          finishStreaming(thread.id)
+        }
+      }
+      if (
+        authRuntimeIdRef.current === null ||
+        canonicalRuntimeKey(authRuntimeIdRef.current) === targetRid
+      ) {
+        setAuthOpen(false)
+        setAuthMethods([])
+        updateAuthRuntimeId(null)
+      }
+      if (targetRid === canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)) {
+        appendSystemMessage('已断开连接（本对话会话 id 已保留，重连时可恢复）')
+      }
+    },
+    [
+      appendSystemMessage,
+      bumpConnectionEpoch,
+      finishStreaming,
+      flushBufferedChunks,
+      setSession,
+      setStatus,
+      updateAuthRuntimeId,
+    ],
+  )
+
+  const disconnectAll = useCallback(async () => {
+    const state = useAcpUiStore.getState()
+    const runtimeIds = new Set<string>([
+      canonicalRuntimeKey(state.selectedRuntimeId),
+      ...Object.keys(state.runtimeStates).map((id) => canonicalRuntimeKey(id)),
+    ])
+    for (const rid of runtimeIds) {
+      bumpConnectionEpoch(rid)
+    }
+    const result = await acpApi.disconnect({ all: true })
     if (!isOk(result)) {
       reportAppError(result.error)
       return
     }
-    setSession(null)
-    setStatus('disconnected')
+    for (const rid of runtimeIds) {
+      setSession(null, undefined, rid)
+      setStatus('disconnected', undefined, undefined, rid)
+    }
     flushBufferedChunks()
+    const latest = useAcpUiStore.getState()
+    for (const tid of Object.keys(latest.promptingByThread)) {
+      finishStreaming(tid)
+    }
     finishStreaming()
     setAuthOpen(false)
-    appendSystemMessage('已断开连接（本对话会话 id 已保留，重连时可恢复）')
-  }, [appendSystemMessage, bumpConnectionEpoch, finishStreaming, flushBufferedChunks, setSession, setStatus])
+    setAuthMethods([])
+    updateAuthRuntimeId(null)
+    appendSystemMessage('已断开全部后台 Agent 连接（各对话会话 id 已保留，重连时可恢复）')
+    toast.message('已断开全部后台 Agent 连接')
+  }, [
+    appendSystemMessage,
+    bumpConnectionEpoch,
+    finishStreaming,
+    flushBufferedChunks,
+    setSession,
+    setStatus,
+    updateAuthRuntimeId,
+  ])
 
   const logout = useCallback(async () => {
-    const result = await acpApi.logout()
+    const targetRid = canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)
+    const result = await acpApi.logout({ runtimeId: targetRid })
     if (!isOk(result)) {
       reportAppError(result.error)
       return
     }
-    bumpConnectionEpoch()
-    setSession(null)
-    setStatus('disconnected')
-    flushBufferedChunks()
-    finishStreaming()
-    setAuthOpen(false)
+    bumpConnectionEpoch(targetRid)
+    setSession(null, undefined, targetRid)
+    setStatus('disconnected', undefined, undefined, targetRid)
+    const state = useAcpUiStore.getState()
+    for (const thread of state.threads) {
+      if (canonicalRuntimeKey(thread.runtimeId) !== targetRid) continue
+      flushBufferedChunks(thread.id)
+      if (state.promptingByThread[thread.id] || thread.id === state.activeThreadId) {
+        finishStreaming(thread.id)
+      }
+    }
+    if (
+      authRuntimeIdRef.current === null ||
+      canonicalRuntimeKey(authRuntimeIdRef.current) === targetRid
+    ) {
+      setAuthOpen(false)
+    }
     appendSystemMessage('已退出当前 Agent 登录，下次连接需重新认证')
     toast.message('已退出 Agent 登录')
   }, [appendSystemMessage, bumpConnectionEpoch, finishStreaming, flushBufferedChunks, setSession, setStatus])
 
   /**
-   * 切换 ACP 运行时：若当前正处于连接态，会自动断开旧运行时并立即连接新运行时；若处于离线态，直接连接新运行时。
-   */
-  const switchRuntime = useCallback(
-    async (nextRuntimeId: string) => {
-      const current = useAcpUiStore.getState().selectedRuntimeId
-      if (!nextRuntimeId) return
-      if (nextRuntimeId === current) {
-        if (useAcpUiStore.getState().status === 'disconnected') {
-          void connect(nextRuntimeId)
-        }
-        return
-      }
-      useAcpUiStore.getState().setSelectedRuntimeId(nextRuntimeId)
-      const statusNow = useAcpUiStore.getState().status
-      if (
-        statusNow === 'connected' ||
-        statusNow === 'connecting' ||
-        statusNow === 'awaiting_auth'
-      ) {
-        await disconnect()
-        // disconnect 内部已 bump epoch，此处重新捕获，之后只认本流程的响应
-        const epoch = bumpConnectionEpoch()
-        const cwd = workspaceRoot?.trim() || undefined
-        setStatus('connecting')
-        setAuthError(null)
-        const resumeSessionId = activeThreadAgentSessionId()
-        const nextDisplayName = resolveAcpRuntimeDisplayName(nextRuntimeId)
-        appendSystemMessage(
-          resumeSessionId
-            ? `正在切换至 ${nextDisplayName}（尝试恢复会话 ${resumeSessionId.slice(0, 8)}…）…`
-            : `正在切换至 ${nextDisplayName}${cwd ? '' : '（网页会话）'}…`,
-        )
-        const result = await acpApi.connect({
-          runtimeId: nextRuntimeId,
-          cwd,
-          resumeSessionId,
-          hasLocalHistory: activeThreadHasLocalHistory(),
-      mcpCodeMode: activeMcpCodeMode(),
-      generativeUiEnabled: activeGenerativeUiEnabled(),
-      antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
-        recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
-        })
-        if (epoch !== connectionEpochRef.current) return
-        if (!isOk(result)) {
-          setStatus('error', result.error.message, result.error.code)
-          reportAppError(result.error)
-          appendSystemMessage(`连接失败：${result.error.message}`)
-          return
-        }
-
-        setCodeModeSupported(result.value.codeModeSupported === true)
-        setV1Capabilities(extractV1Capabilities(result.value))
-        if (result.value.phase === 'needs_auth') {
-          // 防串 runtime：旧流程滞后返回的 needs_auth 直接丢弃
-          if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) return
-          setStatus('awaiting_auth')
-          setAuthMethods(result.value.authMethods)
-          setAuthRuntimeId(result.value.runtimeId)
-          setAuthOpen(true)
-          appendSystemMessage('需要认证：请选择登录方式')
-          return
-        }
-
-        await finalizeConnected(result.value, `已连接至 ${resolveAcpRuntimeDisplayName(nextRuntimeId)}`)
-      } else {
-        void connect(nextRuntimeId)
-      }
-    },
-    [appendSystemMessage, bumpConnectionEpoch, connect, disconnect, finalizeConnected, setStatus, workspaceRoot],
-  )
-
-  // 子会话运行时切换请求信令（目录/制卡/测验）
-  const runtimeSwitchRequestedAt = useAcpUiStore((s) => s.runtimeSwitchRequestedAt)
-  const requestedRuntimeId = useAcpUiStore((s) => s.requestedRuntimeId)
-  useEffect(() => {
-    if (!runtimeSwitchRequestedAt || !requestedRuntimeId) return
-    void switchRuntime(requestedRuntimeId)
-  }, [runtimeSwitchRequestedAt, requestedRuntimeId, switchRuntime])
-
-  /**
-   * 对齐 Agent 到当前本地线程：离线会自动连接；已连接则按需重连并 resume。
-   * - 当前运行时下有 agentSessionIds[id] → connect(resume)
-   * - 无 → connect(new)（换运行时后旧会话不会跨 Agent 串线）
-   * @param forceReconnect 工作区 cwd 变更时强制重连（即使 sessionId 已对齐）
+   * 对齐 Agent 到当前本地线程：
+   * - 离线自动连接；
+   * - 已连接且会话一致 → 直接复用（零耗时）；
+   * - 已连接但需切/建会话 → 默认不杀进程、直走主进程 live 快速通道（不打断后台会话）；
+   * - `forceReconnect = true`（如切换工作区 cwd）→ 仅断开当前运行时并按新目录重连，不波及其他运行时。
    */
   const syncAgentSessionToActiveThread = useCallback(async (
     forceReconnect = false,
   ): Promise<boolean> => {
     const route = captureAcpTurnIdentity()
     const cwd = workspaceRoot?.trim() || undefined
-    const statusNow = useAcpUiStore.getState().status
+    const liveRuntimeId = canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)
+    const runtimeView = getRuntimeSessionView(useAcpUiStore.getState(), liveRuntimeId)
+    const statusNow = runtimeView.status
     if (statusNow === 'connecting' || statusNow === 'awaiting_auth') {
-      acpDevLog('sync skip: status busy', { statusNow })
-      return false
-    }
-    if (useAcpUiStore.getState().prompting) {
-      appendSystemMessage('请先停止当前回合，再切换历史对话。')
+      acpDevLog('sync skip: status busy', { statusNow, runtimeId: liveRuntimeId })
       return false
     }
 
-    const epoch = bumpConnectionEpoch()
-    const resumeSessionId = activeThreadAgentSessionId()
-    const liveSessionId = useAcpUiStore.getState().sessionId?.trim() || undefined
+    const epoch = bumpConnectionEpoch(liveRuntimeId)
+    const targetThreadId = useAcpUiStore.getState().activeThreadId
+    const resumeSessionId = activeThreadAgentSessionId(liveRuntimeId)
+    const liveSessionId = runtimeView.sessionId?.trim() || undefined
     const alreadyAligned =
       !forceReconnect &&
       statusNow === 'connected' &&
@@ -575,7 +699,6 @@ export function useAcpSession(workspaceRoot?: string) {
     }
 
     const wasOnline = statusNow === 'connected' || statusNow === 'error'
-    const liveRuntimeId = useAcpUiStore.getState().selectedRuntimeId
     acpDevLog('sync start', {
       statusNow,
       wasOnline,
@@ -586,7 +709,10 @@ export function useAcpSession(workspaceRoot?: string) {
       cwd: cwd ?? '(sandbox)',
     })
 
-    setStatus('connecting')
+    // 仅在强制冷重连或当前未连时显示连接中；已连走 live 切会话快速通道时保持平滑过渡
+    if (!wasOnline || forceReconnect || statusNow === 'error') {
+      setStatus('connecting', undefined, undefined, liveRuntimeId)
+    }
     setAuthError(null)
     appendSystemMessage(
       resumeSessionId
@@ -596,56 +722,62 @@ export function useAcpSession(workspaceRoot?: string) {
         : wasOnline
           ? '正在为当前对话创建新的 Agent 会话…'
           : `正在连接 ${resolveAcpRuntimeDisplayName(liveRuntimeId)}${cwd ? '' : '（网页会话）'}…`,
+      targetThreadId,
     )
 
-    if (wasOnline) {
-      const disconnected = await acpApi.disconnect()
-      if (!isAcpTurnRouteCurrent(route) || epoch !== connectionEpochRef.current) return false
-      if (!isOk(disconnected)) {
-        acpDevWarn('sync disconnect failed', disconnected.error)
-        setStatus('error', disconnected.error.message, disconnected.error.code)
-        reportAppError(disconnected.error)
-        appendSystemMessage(`切换会话失败：${disconnected.error.message}`)
+    if (wasOnline && forceReconnect) {
+      const disconnected = await acpApi.disconnect({ runtimeId: liveRuntimeId })
+      if (!isAcpTurnRouteCurrent(route) || !isConnectionEpochCurrent(liveRuntimeId, epoch)) {
         return false
       }
-      setSession(null)
-      flushBufferedChunks()
-      finishStreaming()
-      setStatus('connecting')
+      if (!isOk(disconnected)) {
+        acpDevWarn('sync disconnect failed', disconnected.error)
+        setStatus('error', disconnected.error.message, disconnected.error.code, liveRuntimeId)
+        reportAppError(disconnected.error)
+        appendSystemMessage(`切换会话失败：${disconnected.error.message}`, targetThreadId)
+        return false
+      }
+      setSession(null, undefined, liveRuntimeId)
+      flushBufferedChunks(targetThreadId)
+      finishStreaming(targetThreadId)
+      setStatus('connecting', undefined, undefined, liveRuntimeId)
     }
 
     const result = await acpApi.connect({
       runtimeId: liveRuntimeId,
       cwd,
       resumeSessionId,
-      hasLocalHistory: activeThreadHasLocalHistory(),
+      hasLocalHistory: activeThreadHasLocalHistory(liveRuntimeId),
       mcpCodeMode: activeMcpCodeMode(),
       generativeUiEnabled: activeGenerativeUiEnabled(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
-      recoverToolCallIds: presentRecoveryToolCallIds(useAcpUiStore.getState().threads.find(t => t.id === useAcpUiStore.getState().activeThreadId)?.messages ?? []),
+      recoverToolCallIds: presentRecoveryToolCallIds(
+        useAcpUiStore.getState().threads.find((t) => t.id === targetThreadId)?.messages ?? [],
+      ),
     })
-    if (epoch !== connectionEpochRef.current || !isAcpTurnRouteCurrent(route)) return false
+    if (!isConnectionEpochCurrent(liveRuntimeId, epoch) || !isAcpTurnRouteCurrent(route)) {
+      return false
+    }
     if (!isOk(result)) {
       acpDevWarn('sync connect failed', result.error)
-      setStatus('error', result.error.message, result.error.code)
+      setStatus('error', result.error.message, result.error.code, liveRuntimeId)
       reportAppError(result.error)
-      appendSystemMessage(`连接失败：${result.error.message}`)
+      appendSystemMessage(`连接失败：${result.error.message}`, targetThreadId)
       return false
     }
 
-    setCodeModeSupported(result.value.codeModeSupported === true)
-    setV1Capabilities(extractV1Capabilities(result.value))
+    setCodeModeSupported(result.value.codeModeSupported === true, liveRuntimeId)
+    setV1Capabilities(extractV1Capabilities(result.value), liveRuntimeId)
     if (result.value.phase === 'needs_auth') {
-      if (result.value.runtimeId !== useAcpUiStore.getState().selectedRuntimeId) {
-        // 滞后于切换的旧响应：静默丢弃
+      if (canonicalRuntimeKey(result.value.runtimeId) !== canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)) {
         return false
       }
       acpDevLog('sync needs auth', { methods: result.value.authMethods.length })
-      setStatus('awaiting_auth')
+      setStatus('awaiting_auth', undefined, undefined, liveRuntimeId)
       setAuthMethods(result.value.authMethods)
-      setAuthRuntimeId(result.value.runtimeId)
+      updateAuthRuntimeId(result.value.runtimeId)
       setAuthOpen(true)
-      appendSystemMessage('需要认证：请选择登录方式')
+      appendSystemMessage('需要认证：请选择登录方式', targetThreadId)
       return false
     }
 
@@ -657,8 +789,9 @@ export function useAcpSession(workspaceRoot?: string) {
         ? '已为当前对话新建会话'
         : '已连接'
 
-    await finalizeConnected(result.value, prefix)
+    await finalizeConnected(result.value, prefix, liveRuntimeId, targetThreadId)
     acpDevLog('sync done', {
+      runtimeId: liveRuntimeId,
       sessionId: result.value.sessionId,
       sessionRestored: result.value.sessionRestored,
       restoreAttempts: result.value.restoreAttempts,
@@ -670,10 +803,62 @@ export function useAcpSession(workspaceRoot?: string) {
     finalizeConnected,
     finishStreaming,
     flushBufferedChunks,
+    isConnectionEpochCurrent,
+    setCodeModeSupported,
     setSession,
     setStatus,
+    setV1Capabilities,
+    updateAuthRuntimeId,
     workspaceRoot,
   ])
+
+  /**
+   * 切换 ACP 运行时（后台持久保活）：
+   * - 绝不断开旧运行时（旧运行时与运行中任务在主进程连接池中继续保活）；
+   * - 若目标运行时已在线且会话已对齐，零耗时即时切换；
+   * - 若目标运行时已在线但线程绑定了其他会话，走 live 快速通道复用连接；
+   * - 若目标运行时尚未连接，仅按需懒连接目标运行时。
+   */
+  const switchRuntime = useCallback(
+    async (nextRuntimeId: string) => {
+      if (!nextRuntimeId) return
+      const targetRid = canonicalRuntimeKey(nextRuntimeId)
+      const current = canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)
+      if (targetRid === current) {
+        if (getRuntimeSessionView(useAcpUiStore.getState(), targetRid).status === 'disconnected') {
+          void connect(targetRid)
+        }
+        return
+      }
+      useAcpUiStore.getState().setSelectedRuntimeId(targetRid)
+      if (typeof acpApi.setActiveRuntime === 'function') {
+        void acpApi.setActiveRuntime(targetRid)
+      }
+
+      const targetView = getRuntimeSessionView(useAcpUiStore.getState(), targetRid)
+      if (targetView.status === 'connected') {
+        const resumeSid = activeThreadAgentSessionId(targetRid)
+        const liveSid = targetView.sessionId?.trim() || undefined
+        if (resumeSid && liveSid && resumeSid !== liveSid) {
+          void syncAgentSessionToActiveThread(false)
+        }
+        return
+      }
+      if (targetView.status === 'connecting' || targetView.status === 'awaiting_auth') {
+        return
+      }
+      void connect(targetRid)
+    },
+    [connect, syncAgentSessionToActiveThread],
+  )
+
+  // 子会话运行时切换请求信令（目录/制卡/测验）
+  const runtimeSwitchRequestedAt = useAcpUiStore((s) => s.runtimeSwitchRequestedAt)
+  const requestedRuntimeId = useAcpUiStore((s) => s.requestedRuntimeId)
+  useEffect(() => {
+    if (!runtimeSwitchRequestedAt || !requestedRuntimeId) return
+    void switchRuntime(requestedRuntimeId)
+  }, [runtimeSwitchRequestedAt, requestedRuntimeId, switchRuntime])
 
   /** 打开 / 关闭或切换工作区时，对齐工作区会话并按需重连（沙箱 ↔ 本地目录 ↔ WSL） */
   const cwdKeyRef = useRef<string | undefined>(undefined)
@@ -692,8 +877,19 @@ export function useAcpSession(workspaceRoot?: string) {
     // 1. 切换 Store 状态至目标工作区（自动匹配历史会话或创建空白专属会话）
     useAcpUiStore.getState().switchWorkspace(next)
 
-    // 2. 检查是否处于在线状态
-    const statusNow = useAcpUiStore.getState().status
+    // 2. 检查是否处于在线状态；若主进程存活连接本就在目标工作区上（如渲染进程重载首帧从 undefined 恢复），直接复用绝不误断重连
+    const liveView = getRuntimeSessionView(
+      useAcpUiStore.getState(),
+      useAcpUiStore.getState().selectedRuntimeId,
+    )
+    const statusNow = liveView.status
+    if (
+      statusNow === 'connected' &&
+      liveView.workspaceRoot !== undefined &&
+      isSameWorkspace(liveView.workspaceRoot ?? undefined, next)
+    ) {
+      return
+    }
     const wasOnline =
       statusNow === 'connected' ||
       statusNow === 'connecting' ||
@@ -727,7 +923,7 @@ export function useAcpSession(workspaceRoot?: string) {
         return
       }
       const initial = captureAcpTurnIdentity()
-      const controller = getAcpTurnController()
+      const controller = getAcpTurnController(initial.threadId)
       await controller.send({
         onBusy: () => toast.info('上一轮还没结束，请稍候或取消后再发送'),
         prepare: async () => {
@@ -736,54 +932,75 @@ export function useAcpSession(workspaceRoot?: string) {
             const ok = await syncAgentSessionToActiveThread()
             if (!isAcpTurnRouteCurrent(initial)) return null
             if (!ok || !useAcpUiStore.getState().sessionId) {
-              appendSystemMessage('自动连接未完成，请完成认证后再发送。')
+              appendSystemMessage('自动连接未完成，请完成认证后再发送。', initial.threadId)
               return null
             }
           }
           if (!isAcpTurnRouteCurrent(initial)) return null
-          const identity = captureAcpTurnIdentity()
+          const identity = captureAcpTurnIdentity(initial.threadId)
           if (!identity.sessionId) return null
-          const keepIds = useAcpUiStore.getState().threads.find(t => t.id === identity.threadId)?.messages.map(m => m.id) ?? []
+          const keepIds =
+            useAcpUiStore
+              .getState()
+              .threads.find((t) => t.id === identity.threadId)
+              ?.messages.map((m) => m.id) ?? []
           return { identity, sessionId: identity.sessionId, keepIds, includeBootstrap: false }
         },
-        isCurrent: target => isAcpTurnIdentityCurrent(target.identity),
-        execute: async target => {
-          appendUserMessage(payload.text, payload.messageAttachments)
-          setPrompting(true)
-          beginAgentReply()
-          target.keepIds = useAcpUiStore.getState().threads.find(t => t.id === target.identity.threadId)!.messages.map(m => m.id)
+        isCurrent: (target) => isAcpTurnTargetCurrent(target.identity),
+        execute: async (target) => {
+          const tid = target.identity.threadId
+          const rid = target.identity.runtimeId
+          appendUserMessage(payload.text, payload.messageAttachments, tid)
+          setPrompting(true, tid)
+          beginAgentReply(tid)
+          target.keepIds =
+            useAcpUiStore
+              .getState()
+              .threads.find((t) => t.id === tid)
+              ?.messages.map((m) => m.id) ?? []
           target.includeBootstrap = shouldSendSessionBootstrap(target.sessionId)
-          const prefix = buildMontreePromptPrefix(target.identity.threadId, {
+          const prefix = buildMontreePromptPrefix(tid, {
             includeBootstrap: target.includeBootstrap,
-            mode: useAcpUiStore.getState().sessionPromptMode,
+            mode: getRuntimeSessionView(useAcpUiStore.getState(), rid).sessionPromptMode,
             generativeUiEnabled: activeGenerativeUiEnabled(),
           })
           return acpApi.prompt({ sessionId: target.sessionId, prompt: [...prefix, ...payload.prompt] })
         },
         onResult: (target, result) => {
+          const tid = target.identity.threadId
           if (isOk(result) && target.includeBootstrap) markSessionBootstrapSent(target.sessionId)
-          flushBufferedChunks()
-          if (isOk(result) && result.value.stopReason === 'cancelled') useAcpUiStore.getState().cancelActiveTools()
-          finishStreaming()
+          flushBufferedChunks(tid)
+          if (isOk(result) && result.value.stopReason === 'cancelled') {
+            useAcpUiStore.getState().cancelActiveTools(tid)
+          }
+          finishStreaming(tid)
           if (!isOk(result)) {
             reportAppError(result.error)
-            useAcpUiStore.getState().rollbackFailedTurn(target.keepIds)
-            appendSystemMessage('发送失败：' + result.error.message)
+            useAcpUiStore.getState().rollbackFailedTurn(target.keepIds, tid)
+            appendSystemMessage('发送失败：' + result.error.message, tid)
           } else if (result.value.stopReason && result.value.stopReason !== 'end_turn') {
-            appendSystemMessage('回合结束：' + result.value.stopReason)
+            appendSystemMessage('回合结束：' + result.value.stopReason, tid)
           }
         },
         onError: (target, error) => {
-          if (target ? !isAcpTurnIdentityCurrent(target.identity) : !isAcpTurnRouteCurrent(initial)) return
+          if (target ? !isAcpTurnTargetCurrent(target.identity) : !isAcpTurnRouteCurrent(initial)) {
+            return
+          }
+          const tid = target?.identity.threadId ?? initial.threadId
           if (target) {
-            flushBufferedChunks()
-            finishStreaming()
-            useAcpUiStore.getState().rollbackFailedTurn(target.keepIds)
+            flushBufferedChunks(tid)
+            finishStreaming(tid)
+            useAcpUiStore.getState().rollbackFailedTurn(target.keepIds, tid)
           } else {
-            setStatus('error', error instanceof Error ? error.message : String(error), 'UNKNOWN')
+            setStatus(
+              'error',
+              error instanceof Error ? error.message : String(error),
+              'UNKNOWN',
+              initial.runtimeId,
+            )
           }
           reportUnknownError(error)
-          appendSystemMessage('发送失败：' + (error instanceof Error ? error.message : String(error)))
+          appendSystemMessage('发送失败：' + (error instanceof Error ? error.message : String(error)), tid)
         },
       })
     },
@@ -800,21 +1017,21 @@ export function useAcpSession(workspaceRoot?: string) {
   const cancel = useCallback(async () => {
     const identity = captureAcpTurnIdentity()
     if (!identity.sessionId) return
-    const controller = getAcpTurnController()
+    const controller = getAcpTurnController(identity.threadId)
     await controller.cancel({
       prepare: () => identity,
       isCurrent: isAcpTurnIdentityCurrent,
-      execute: target => acpApi.cancel({ sessionId: target.sessionId! }),
-      onResult: (_target, result) => {
+      execute: (target) => acpApi.cancel({ sessionId: target.sessionId! }),
+      onResult: (target, result) => {
         if (!isOk(result)) {
           reportAppError(result.error)
           return
         }
         controller.invalidateSend()
-        useAcpUiStore.getState().clearPendingPermission()
-        useAcpUiStore.getState().cancelActiveTools()
-        flushBufferedChunks()
-        finishStreaming()
+        useAcpUiStore.getState().clearPendingPermission(undefined, { threadId: target.threadId })
+        useAcpUiStore.getState().cancelActiveTools(target.threadId)
+        flushBufferedChunks(target.threadId)
+        finishStreaming(target.threadId)
       },
       onError: (_target, error) => reportUnknownError(error),
     })
@@ -822,9 +1039,10 @@ export function useAcpSession(workspaceRoot?: string) {
 
   const setModel = useCallback(
     async (configId: string, value: string | boolean): Promise<boolean> => {
-      const sid = useAcpUiStore.getState().sessionId
+      const state = useAcpUiStore.getState()
+      const sid = state.sessionId
       if (!sid) return false
-      const runtimeId = useAcpUiStore.getState().selectedRuntimeId
+      const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
       const result = await acpApi.setConfigOption({ sessionId: sid, configId, value })
       // 报错收敛：失败只返回 false，由面板调用方弹一个 toast；此处不写全局 toast、不写时间线
       if (!isOk(result)) {
@@ -832,7 +1050,7 @@ export function useAcpSession(workspaceRoot?: string) {
       }
       rememberConfigPreference(runtimeId, configId, value)
       if (result.value.configOptions.length > 0) {
-        setConfigOptions(result.value.configOptions)
+        setConfigOptions(result.value.configOptions, runtimeId)
       }
       return true
     },
@@ -841,13 +1059,15 @@ export function useAcpSession(workspaceRoot?: string) {
 
   const setSessionMode = useCallback(
     async (modeId: string): Promise<boolean> => {
-      const sid = useAcpUiStore.getState().sessionId
+      const state = useAcpUiStore.getState()
+      const sid = state.sessionId
       if (!sid) return false
-      const result = await acpApi.setSessionMode({ sessionId: sid, modeId })
+      const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
+      const result = await acpApi.setSessionMode({ sessionId: sid, modeId, runtimeId })
       if (!isOk(result)) {
         return false
       }
-      updateCurrentModeId(modeId)
+      updateCurrentModeId(modeId, runtimeId)
       return true
     },
     [updateCurrentModeId],
@@ -858,6 +1078,7 @@ export function useAcpSession(workspaceRoot?: string) {
       const state = useAcpUiStore.getState()
       const sid = state.sessionId
       const threadId = state.activeThreadId
+      const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
       if (!sid || state.status !== 'connected') {
         toast.error('请先连接 Agent')
         return false
@@ -866,7 +1087,7 @@ export function useAcpSession(workspaceRoot?: string) {
         toast.error('当前没有进行中的回答，无需中途引导')
         return false
       }
-      const result = await acpApi.steerSession({ sessionId: sid, prompt: payload.prompt })
+      const result = await acpApi.steerSession({ sessionId: sid, prompt: payload.prompt, runtimeId })
       if (!isOk(result)) {
         toast.error(result.error.message)
         return false
@@ -874,11 +1095,14 @@ export function useAcpSession(workspaceRoot?: string) {
       const current = useAcpUiStore.getState()
       if (current.status === 'connected' && current.sessionId === sid && current.activeThreadId === threadId) {
         const preview = payload.text.trim()
-        current.setProviderNotice({
-          kind: 'info',
-          message: preview ? `已注入中途引导：${preview}` : '已发送补充指令',
-          receivedAt: Date.now(),
-        })
+        current.setProviderNotice(
+          {
+            kind: 'info',
+            message: preview ? `已注入中途引导：${preview}` : '已发送补充指令',
+            receivedAt: Date.now(),
+          },
+          runtimeId,
+        )
       }
       toast.success('已注入补充引导')
       return true
@@ -890,13 +1114,15 @@ export function useAcpSession(workspaceRoot?: string) {
     async (instructions?: string): Promise<boolean> => {
       const state = useAcpUiStore.getState()
       const sid = state.sessionId
+      const threadId = state.activeThreadId
+      const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
       if (!sid || state.status !== 'connected' || state.prompting) return false
-      const result = await acpApi.compactSession({ sessionId: sid, instructions })
+      const result = await acpApi.compactSession({ sessionId: sid, instructions, runtimeId })
       if (!isOk(result)) {
         toast.error(result.error.message)
         return false
       }
-      appendSystemMessage('已完成会话上下文压缩')
+      appendSystemMessage('已完成会话上下文压缩', threadId)
       toast.success('已完成上下文压缩')
       return true
     },
@@ -906,8 +1132,9 @@ export function useAcpSession(workspaceRoot?: string) {
   const forkSession = useCallback(async (): Promise<boolean> => {
     const state = useAcpUiStore.getState()
     const sid = state.sessionId
+    const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
     if (!sid || state.status !== 'connected' || state.prompting) return false
-    const result = await acpApi.forkSession({ sessionId: sid, cwd: workspaceRoot })
+    const result = await acpApi.forkSession({ sessionId: sid, cwd: workspaceRoot, runtimeId })
     if (!isOk(result)) {
       toast.error(result.error.message)
       return false
@@ -922,13 +1149,15 @@ export function useAcpSession(workspaceRoot?: string) {
     async (numTurns = 1): Promise<boolean> => {
       const state = useAcpUiStore.getState()
       const sid = state.sessionId
+      const threadId = state.activeThreadId
+      const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
       if (!sid || state.status !== 'connected' || state.prompting) return false
-      const result = await acpApi.rewindSession({ sessionId: sid, numTurns })
+      const result = await acpApi.rewindSession({ sessionId: sid, numTurns, runtimeId })
       if (!isOk(result)) {
         toast.error(result.error.message)
         return false
       }
-      appendSystemMessage('已回退上一轮会话与文件改动')
+      appendSystemMessage('已回退上一轮会话与文件改动', threadId)
       toast.success('已回退上一轮')
       return true
     },
@@ -989,6 +1218,7 @@ export function useAcpSession(workspaceRoot?: string) {
   return {
     connect,
     disconnect,
+    disconnectAll,
     logout,
     switchRuntime,
     syncAgentSessionToActiveThread,

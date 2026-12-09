@@ -11,7 +11,13 @@ export function respondPermissionRequest(
   pending: AcpPendingPermission,
   optionId: string | null,
 ): void {
-  const current = useAcpUiStore.getState().pendingPermission
+  const state = useAcpUiStore.getState()
+  const current =
+    (state.pendingPermission?.requestId === pending.requestId ? state.pendingPermission : null) ??
+    Object.values(state.pendingPermissionsByThread).find(
+      (item) => item.requestId === pending.requestId,
+    ) ??
+    null
   if (!current || current.requestId !== pending.requestId) return
   if (
     current.sessionId != null &&

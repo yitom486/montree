@@ -552,8 +552,12 @@ const acpElicitationAPI: AcpElicitationAPI = {
 contextBridge.exposeInMainWorld('montreeAcpElicitation', acpElicitationAPI)
 const acpV1API: AcpV1API = {
   discoverRuntimes: () => ipcRenderer.invoke(ACP_V1_IPC.discoverRuntimes),
-  getCapabilities: () => ipcRenderer.invoke(ACP_V1_IPC.getCapabilities),
-  logout: () => ipcRenderer.invoke(ACP_V1_IPC.logout),
+  getCapabilities: payload => ipcRenderer.invoke(ACP_V1_IPC.getCapabilities, payload),
+  getRuntimeStates: () => ipcRenderer.invoke(ACP_V1_IPC.getRuntimeStates),
+  replaySessionEvents: payload => ipcRenderer.invoke(ACP_V1_IPC.replaySessionEvents, payload),
+  disconnectRuntime: payload => ipcRenderer.invoke(ACP_V1_IPC.disconnectRuntime, payload),
+  setActiveRuntime: runtimeId => ipcRenderer.invoke(ACP_V1_IPC.setActiveRuntime, runtimeId),
+  logout: payload => ipcRenderer.invoke(ACP_V1_IPC.logout, payload),
   setSessionMode: payload => ipcRenderer.invoke(ACP_V1_IPC.setMode, payload),
   listSessions: payload => ipcRenderer.invoke(ACP_V1_IPC.listSessions, payload),
   deleteSession: payload => ipcRenderer.invoke(ACP_V1_IPC.deleteSession, payload),

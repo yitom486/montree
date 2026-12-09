@@ -31,6 +31,7 @@ import { getOwnedChatSessionStore, resetOwnedChatSessionStoreForTests } from './
 import {
   flushAcpStreamBuffer,
   registerStreamAuthReset,
+  replayDurableEventsIntoHost,
   resetAcpStreamHostForTests,
   startAcpStreamHost,
 } from './acp-stream-host'
@@ -357,6 +358,95 @@ describe('acp-stream-host（应用级单例订阅）', () => {
       ).toBeGreaterThan(0)
     } finally {
       useAnnotationAgentStore.setState({ proposeHost: null, pendingDraft: null })
+      stop()
+    }
+  })
+
+  it('后台多运行时并发流式输出互不干扰，且后台 config_option_update 只写入归属运行时', async () => {
+    const stop = startAcpStreamHost()
+    try {
+      const store = useAcpUiStore.getState()
+      store.setSelectedRuntimeId('codex-native')
+      store.setStatus('connected', undefined, undefined, 'codex-native')
+      store.setSession('sid-codex-bg', [], 'codex-native')
+      store.appendUserMessage('Codex 问题')
+      store.setPrompting(true)
+      store.beginAgentReply()
+      const codexThreadId = useAcpUiStore.getState().activeThreadId
+
+      // 切到 antigravity-cli，保持 codex-native 在后台继续运行
+      useAcpUiStore.getState().setSelectedRuntimeId('antigravity-cli')
+      useAcpUiStore.getState().setStatus('connected', undefined, undefined, 'antigravity-cli')
+      useAcpUiStore.getState().setSession('sid-agy-fg', [
+        { configId: 'model', name: 'Model', type: 'select', currentValue: 'gemini-3' },
+      ], 'antigravity-cli')
+      const agyThreadId = useAcpUiStore.getState().activeThreadId
+
+      // 后台 codex-native 持续推送正文、配置更新与完成信号
+      for (const listener of listeners.update) {
+        listener({
+          runtimeId: 'codex-native',
+          sessionId: 'sid-codex-bg',
+          seq: 1,
+          update: { sessionUpdate: 'agent_message_chunk', content: [{ type: 'text', text: '后台回复' }] },
+        })
+        listener({
+          runtimeId: 'codex-native',
+          sessionId: 'sid-codex-bg',
+          seq: 2,
+          update: {
+            sessionUpdate: 'config_option_update',
+            configOptions: [
+              { configId: 'model', name: 'Model', type: 'select', currentValue: 'gpt-5.4' },
+              { configId: 'reasoning_effort', name: 'Reasoning', type: 'select', currentValue: 'high' },
+            ],
+          },
+        })
+        listener({
+          runtimeId: 'codex-native',
+          sessionId: 'sid-codex-bg',
+          seq: 3,
+          update: { sessionUpdate: MONTREE_PROMPT_COMPLETE_KIND },
+        })
+      }
+
+      // 重复 seq 重放必须幂等去重（不重复追加文本）
+      replayDurableEventsIntoHost([
+        {
+          seq: 1,
+          ts: Date.now(),
+          runtimeId: 'codex-native',
+          sessionId: 'sid-codex-bg',
+          update: { sessionUpdate: 'agent_message_chunk', content: [{ type: 'text', text: '后台回复' }] },
+        },
+      ])
+
+      const after = useAcpUiStore.getState()
+      // 当前前台 antigravity-cli 零污染
+      expect(after.activeThreadId).toBe(agyThreadId)
+      expect(after.configOptions.map((c) => c.currentValue)).toEqual(['gemini-3'])
+      const agyThread = after.threads.find((t) => t.id === agyThreadId)!
+      expect(agyThread.messages.some((m) => m.text.includes('后台回复'))).toBe(false)
+
+      // 后台 codex-native 已准确收到单份正文、更新了配置项并结束 prompting
+      const codexThread = after.threads.find((t) => t.id === codexThreadId)!
+      expect(codexThread.messages.filter((m) => m.role === 'agent').map((m) => m.text).join('')).toBe('后台回复')
+      expect(after.promptingByThread[codexThreadId]).toBeUndefined()
+      expect(after.runtimeStates['codex-native']?.configOptions.map((c) => c.configId)).toEqual([
+        'model',
+        'reasoning_effort',
+      ])
+
+      // 后台 codex-native 断连不影响前台 antigravity-cli
+      for (const listener of listeners.status) {
+        listener({ runtimeId: 'codex-native', status: 'disconnected' })
+      }
+      expect(useAcpUiStore.getState().status).toBe('connected')
+      expect(useAcpUiStore.getState().runtimeStates['codex-native']?.status).toBe('disconnected')
+    } finally {
+      useAcpUiStore.getState().setSelectedRuntimeId('codex-acp')
+      useAcpUiStore.setState({ runtimeStates: {}, promptingByThread: {}, pendingPermissionsByThread: {} })
+      if (typeof localStorage !== 'undefined') localStorage.clear()
       stop()
     }
   })

@@ -59,6 +59,10 @@ export function resolveMontreeMcpDocumentProfile(kind: DocumentKind | null | und
 export const ACP_V1_IPC = {
   discoverRuntimes: 'acp:v1:discover-runtimes',
   getCapabilities: 'acp:v1:capabilities',
+  getRuntimeStates: 'acp:v1:runtime-states',
+  replaySessionEvents: 'acp:v1:replay-events',
+  disconnectRuntime: 'acp:v1:disconnect-runtime',
+  setActiveRuntime: 'acp:v1:set-active-runtime',
   logout: 'acp:v1:logout',
   setMode: 'acp:v1:set-mode',
   listSessions: 'acp:v1:list-sessions',
@@ -234,16 +238,83 @@ export interface AcpRecoveredPresentOutput {
   text: string
 }
 
+export type AcpDurableRunState = 'idle' | 'running' | 'awaiting_permission' | 'error'
+
+export interface AcpDurableSessionEvent {
+  seq: number
+  ts: number
+  runtimeId: string
+  sessionId: string
+  update: Record<string, unknown>
+}
+
+export interface AcpReplaySessionEventsPayload {
+  runtimeId: string
+  sessionId: string
+  sinceSeq?: number
+}
+
+export interface AcpReplaySessionEventsResult {
+  runtimeId: string
+  sessionId: string
+  events: AcpDurableSessionEvent[]
+  lastSeq: number
+  truncated: boolean
+  runState: AcpDurableRunState
+}
+
+export interface AcpPendingPermissionSnapshot {
+  requestId: number
+  runtimeId: string
+  sessionId?: string
+  summary: string
+  toolCall?: Record<string, unknown>
+  options: unknown
+}
+
+export interface AcpLiveRuntimeSnapshot {
+  runtimeId: string
+  status: import('@yitom/contracts').AcpConnectionStatus
+  sessionId: string | null
+  workspaceRoot: string | null
+  agentName?: string
+  agentVersion?: string
+  configOptions: AcpConfigOption[]
+  sessionModes: AcpSessionModesState | null
+  availableCommands: AcpAvailableCommandItem[]
+  promptCapabilities: import('@yitom/contracts').AcpPromptCapabilities
+  codeModeSupported: boolean
+  v1Capabilities: AcpV1Capabilities
+  promptMode: import('@yitom/contracts').AcpPromptMode
+  promptModeReason?: string
+  modelCatalog?: string[]
+  activePromptSessionIds: string[]
+  pendingPermissions: AcpPendingPermissionSnapshot[]
+  lastSeqBySession: Record<string, number>
+  lastActiveAt: number
+  errorMessage?: string
+}
+
+export interface AcpDisconnectRuntimePayload {
+  runtimeId?: string
+  all?: boolean
+}
+
 export interface AcpV1API {
   discoverRuntimes: () => Promise<Result<AcpRuntimeDiscoverySnapshot, AppError>>
-  getCapabilities: () => Promise<Result<AcpV1Capabilities, AppError>>
-  logout: () => Promise<Result<void, AppError>>
-  setSessionMode: (payload: { sessionId: string; modeId: string }) => Promise<Result<void, AppError>>
-  listSessions: (payload?: { cwd?: string; cursor?: string }) => Promise<Result<AcpSessionPage, AppError>>
-  deleteSession: (payload: { sessionId: string }) => Promise<Result<void, AppError>>
-  steerSession: (payload: { sessionId: string; prompt: AcpContentBlock[] }) => Promise<Result<void, AppError>>
-  compactSession: (payload: { sessionId: string; instructions?: string }) => Promise<Result<void, AppError>>
+  getCapabilities: (payload?: { runtimeId?: string }) => Promise<Result<AcpV1Capabilities, AppError>>
+  getRuntimeStates: () => Promise<Result<AcpLiveRuntimeSnapshot[], AppError>>
+  replaySessionEvents: (payload: AcpReplaySessionEventsPayload) => Promise<Result<AcpReplaySessionEventsResult, AppError>>
+  disconnectRuntime: (payload?: AcpDisconnectRuntimePayload) => Promise<Result<void, AppError>>
+  setActiveRuntime: (runtimeId: string) => Promise<Result<void, AppError>>
+  logout: (payload?: { runtimeId?: string }) => Promise<Result<void, AppError>>
+  setSessionMode: (payload: { runtimeId?: string; sessionId: string; modeId: string }) => Promise<Result<void, AppError>>
+  listSessions: (payload?: { runtimeId?: string; cwd?: string; cursor?: string }) => Promise<Result<AcpSessionPage, AppError>>
+  deleteSession: (payload: { runtimeId?: string; sessionId: string }) => Promise<Result<void, AppError>>
+  steerSession: (payload: { runtimeId?: string; sessionId: string; prompt: AcpContentBlock[] }) => Promise<Result<void, AppError>>
+  compactSession: (payload: { runtimeId?: string; sessionId: string; instructions?: string }) => Promise<Result<void, AppError>>
   forkSession: (payload: {
+    runtimeId?: string
     sessionId: string
     cwd?: string
     upToMessageId?: string
@@ -251,6 +322,7 @@ export interface AcpV1API {
     beforeTurnId?: string
   }) => Promise<Result<AcpForkSessionResult, AppError>>
   rewindSession: (payload: {
+    runtimeId?: string
     sessionId: string
     numTurns?: number
     userMessageId?: string

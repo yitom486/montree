@@ -98,7 +98,7 @@ export function AgentRuntimeStatusBar() {
           <button
             type="button"
             aria-label="关闭提示"
-            onClick={dismissProviderNotice}
+            onClick={() => dismissProviderNotice()}
             className="mt-0.5 shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
           >
             <X className="size-3" />

@@ -35,6 +35,7 @@ import {
   acpState,
   claimAcpSession,
   disarmSuppressSettle,
+  getAcpSessionJournal,
   releaseAcpSession,
   releaseAcpSessionTerminals,
   setActiveAcpSession,
@@ -125,13 +126,18 @@ export async function loadAcpSession(payload: {
     } else if (!acpState.workspaceRoot) {
       acpState.workspaceRoot = cwd
     }
+    const parsedConfigOptions = parseSessionConfigOptions(result.configOptions, {
+      sessionId: id,
+      response: result as unknown as Record<string, unknown>,
+      dialect: acpState.dialect,
+    })
+    if (!secondary) {
+      if (parsedConfigOptions.length > 0) acpState.configOptions = parsedConfigOptions
+      acpState.lastActiveAt = Date.now()
+    }
     return ok({
       sessionId: id,
-      configOptions: parseSessionConfigOptions(result.configOptions, {
-        sessionId: id,
-        response: result as unknown as Record<string, unknown>,
-        dialect: acpState.dialect,
-      }),
+      configOptions: parsedConfigOptions,
       promptMode:sessionPromptMode(opened.nativeSessionAccepted, true),
     })
   } catch (error) {
@@ -235,7 +241,10 @@ export async function setAcpConfigOption(payload: {
           })
     if (parsed.length === 0) {
       updateTrackedModelVariantSelection(payload.sessionId, wire.configId, String(wire.value))
+    } else if (payload.sessionId === acpState.sessionId) {
+      acpState.configOptions = parsed
     }
+    acpState.lastActiveAt = Date.now()
     return ok({ configOptions: parsed })
   } catch (error) {
     return err(toProtocolError(error, '设置配置项失败'))
@@ -275,6 +284,12 @@ export async function promptAcp(payload: {
     }
     logAcpDiagnostic('acp.prompt.started', { sessionId: payload.sessionId })
     acpState.activePromptSessionId = payload.sessionId
+    acpState.activePromptSessions.add(payload.sessionId)
+    acpState.lastActiveAt = Date.now()
+    const promptRuntimeId = acpState.runtimeId ?? currentAcpContext().runtimeId ?? ''
+    if (promptRuntimeId) {
+      getAcpSessionJournal().setRunState(promptRuntimeId, payload.sessionId, 'running')
+    }
     // 恢复及 load 历史回放结束后才放行本轮真实增量。
     disarmSuppressSettle()
     sent = true
@@ -294,6 +309,9 @@ export async function promptAcp(payload: {
     const stopReason = typeof result.stopReason === 'string' ? result.stopReason : 'end_turn'
     logAcpDiagnostic('acp.prompt.completed', { sessionId: payload.sessionId })
     emitPromptResponseUsage(payload.sessionId, result)
+    if (promptRuntimeId) {
+      getAcpSessionJournal().setRunState(promptRuntimeId, payload.sessionId, 'idle', stopReason)
+    }
     // 兜底收尾：渲染端可能因路由/会话代际检查丢弃 prompt IPC 响应；
     // 这个合成更新保证当前回合仍能解除「工作中」和停止按钮。
     emitSessionUpdate({
@@ -303,6 +321,15 @@ export async function promptAcp(payload: {
     return ok({ stopReason })
   } catch (error) {
     logAcpDiagnostic('acp.prompt.failed', { sessionId: payload.sessionId })
+    const failedRuntimeId = acpState.runtimeId ?? currentAcpContext().runtimeId ?? ''
+    if (failedRuntimeId) {
+      getAcpSessionJournal().setRunState(
+        failedRuntimeId,
+        payload.sessionId,
+        error instanceof McpRecoveryCancelledError ? 'idle' : 'error',
+        error instanceof McpRecoveryCancelledError ? 'cancelled' : 'error',
+      )
+    }
     if (sent) {
       emitSessionUpdate({
         sessionId: payload.sessionId,
@@ -324,7 +351,14 @@ export async function promptAcp(payload: {
     if (acpState.promptActivityTrackers.get(payload.sessionId) === activity) {
       acpState.promptActivityTrackers.delete(payload.sessionId)
     }
-    if (sent && acpState.connectGeneration === generation) acpState.activePromptSessionId = prevActiveSessionId
+    acpState.activePromptSessions.delete(payload.sessionId)
+    acpState.lastActiveAt = Date.now()
+    if (sent && acpState.connectGeneration === generation) {
+      acpState.activePromptSessionId =
+        prevActiveSessionId && acpState.activePromptSessions.has(prevActiveSessionId)
+          ? prevActiveSessionId
+          : (acpState.activePromptSessions.values().next().value ?? null)
+    }
   }
 }
 
@@ -341,6 +375,10 @@ export async function setAcpSessionMode(payload: {
   if (!a.ok) return err(a.error)
   try {
     await sdkRequest(a.value, methods.agent.session.setMode, { sessionId, modeId })
+    if (acpState.sessionModes) {
+      acpState.sessionModes = { ...acpState.sessionModes, currentModeId: modeId }
+    }
+    acpState.lastActiveAt = Date.now()
     return ok(undefined)
   } catch (error) {
     if ((error as { code?: unknown })?.code === -32601) {
@@ -410,10 +448,11 @@ export async function deleteAcpSession(payload: {
   if (!acpState.deleteSessionSupported) {
     return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未声明 session/delete 能力' })
   }
-  if (acpState.activePromptSessionId === sessionId) {
+  if (acpState.activePromptSessionId === sessionId || acpState.activePromptSessions.has(sessionId)) {
     return err({ code: 'INVALID_STATE', message: '该会话正在处理消息，请先停止或等待完成' })
   }
   const generation = acpState.connectGeneration
+  const deletingRuntimeId = acpState.runtimeId ?? currentAcpContext().runtimeId ?? ''
   try {
     await sdkRequest(a.value, methods.agent.session.delete, { sessionId })
     if (currentAcpContext().closed || acpState.connectGeneration !== generation) {
@@ -423,6 +462,9 @@ export async function deleteAcpSession(payload: {
     cancelElicitations(sessionId)
     cancelMcpRecovery(sessionId)
     releaseAcpSession(sessionId)
+    if (deletingRuntimeId) {
+      void getAcpSessionJournal().clearSession(deletingRuntimeId, sessionId).catch(() => undefined)
+    }
     if (acpState.sessionId === sessionId) {
       acpState.sessionId = null
     }
@@ -458,7 +500,7 @@ export async function steerAcpSession(payload: {
   if (acpState.steeringMode !== 'inject') {
     return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持中途插话引导' })
   }
-  if (acpState.activePromptSessionId !== sessionId) {
+  if (acpState.activePromptSessionId !== sessionId && !acpState.activePromptSessions.has(sessionId)) {
     return err({ code: 'INVALID_STATE', message: '当前没有进行中的回答，无需中途引导' })
   }
   try {
@@ -483,7 +525,7 @@ export async function compactAcpSession(payload: {
   if (!acpState.compactionSupported) {
     return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持压缩会话上下文' })
   }
-  if (acpState.activePromptSessionId === sessionId) {
+  if (acpState.activePromptSessionId === sessionId || acpState.activePromptSessions.has(sessionId)) {
     return err({ code: 'INVALID_STATE', message: '该会话正在回答中，请等待结束后再压缩上下文' })
   }
   const instructions =
@@ -529,7 +571,7 @@ export async function forkAcpSession(payload: {
   if (acpState.forkMode === false) {
     return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持分支会话' })
   }
-  if (acpState.activePromptSessionId === sessionId) {
+  if (acpState.activePromptSessionId === sessionId || acpState.activePromptSessions.has(sessionId)) {
     return err({ code: 'INVALID_STATE', message: '该会话正在回答中，请等待结束后再创建分支' })
   }
   const generation = acpState.connectGeneration
@@ -560,14 +602,17 @@ export async function forkAcpSession(payload: {
       bindSessionMcp(forkedId, acpState.montreeMcp, resolveAgentCwd(payload.cwd || acpState.workspaceRoot).cwd)
     }
     setActiveAcpSession(forkedId)
+    const forkedConfigOptions = parseSessionConfigOptions(result.configOptions, {
+      sessionId: forkedId,
+      response: result,
+      dialect: acpState.dialect,
+    })
+    if (forkedConfigOptions.length > 0) acpState.configOptions = forkedConfigOptions
+    acpState.lastActiveAt = Date.now()
     logAcpDiagnostic('acp.session.forked', { fromSessionId: sessionId, forkedSessionId: forkedId })
     return ok({
       sessionId: forkedId,
-      configOptions: parseSessionConfigOptions(result.configOptions, {
-        sessionId: forkedId,
-        response: result,
-        dialect: acpState.dialect,
-      }),
+      configOptions: forkedConfigOptions,
     })
   } catch (error) {
     return err(mapSessionOpError(error, '当前 Agent 未实现 session/fork 方法', '分支会话失败'))
@@ -591,7 +636,7 @@ export async function rewindAcpSession(payload: {
   if (!acpState.rewindSupported) {
     return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持会话回退' })
   }
-  if (acpState.activePromptSessionId === sessionId) {
+  if (acpState.activePromptSessionId === sessionId || acpState.activePromptSessions.has(sessionId)) {
     return err({ code: 'INVALID_STATE', message: '该会话正在回答中，请等待结束后再回退' })
   }
   try {
@@ -685,5 +730,6 @@ export function disposeAllAcp(): void {
       void stopWindowMcpServers().catch(() => undefined)
     })
   }
+  void getAcpSessionJournal().flush().catch(() => undefined)
   disposeAllAcpProcesses()
 }

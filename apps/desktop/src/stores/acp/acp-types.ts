@@ -11,6 +11,7 @@ import type { MarkProposalStatus } from '@montree/annotations'
 import type {
   AcpAvailableCommandItem,
   AcpForkMode,
+  AcpLiveRuntimeSnapshot,
   AcpSessionModesState,
   AcpSteeringMode,
   MontreeMcpCodeMode,
@@ -40,11 +41,105 @@ export const MAX_MESSAGES_PER_THREAD = 300
 
 export interface AcpPendingPermission {
   requestId: number
+  runtimeId?: string
   sessionId?: string
   toolCallId?: string
   summary: string
   options: AcpPermissionOptionView[]
   toolCall?: Record<string, unknown>
+}
+
+/** 单个 ACP 运行时的内存态视图：切换运行时保留，不做销毁，供渲染端按选中运行时投影。 */
+export interface AcpRuntimeSessionView {
+  runtimeId: string
+  status: AcpConnectionStatus
+  sessionId: string | null
+  /** 该运行时当前活跃连接所绑定的工作区根目录（undefined=未知，null=无工作区沙箱） */
+  workspaceRoot?: string | null
+  statusError?: string
+  statusErrorCode?: AppErrorCode
+  configOptions: AcpConfigOption[]
+  sessionModes: AcpSessionModesState | null
+  availableCommands: AcpAvailableCommandItem[]
+  promptCapabilities: AcpPromptCapabilities
+  codeModeSupported: boolean
+  logoutSupported: boolean
+  listSessionsSupported: boolean
+  deleteSessionSupported: boolean
+  steeringMode: AcpSteeringMode
+  compactionSupported: boolean
+  compactionInstructionsSupported: boolean
+  forkMode: AcpForkMode
+  rewindSupported: boolean
+  quotaSupported: boolean
+  providerNotice: AcpProviderNoticeState | null
+  activeSubagents: AcpSubagentState[]
+  threadGoal: string | null
+  sessionPromptMode: AcpPromptMode
+  sessionPromptModeReason?: string
+}
+
+export function createEmptyRuntimeSessionView(runtimeId: string): AcpRuntimeSessionView {
+  return {
+    runtimeId,
+    status: 'disconnected',
+    sessionId: null,
+    statusError: undefined,
+    statusErrorCode: undefined,
+    configOptions: [],
+    sessionModes: null,
+    availableCommands: [],
+    promptCapabilities: {},
+    codeModeSupported: false,
+    logoutSupported: false,
+    listSessionsSupported: false,
+    deleteSessionSupported: false,
+    steeringMode: 'queue',
+    compactionSupported: false,
+    compactionInstructionsSupported: false,
+    forkMode: false,
+    rewindSupported: false,
+    quotaSupported: false,
+    providerNotice: null,
+    activeSubagents: [],
+    threadGoal: null,
+    sessionPromptMode: 'compatibility',
+    sessionPromptModeReason: undefined,
+  }
+}
+
+export function projectRuntimeView(
+  view: AcpRuntimeSessionView,
+): Omit<AcpRuntimeSessionView, 'runtimeId' | 'workspaceRoot'> {
+  return {
+    status: view.status,
+    sessionId: view.sessionId,
+    statusError: view.statusError,
+    statusErrorCode: view.statusErrorCode,
+    configOptions: view.configOptions,
+    sessionModes: view.sessionModes,
+    availableCommands: view.availableCommands,
+    promptCapabilities: view.promptCapabilities,
+    codeModeSupported: view.codeModeSupported,
+    logoutSupported: view.logoutSupported,
+    listSessionsSupported: view.listSessionsSupported,
+    deleteSessionSupported: view.deleteSessionSupported,
+    steeringMode: view.steeringMode,
+    compactionSupported: view.compactionSupported,
+    compactionInstructionsSupported: view.compactionInstructionsSupported,
+    forkMode: view.forkMode,
+    rewindSupported: view.rewindSupported,
+    quotaSupported: view.quotaSupported,
+    providerNotice: view.providerNotice,
+    activeSubagents: view.activeSubagents,
+    threadGoal: view.threadGoal,
+    sessionPromptMode: view.sessionPromptMode,
+    sessionPromptModeReason: view.sessionPromptModeReason,
+  }
+}
+
+export function sessionSeqKey(runtimeId: string, sessionId: string): string {
+  return `${canonicalRuntimeKey(runtimeId)}:${sessionId}`
 }
 
 export interface AcpChatThread {
@@ -82,6 +177,14 @@ export interface AcpUiStore {
   hudDisplayMode: AcpHudDisplayMode
   setHudDisplayMode: (mode: AcpHudDisplayMode) => void
   selectedRuntimeId: string
+  /** 多运行时持久化连接池的渲染端视图映射（按规范化 runtimeId 索引，不持久化） */
+  runtimeStates: Record<string, AcpRuntimeSessionView>
+  /** 各线程并发运行态（不持久化）；顶层 `prompting` 为 `activeThreadId` 的实时投影 */
+  promptingByThread: Record<string, boolean>
+  /** 各线程待审批工具权限（不持久化）；顶层 `pendingPermission` 为当前视图投影 */
+  pendingPermissionsByThread: Record<string, AcpPendingPermission>
+  /** 各 `(runtimeId, sessionId)` 已消费的最大主进程事件序号，用于防重与重放游标（不持久化） */
+  lastSeenSeqBySession: Record<string, number>
   status: AcpConnectionStatus
   sessionId: string | null
   statusError?: string
@@ -197,68 +300,93 @@ export interface AcpUiStore {
   setSelectedRuntimeId: (id: string) => void
   setPreferCodexAcpBridge: (enabled: boolean) => void
   adoptDetectedDefaultRuntime: (id: string) => void
-  setStatus: (status: AcpConnectionStatus, errorMessage?: string, errorCode?: AppErrorCode) => void
-  setSession: (sessionId: string | null, configOptions?: AcpConfigOption[]) => void
-  setPromptMode: (mode: AcpPromptMode, reason?: string) => void
-  setConfigOptions: (options: AcpConfigOption[]) => void
-  setSessionModes: (modes: AcpSessionModesState | null) => void
-  updateCurrentModeId: (modeId: string) => void
-  setAvailableCommands: (commands: AcpAvailableCommandItem[]) => void
-  setPromptCapabilities: (caps: AcpPromptCapabilities) => void
-  setCodeModeSupported: (supported: boolean) => void
-  setV1Capabilities: (caps: {
-    logout?: boolean
-    listSessions?: boolean
-    deleteSession?: boolean
-    steering?: AcpSteeringMode
-    compaction?: boolean
-    compactionInstructions?: boolean
-    fork?: AcpForkMode
-    rewind?: boolean
-    quota?: boolean
-  }) => void
-  setProviderNotice: (notice: AcpProviderNoticeState | null) => void
-  dismissProviderNotice: () => void
-  upsertSubagent: (entry: AcpSubagentState) => void
-  clearCompletedSubagents: () => void
-  setThreadGoal: (goal: string | null) => void
+  setStatus: (
+    status: AcpConnectionStatus,
+    errorMessage?: string,
+    errorCode?: AppErrorCode,
+    runtimeId?: string,
+  ) => void
+  setSession: (
+    sessionId: string | null,
+    configOptions?: AcpConfigOption[],
+    runtimeId?: string,
+    threadId?: string,
+  ) => void
+  setPromptMode: (mode: AcpPromptMode, reason?: string, runtimeId?: string) => void
+  setConfigOptions: (options: AcpConfigOption[], runtimeId?: string) => void
+  setSessionModes: (modes: AcpSessionModesState | null, runtimeId?: string) => void
+  updateCurrentModeId: (modeId: string, runtimeId?: string) => void
+  setAvailableCommands: (commands: AcpAvailableCommandItem[], runtimeId?: string) => void
+  setPromptCapabilities: (caps: AcpPromptCapabilities, runtimeId?: string) => void
+  setCodeModeSupported: (supported: boolean, runtimeId?: string) => void
+  setV1Capabilities: (
+    caps: {
+      logout?: boolean
+      listSessions?: boolean
+      deleteSession?: boolean
+      steering?: AcpSteeringMode
+      compaction?: boolean
+      compactionInstructions?: boolean
+      fork?: AcpForkMode
+      rewind?: boolean
+      quota?: boolean
+    },
+    runtimeId?: string,
+  ) => void
+  setProviderNotice: (notice: AcpProviderNoticeState | null, runtimeId?: string) => void
+  dismissProviderNotice: (runtimeId?: string) => void
+  upsertSubagent: (entry: AcpSubagentState, runtimeId?: string) => void
+  clearCompletedSubagents: (runtimeId?: string) => void
+  setThreadGoal: (goal: string | null, runtimeId?: string) => void
+  hydrateLiveRuntimes: (snapshots: AcpLiveRuntimeSnapshot[]) => void
+  recordSessionSeq: (runtimeId: string, sessionId: string, seq: number) => boolean
   forkActiveThread: (forkedSessionId: string, configOptions?: AcpConfigOption[]) => string
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
-  setPrompting: (prompting: boolean) => void
+  setPrompting: (prompting: boolean, threadId?: string) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (
     runtimeId: string,
     configId: string,
     value: string | boolean,
   ) => void
-  setPendingPermission: (pending: AcpPendingPermission | null) => void
+  setPendingPermission: (pending: AcpPendingPermission | null, threadId?: string) => void
   /** 把 permission 请求里的 toolCall 写入时间线，保证审批卡能挂上工具气泡 */
-  ingestPermissionRequest: (pending: AcpPendingPermission) => void
-  clearPendingPermission: (requestId?: number) => void
-  appendUserMessage: (text: string, attachments?: AcpMessageAttachment[]) => void
-  appendSystemMessage: (text: string) => void
-  beginAgentReply: () => void
+  ingestPermissionRequest: (pending: AcpPendingPermission, threadId?: string) => void
+  clearPendingPermission: (
+    requestId?: number,
+    opts?: { threadId?: string; runtimeId?: string },
+  ) => void
+  appendUserMessage: (
+    text: string,
+    attachments?: AcpMessageAttachment[],
+    threadId?: string,
+  ) => void
+  appendSystemMessage: (text: string, threadId?: string) => void
+  beginAgentReply: (threadId?: string) => void
   clearMessages: () => void
-  applySessionUpdate: (update: Record<string, unknown>) => void
-  finishStreaming: () => void
+  applySessionUpdate: (
+    update: Record<string, unknown>,
+    target?: { threadId?: string; runtimeId?: string },
+  ) => void
+  finishStreaming: (threadId?: string) => void
   /**
    * 定居收尾冻结：与 finishStreaming 同一冻结语义（残留 streaming → false +
    * updatedAt=now，中间态 agent 气泡规整），但不碰 prompting。
    * load 恢复回放场景 prompting 本就 false，prompt 回合仍走 finishStreaming。
    */
-  freezeSettledStreaming: () => void
+  freezeSettledStreaming: (threadId?: string) => void
   /**
    * 用户/服务端确认取消后调用：把仍在进行的工具调用显式标 cancelled。
    * 与收尾冻结配合——取消走 cancelled，未获知结果的残留走展示层“状态未知”。
    */
-  cancelActiveTools: () => void
+  cancelActiveTools: (threadId?: string) => void
   /**
    * 失败回合回滚：prompt 返回失败后，删掉本回合新增的 agent/thought 文本
    * （如额度/网络失败前流进来的错误正文不再以正常气泡残留），工具记录保留。
    */
-  rollbackFailedTurn: (keepIds: string[]) => void
+  rollbackFailedTurn: (keepIds: string[], threadId?: string) => void
   /** MCP 结果不会回传到 ACP session/update 时，由快照响应直接补到对应工具消息。 */
   attachMarkProposalsFromSnapshot: (content: string) => void
   resolveMarkProposal: (proposalId: string, status: Exclude<MarkProposalStatus, 'pending'>) => void
@@ -341,11 +469,111 @@ export function selectActiveThreadHasSubstantiveMessages(
   return thread.messages.some((m) => m.role !== 'system')
 }
 
-function canonicalRuntimeKey(runtimeId: string | undefined): string {
+export function canonicalRuntimeKey(runtimeId: string | undefined): string {
   const trimmed = (runtimeId || DEFAULT_ACP_RUNTIME_ID).trim()
   if (trimmed === 'agy') return 'antigravity-cli'
   if (trimmed === 'claude' || trimmed === 'claude-native') return 'claude-sdk'
   return trimmed || DEFAULT_ACP_RUNTIME_ID
+}
+
+/** 读取指定运行时的当前内存视图；对当前选中运行时兼容单测直接 `setState` 写入的顶层字段。 */
+export function getRuntimeSessionView(
+  state: Pick<
+    AcpUiStore,
+    | 'selectedRuntimeId'
+    | 'runtimeStates'
+    | 'status'
+    | 'sessionId'
+    | 'statusError'
+    | 'statusErrorCode'
+    | 'configOptions'
+    | 'sessionModes'
+    | 'availableCommands'
+    | 'promptCapabilities'
+    | 'codeModeSupported'
+    | 'logoutSupported'
+    | 'listSessionsSupported'
+    | 'deleteSessionSupported'
+    | 'steeringMode'
+    | 'compactionSupported'
+    | 'compactionInstructionsSupported'
+    | 'forkMode'
+    | 'rewindSupported'
+    | 'quotaSupported'
+    | 'providerNotice'
+    | 'activeSubagents'
+    | 'threadGoal'
+    | 'sessionPromptMode'
+    | 'sessionPromptModeReason'
+  >,
+  runtimeId?: string,
+): AcpRuntimeSessionView {
+  const rid = canonicalRuntimeKey(runtimeId ?? state.selectedRuntimeId)
+  const selectedRid = canonicalRuntimeKey(state.selectedRuntimeId)
+  if (rid === selectedRid) {
+    return {
+      runtimeId: rid,
+      workspaceRoot: state.runtimeStates?.[rid]?.workspaceRoot,
+      status: state.status,
+      sessionId: state.sessionId,
+      statusError: state.statusError,
+      statusErrorCode: state.statusErrorCode,
+      configOptions: state.configOptions,
+      sessionModes: state.sessionModes,
+      availableCommands: state.availableCommands,
+      promptCapabilities: state.promptCapabilities,
+      codeModeSupported: state.codeModeSupported,
+      logoutSupported: state.logoutSupported,
+      listSessionsSupported: state.listSessionsSupported,
+      deleteSessionSupported: state.deleteSessionSupported,
+      steeringMode: state.steeringMode,
+      compactionSupported: state.compactionSupported,
+      compactionInstructionsSupported: state.compactionInstructionsSupported,
+      forkMode: state.forkMode,
+      rewindSupported: state.rewindSupported,
+      quotaSupported: state.quotaSupported,
+      providerNotice: state.providerNotice,
+      activeSubagents: state.activeSubagents,
+      threadGoal: state.threadGoal,
+      sessionPromptMode: state.sessionPromptMode,
+      sessionPromptModeReason: state.sessionPromptModeReason,
+    }
+  }
+  return state.runtimeStates?.[rid] ?? createEmptyRuntimeSessionView(rid)
+}
+
+/** 按 `(runtimeId?, sessionId)` 查找归属线程（优先当前活动线程）。 */
+export function findThreadForSession(
+  threads: AcpChatThread[],
+  sessionId: string,
+  runtimeId?: string,
+  activeThreadId?: string,
+): { thread: AcpChatThread; runtimeId: string } | null {
+  const sid = sessionId.trim()
+  if (!sid) return null
+  const targetRid = runtimeId ? canonicalRuntimeKey(runtimeId) : undefined
+  const ordered = activeThreadId
+    ? [
+        ...threads.filter((t) => t.id === activeThreadId),
+        ...threads.filter((t) => t.id !== activeThreadId),
+      ]
+    : threads
+
+  if (targetRid) {
+    for (const thread of ordered) {
+      const bound = thread.agentSessionIds?.[targetRid]?.trim()
+      if (bound === sid) return { thread, runtimeId: targetRid }
+    }
+  }
+  for (const thread of ordered) {
+    const entries = Object.entries(thread.agentSessionIds ?? {})
+    for (const [key, val] of entries) {
+      if (val?.trim() === sid) {
+        return { thread, runtimeId: canonicalRuntimeKey(key) }
+      }
+    }
+  }
+  return null
 }
 
 /** 仅获取指定 Agent 运行时名下的会话线程列表（按更新时间降序） */

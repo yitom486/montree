@@ -10,6 +10,7 @@ import { TRANSLATION_IPC } from '../../contracts/translation'
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
   connect: vi.fn(),
+  disconnect: vi.fn(async () => ok(undefined)),
   logout: vi.fn(async () => ok(undefined)),
   steer: vi.fn(async () => ok(undefined)),
   compact: vi.fn(async () => ok(undefined)),
@@ -33,7 +34,7 @@ vi.mock('../services/acp/acp-connection', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/acp/acp-connection')>()
   return {
     connectAcp: mocks.connect,
-    disconnectAcp: vi.fn(async () => ok(undefined)),
+    disconnectAcp: mocks.disconnect,
     authenticateAcp: vi.fn(),
     logoutAcp: mocks.logout,
     detachSdkStreamNow: actual.detachSdkStreamNow,
@@ -258,7 +259,7 @@ describe('window-owned ACP IPC', () => {
     const a = window(), b = window()
     let finish!: (value: any) => void
     mocks.connect.mockImplementation(async () => {
-      expect(currentAcpContext().id).toBe(`window-${a.id}`)
+      expect(currentAcpContext().id).toBe(`window-${a.id}-rt-opencode`)
       return await new Promise((resolve) => { finish = resolve })
     })
     const restoring = invoke(a, IPC.ACP_CONNECT, { runtimeId: 'opencode', resumeSessionId: 'shared-history' })
@@ -268,7 +269,7 @@ describe('window-owned ACP IPC', () => {
     expect(mocks.connect).toHaveBeenCalledTimes(1)
     finish({ ok: false, error: { code: 'ACP_PROTOCOL_ERROR', message: 'fixture failure' } })
     await restoring
-    expect(ownsAcpSession('shared-history', 'opencode', getAcpContext(`window-${a.id}`))).toBe(false)
+    expect(ownsAcpSession('shared-history', 'opencode', getAcpContext(`window-${a.id}-rt-opencode`))).toBe(false)
   })
 
   it('allows each connection to use its own opaque ID when independent Agents return identical IDs', async () => {
@@ -405,5 +406,74 @@ describe('window-owned ACP IPC', () => {
 
     const resB = await invoke(b, ACP_V1_IPC.recoverPresentOutputs, [{ toolCallId: 'call-win-a', contentText: 'truncated' }])
     expect(resB).toEqual(ok([]))
+  })
+
+  it('keeps multiple runtimes alive concurrently in the same window and supports targeted/all disconnect and journal replay', async () => {
+    const win = window()
+    const { getAcpSessionJournal } = await import('../services/acp/acp-state')
+    const disconnectedContexts: string[] = []
+
+    mocks.connect.mockImplementation(async (payload: { runtimeId: string }) => {
+      const ctx = currentAcpContext()
+      acpState.runtimeId = payload.runtimeId
+      acpState.status = 'connected'
+      const sid = `sid-${payload.runtimeId}`
+      acpState.sessionId = sid
+      claimAcpSession(sid)
+      return ok({ phase: 'ready', runtimeId: payload.runtimeId, protocolVersion: 1, sessionId: sid })
+    })
+    mocks.disconnect.mockImplementation(async () => {
+      disconnectedContexts.push(currentAcpContext().id)
+      acpState.status = 'disconnected'
+      acpState.sessionId = null
+      return ok(undefined)
+    })
+
+    // 1. Connect two runtimes in the same window: neither disconnects the other
+    expect((await invoke(win, IPC.ACP_CONNECT, { runtimeId: 'codex-native' })).ok).toBe(true)
+    expect((await invoke(win, IPC.ACP_CONNECT, { runtimeId: 'antigravity-cli' })).ok).toBe(true)
+    expect(disconnectedContexts).toEqual([])
+
+    // 2. getRuntimeStates returns snapshots for both live runtimes
+    const statesRes = await invoke(win, ACP_V1_IPC.getRuntimeStates)
+    expect(statesRes.ok).toBe(true)
+    const runtimeIds = (statesRes.value as Array<{ runtimeId: string; status: string }>)
+      .filter((s) => s.status === 'connected')
+      .map((s) => s.runtimeId)
+    expect(runtimeIds).toContain('codex-native')
+    expect(runtimeIds).toContain('antigravity-cli')
+
+    // 3. Background session routing: steering/cancelling codex-native while antigravity-cli is active routes to codex-native
+    const steerBefore = mocks.steer.mock.calls.length
+    expect((await invoke(win, ACP_V1_IPC.setActiveRuntime, 'antigravity-cli')).ok).toBe(true)
+    expect((await invoke(win, ACP_V1_IPC.steerSession, { sessionId: 'sid-codex-native', prompt: [{ type: 'text', text: 'bg' }] })).ok).toBe(true)
+    expect(mocks.steer).toHaveBeenCalledTimes(steerBefore + 1)
+
+    // 4. Journal replay returns events strictly after sinceSeq
+    const journal = getAcpSessionJournal()
+    const appended1 = journal.append('codex-native', 'sid-codex-native', {
+      sessionUpdate: 'agent_message_chunk',
+      content: [{ type: 'text', text: 'hello' }],
+    })
+    const appended2 = journal.append('codex-native', 'sid-codex-native', {
+      sessionUpdate: 'agent_message_chunk',
+      content: [{ type: 'text', text: ' world' }],
+    })
+    const replayRes = await invoke(win, ACP_V1_IPC.replaySessionEvents, {
+      runtimeId: 'codex-native',
+      sessionId: 'sid-codex-native',
+      sinceSeq: appended1!.seq,
+    })
+    expect(replayRes.ok).toBe(true)
+    expect(replayRes.value.events).toHaveLength(1)
+    expect(replayRes.value.events[0].seq).toBe(appended2!.seq)
+
+    // 5. Targeted disconnect closes only codex-native, keeping antigravity-cli alive
+    expect((await invoke(win, ACP_V1_IPC.disconnectRuntime, { runtimeId: 'codex-native' })).ok).toBe(true)
+    expect(disconnectedContexts).toEqual([`window-${win.id}-rt-codex-native`])
+
+    // 6. disconnectRuntime({ all: true }) closes remaining live runtimes
+    expect((await invoke(win, ACP_V1_IPC.disconnectRuntime, { all: true })).ok).toBe(true)
+    expect(disconnectedContexts).toContain(`window-${win.id}-rt-antigravity-cli`)
   })
 })

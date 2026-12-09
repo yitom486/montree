@@ -21,7 +21,10 @@ import { AgentAgyInstallBanner } from '@/components/agent/AgentAgyInstallBanner'
 import { AgentHistoryMenu } from '@/components/agent/AgentHistoryMenu'
 import { AgentHeaderOverflowMenu } from '@/components/agent/AgentHeaderOverflowMenu'
 import { AgentResourcesDialog } from '@/components/agent/AgentResourcesDialog'
-import { AgentRuntimeMenuGroups } from '@/components/agent/AgentRuntimeMenuGroups'
+import {
+  AgentRuntimeMenuGroups,
+  type RuntimeLiveIndicator,
+} from '@/components/agent/AgentRuntimeMenuGroups'
 import { AgentQuotaBadge } from '@/components/agent/AgentQuotaBadge'
 import {
   collectQuotaWindows,
@@ -65,7 +68,8 @@ import { useAcpSession } from '@/hooks/agent/useAcpSession'
 import { useHighlightTheme } from '@/hooks/preview/useHighlightTheme'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
-import { useAcpChatShell, useAcpUiStore } from '@/stores/acp-ui-store'
+import { useShallow } from 'zustand/react/shallow'
+import { canonicalRuntimeKey, useAcpChatShell, useAcpUiStore } from '@/stores/acp-ui-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { acpApi } from '@/api/acp-api'
@@ -133,6 +137,7 @@ export const AgentPanel = memo(function AgentPanel({
   const {
     connect,
     disconnect,
+    disconnectAll,
     logout,
     switchRuntime,
     syncAgentSessionToActiveThread,
@@ -275,6 +280,97 @@ export const AgentPanel = memo(function AgentPanel({
     isDiscoveryFetching,
     refreshDiscovery,
   } = useAcpRuntimeDiscovery()
+
+  const liveRuntimeSummary = useAcpUiStore(
+    useShallow((s) => ({
+      runtimeStates: s.runtimeStates,
+      promptingByThread: s.promptingByThread,
+      pendingPermissionsByThread: s.pendingPermissionsByThread,
+    })),
+  )
+
+  const { runtimeIndicators, connectedRuntimeCount, backgroundActivity } = useMemo(() => {
+    const indicators: Record<string, RuntimeLiveIndicator> = {}
+    const selectedRid = canonicalRuntimeKey(view.selectedRuntimeId)
+    for (const [rid, rt] of Object.entries(liveRuntimeSummary.runtimeStates)) {
+      const key = canonicalRuntimeKey(rid)
+      indicators[key] = {
+        status: rt.status,
+        runningCount: 0,
+        pendingApprovalCount: 0,
+      }
+    }
+    indicators[selectedRid] = {
+      status: view.status,
+      runningCount: 0,
+      pendingApprovalCount: 0,
+    }
+
+    const threadMap = new Map(
+      useAcpUiStore.getState().threads.map((t) => [t.id, canonicalRuntimeKey(t.runtimeId)]),
+    )
+    for (const [tid, running] of Object.entries(liveRuntimeSummary.promptingByThread)) {
+      if (!running) continue
+      const rid = threadMap.get(tid)
+      if (!rid) continue
+      const entry = indicators[rid] ?? {
+        status: 'connected' as const,
+        runningCount: 0,
+        pendingApprovalCount: 0,
+      }
+      entry.runningCount += 1
+      indicators[rid] = entry
+    }
+    for (const [tid, perm] of Object.entries(liveRuntimeSummary.pendingPermissionsByThread)) {
+      if (!threadMap.has(tid)) continue
+      const rid = perm.runtimeId ? canonicalRuntimeKey(perm.runtimeId) : threadMap.get(tid)
+      if (!rid) continue
+      const entry = indicators[rid] ?? {
+        status: 'connected' as const,
+        runningCount: 0,
+        pendingApprovalCount: 0,
+      }
+      entry.pendingApprovalCount += 1
+      indicators[rid] = entry
+    }
+
+    let connectedCount = 0
+    const bgItems: Array<{
+      runtimeId: string
+      name: string
+      runningCount: number
+      pendingApprovalCount: number
+    }> = []
+    for (const [rid, info] of Object.entries(indicators)) {
+      if (
+        info.status === 'connected' ||
+        info.status === 'connecting' ||
+        info.status === 'awaiting_auth'
+      ) {
+        connectedCount += 1
+      }
+      if (rid !== selectedRid && (info.pendingApprovalCount > 0 || info.runningCount > 0)) {
+        const name =
+          catalog.all.find((rt) => rt.id === rid)?.name ??
+          findBuiltinAcpRuntime(rid)?.name ??
+          rid
+        bgItems.push({
+          runtimeId: rid,
+          name,
+          runningCount: info.runningCount,
+          pendingApprovalCount: info.pendingApprovalCount,
+        })
+      }
+    }
+    // 待审批优先于运行中展示
+    bgItems.sort((a, b) => b.pendingApprovalCount - a.pendingApprovalCount || b.runningCount - a.runningCount)
+
+    return {
+      runtimeIndicators: indicators,
+      connectedRuntimeCount: connectedCount,
+      backgroundActivity: bgItems,
+    }
+  }, [catalog.all, liveRuntimeSummary, view.selectedRuntimeId, view.status])
 
   const quotaQueryKey = queryKeys.acpQuota(
     view.selectedRuntimeId,
@@ -544,6 +640,7 @@ export const AgentPanel = memo(function AgentPanel({
                   catalog={catalog}
                   selectedRuntimeId={view.selectedRuntimeId}
                   connected={view.status === 'connected'}
+                  runtimeIndicators={runtimeIndicators}
                   refreshing={isDiscoveryFetching}
                   onRefresh={() => void refreshDiscovery()}
                   onSelect={(val) => void switchRuntime(val)}
@@ -671,6 +768,43 @@ export const AgentPanel = memo(function AgentPanel({
                 {statusLabel}
               </span>
             )}
+            {backgroundActivity.length > 0 ? (() => {
+              const primaryBg = backgroundActivity[0]!
+              const totalApprovals = backgroundActivity.reduce((acc, item) => acc + item.pendingApprovalCount, 0)
+              const totalRunning = backgroundActivity.reduce((acc, item) => acc + item.runningCount, 0)
+              const names = backgroundActivity.map((item) => item.name).join('、')
+              return (
+                <button
+                  type="button"
+                  onClick={() => void switchRuntime(primaryBg.runtimeId)}
+                  title={
+                    totalApprovals > 0
+                      ? `后台待审批（${names}）· 点击切换处理`
+                      : `后台运行中（${names}）· 点击查看`
+                  }
+                  className={cn(
+                    'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                    totalApprovals > 0
+                      ? 'bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-400'
+                      : 'bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:text-sky-400',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'size-1.5 rounded-full',
+                      totalApprovals > 0
+                        ? 'bg-amber-500'
+                        : 'animate-pulse bg-sky-500 motion-reduce:animate-none',
+                    )}
+                  />
+                  <span>
+                    {totalApprovals > 0
+                      ? `后台待审批${totalApprovals > 1 ? ` ${totalApprovals}` : ''}`
+                      : `后台运行${totalRunning > 1 ? ` ${totalRunning}` : ''}`}
+                  </span>
+                </button>
+              )
+            })() : null}
             {!workspaceRoot ? (
               <span
                 title="网页会话（无本地工作区）：可读在线文档，附加本地文件需先打开文件夹"
@@ -689,7 +823,11 @@ export const AgentPanel = memo(function AgentPanel({
               variant="ghost"
               size="icon"
               className="size-7 rounded-lg"
-              title="断开"
+              title={
+                connectedRuntimeCount > 1
+                  ? '断开当前 Agent（其余后台保持连接）'
+                  : '断开'
+              }
               onClick={() => void disconnect()}
             >
               <Unplug className="size-3.5" />
@@ -745,6 +883,8 @@ export const AgentPanel = memo(function AgentPanel({
             onFork={() => void forkSession()}
             rewindSupported={view.status === 'connected' && rewindSupported}
             onRewind={() => void rewindSession(1)}
+            connectedRuntimeCount={connectedRuntimeCount}
+            onDisconnectAll={() => void disconnectAll()}
             onChangeMcpCodeMode={(mode) => {
               setMcpCodeMode(mode)
               const label =
@@ -940,6 +1080,7 @@ export const AgentPanel = memo(function AgentPanel({
                     catalog={catalog}
                     selectedRuntimeId={view.selectedRuntimeId}
                     connected={view.status === 'connected'}
+                    runtimeIndicators={runtimeIndicators}
                     refreshing={isDiscoveryFetching}
                     headerLabel="运行时（本机可用）"
                     onRefresh={() => void refreshDiscovery()}

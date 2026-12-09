@@ -48,7 +48,8 @@ export function AgentHistoryMenu({
   const threads = useAcpUiStore((s) => s.threads)
   const selectedRuntimeId = useAcpUiStore((s) => s.selectedRuntimeId)
   const activeThreadId = useAcpUiStore((s) => s.activeThreadId)
-  const prompting = useAcpUiStore((s) => s.prompting)
+  const promptingByThread = useAcpUiStore((s) => s.promptingByThread)
+  const pendingPermissionsByThread = useAcpUiStore((s) => s.pendingPermissionsByThread)
   const status = useAcpUiStore((s) => s.status)
   const listSessionsSupported = useAcpUiStore((s) => s.listSessionsSupported)
   const deleteSessionSupported = useAcpUiStore((s) => s.deleteSessionSupported)
@@ -118,7 +119,6 @@ export function AgentHistoryMenu({
         </DropdownMenuLabel>
         <DropdownMenuItem
           className="gap-2 text-xs"
-          disabled={prompting}
           onSelect={(e) => {
             e.preventDefault()
             createThread(workspaceRoot)
@@ -130,30 +130,36 @@ export function AgentHistoryMenu({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <div className="max-h-64 overflow-y-auto">
-          {runtimeThreads.map((thread) => (
-            <ThreadRow
-              key={thread.id}
-              thread={thread}
-              active={thread.id === activeThreadId}
-              canSwitch={!prompting}
-              onSelect={() => {
-                switchThread(thread.id)
-                onAfterSwitchThread?.()
-              }}
-              onDelete={() => {
-                const sid = threadAgentSessionForRuntime(thread, selectedRuntimeId)
-                deleteThread(thread.id)
-                if (
-                  status === 'connected' &&
-                  deleteSessionSupported &&
-                  sid &&
-                  typeof acpApi.deleteSession === 'function'
-                ) {
-                  void acpApi.deleteSession({ sessionId: sid })
-                }
-              }}
-            />
-          ))}
+          {runtimeThreads.map((thread) => {
+            const threadRunning = Boolean(promptingByThread[thread.id])
+            const threadPendingApproval = Boolean(pendingPermissionsByThread[thread.id])
+            return (
+              <ThreadRow
+                key={thread.id}
+                thread={thread}
+                active={thread.id === activeThreadId}
+                running={threadRunning}
+                pendingApproval={threadPendingApproval}
+                onSelect={() => {
+                  switchThread(thread.id)
+                  onAfterSwitchThread?.()
+                }}
+                onDelete={() => {
+                  if (threadRunning) return
+                  const sid = threadAgentSessionForRuntime(thread, selectedRuntimeId)
+                  deleteThread(thread.id)
+                  if (
+                    status === 'connected' &&
+                    deleteSessionSupported &&
+                    sid &&
+                    typeof acpApi.deleteSession === 'function'
+                  ) {
+                    void acpApi.deleteSession({ sessionId: sid })
+                  }
+                }}
+              />
+            )
+          })}
         </div>
         {status === 'connected' && listSessionsSupported && (loadingRemote || unlinkedRemoteSessions.length > 0) ? (
           <>
@@ -168,7 +174,6 @@ export function AgentHistoryMenu({
                   <button
                     type="button"
                     className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left disabled:opacity-50"
-                    disabled={prompting}
                     onClick={() => {
                       const threadId = createThread(workspaceRoot)
                       useAcpUiStore.setState((s) => ({
@@ -229,13 +234,15 @@ export function AgentHistoryMenu({
 function ThreadRow({
   thread,
   active,
-  canSwitch,
+  running,
+  pendingApproval,
   onSelect,
   onDelete,
 }: {
   thread: AcpChatThread
   active: boolean
-  canSwitch: boolean
+  running: boolean
+  pendingApproval: boolean
   onSelect: () => void
   onDelete: () => void
 }) {
@@ -252,11 +259,22 @@ function ThreadRow({
     >
       <button
         type="button"
-        className="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-left disabled:opacity-50"
-        disabled={!canSwitch && !active}
+        className="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-left"
         onClick={onSelect}
       >
-        <div className="truncate text-xs font-medium">{thread.title}</div>
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-xs font-medium">{thread.title}</span>
+          {pendingApproval ? (
+            <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
+              待审批
+            </span>
+          ) : running ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-medium text-sky-700 dark:text-sky-400">
+              <span className="size-1.5 animate-pulse rounded-full bg-sky-500 motion-reduce:animate-none" />
+              运行中
+            </span>
+          ) : null}
+        </div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
           <span className="shrink-0">{formatThreadTime(thread.updatedAt)}</span>
           <span className="truncate opacity-80">{preview.slice(0, 40)}</span>
@@ -264,8 +282,9 @@ function ThreadRow({
       </button>
       <button
         type="button"
-        className="mt-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
-        title="删除对话"
+        disabled={running}
+        className="mt-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 disabled:pointer-events-none disabled:opacity-30"
+        title={running ? '该对话正在运行中，请先停止后再删除' : '删除对话'}
         onClick={(e) => {
           e.stopPropagation()
           onDelete()

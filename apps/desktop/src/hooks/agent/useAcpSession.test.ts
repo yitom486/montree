@@ -7,9 +7,13 @@ import { DEFAULT_MONTREE_GENERATIVE_UI_ENABLED, DEFAULT_MONTREE_MCP_CODE_MODE } 
 
 vi.mock('@/api/acp-api', () => ({ acpApi: {
   prompt: vi.fn(), cancel: vi.fn(), connect: vi.fn(), disconnect: vi.fn(),
-  setConfigOption: vi.fn(), authenticate: vi.fn(),
+  setConfigOption: vi.fn(), authenticate: vi.fn(), setActiveRuntime: vi.fn(),
 } }))
-vi.mock('@/lib/agent/acp-stream-host', () => ({ flushAcpStreamBuffer: vi.fn(), registerStreamAuthReset: () => () => {} }))
+vi.mock('@/lib/agent/acp-stream-host', () => ({
+  flushAcpStreamBuffer: vi.fn(),
+  registerStreamAuthReset: () => () => {},
+  replayDurableEventsIntoHost: vi.fn(),
+}))
 vi.mock('@/lib/agent/context/build-prompt-prefix', () => ({ buildMontreePromptPrefix: () => [] }))
 vi.mock('@/lib/workspace/report-error', () => ({ reportAppError: vi.fn(), reportUnknownError: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { info: vi.fn() } }))
@@ -277,5 +281,103 @@ describe('useAcpSession shared turn controller', () => {
     useAcpUiStore.setState({ status: 'disconnected', sessionId: null, generativeUiEnabled: false })
     await act(async () => { await session.connect('deepseek') })
     expect(acpApi.connect).toHaveBeenLastCalledWith(expect.objectContaining({ generativeUiEnabled: false }))
+  })
+
+  it('switchRuntime preserves the outgoing connected runtime without calling disconnect and reuses it on return', async () => {
+    act(() => {
+      useAcpUiStore.setState({ runtimeStates: {}, promptingByThread: {}, pendingPermissionsByThread: {} })
+      useAcpUiStore.getState().createThread(undefined, 'codex-acp')
+      useAcpUiStore.getState().setStatus('connected', undefined, undefined, 'codex-acp')
+      useAcpUiStore.getState().setSession('session-a', [], 'codex-acp')
+    })
+    vi.mocked(acpApi.connect).mockResolvedValueOnce(
+      ok({ phase: 'ready', runtimeId: 'antigravity-cli', protocolVersion: 1, sessionId: 'agy-live-1' }),
+    )
+    // Start connected on codex-acp (session-a)
+    expect(useAcpUiStore.getState().status).toBe('connected')
+    expect(useAcpUiStore.getState().sessionId).toBe('session-a')
+
+    // Switch to antigravity-cli: must NOT disconnect codex-acp
+    await act(async () => {
+      await session.switchRuntime('antigravity-cli')
+    })
+    expect(acpApi.disconnect).not.toHaveBeenCalled()
+    expect(acpApi.connect).toHaveBeenCalledTimes(1)
+    expect(useAcpUiStore.getState().selectedRuntimeId).toBe('antigravity-cli')
+    expect(useAcpUiStore.getState().status).toBe('connected')
+    expect(useAcpUiStore.getState().sessionId).toBe('agy-live-1')
+    expect(useAcpUiStore.getState().runtimeStates['codex-acp']?.status).toBe('connected')
+    expect(useAcpUiStore.getState().runtimeStates['codex-acp']?.sessionId).toBe('session-a')
+
+    // Switch back to codex-acp: instant 0ms reuse, no disconnect & no extra connect
+    await act(async () => {
+      await session.switchRuntime('codex-acp')
+    })
+    expect(acpApi.disconnect).not.toHaveBeenCalled()
+    expect(acpApi.connect).toHaveBeenCalledTimes(1)
+    expect(useAcpUiStore.getState().selectedRuntimeId).toBe('codex-acp')
+    expect(useAcpUiStore.getState().status).toBe('connected')
+    expect(useAcpUiStore.getState().sessionId).toBe('session-a')
+  })
+
+  it('runs concurrent prompts across two runtimes and settles each into its own thread cleanly', async () => {
+    act(() => {
+      useAcpUiStore.setState({ runtimeStates: {}, promptingByThread: {}, pendingPermissionsByThread: {} })
+      useAcpUiStore.getState().createThread(undefined, 'codex-acp')
+      useAcpUiStore.getState().setStatus('connected', undefined, undefined, 'codex-acp')
+      useAcpUiStore.getState().setSession('session-a', [], 'codex-acp')
+    })
+    const firstTurn = deferred<Awaited<ReturnType<typeof acpApi.prompt>>>()
+    const secondTurn = deferred<Awaited<ReturnType<typeof acpApi.prompt>>>()
+    vi.mocked(acpApi.prompt)
+      .mockReturnValueOnce(firstTurn.promise)
+      .mockReturnValueOnce(secondTurn.promise)
+    vi.mocked(acpApi.connect).mockResolvedValueOnce(
+      ok({ phase: 'ready', runtimeId: 'antigravity-cli', protocolVersion: 1, sessionId: 'agy-concurrent' }),
+    )
+
+    const codexThreadId = useAcpUiStore.getState().activeThreadId
+    let p1!: Promise<void>
+    await act(async () => {
+      p1 = session.sendPrompt(payload)
+      await Promise.resolve()
+    })
+    expect(useAcpUiStore.getState().promptingByThread[codexThreadId]).toBe(true)
+
+    // Switch to antigravity-cli while codex-acp turn is still running in background
+    await act(async () => {
+      await session.switchRuntime('antigravity-cli')
+    })
+    const agyThreadId = useAcpUiStore.getState().activeThreadId
+    expect(agyThreadId).not.toBe(codexThreadId)
+    expect(useAcpUiStore.getState().prompting).toBe(false)
+    expect(useAcpUiStore.getState().promptingByThread[codexThreadId]).toBe(true)
+
+    // Start a second concurrent prompt on antigravity-cli
+    let p2!: Promise<void>
+    await act(async () => {
+      p2 = session.sendPrompt({ text: 'second', prompt: [{ type: 'text', text: 'second' }] })
+      await Promise.resolve()
+    })
+    expect(acpApi.prompt).toHaveBeenCalledTimes(2)
+    expect(useAcpUiStore.getState().promptingByThread[codexThreadId]).toBe(true)
+    expect(useAcpUiStore.getState().promptingByThread[agyThreadId]).toBe(true)
+
+    // Resolve background codex turn first: clears ONLY codex thread, leaves agy running
+    await act(async () => {
+      firstTurn.resolve(ok({ stopReason: 'end_turn' }))
+      await p1
+    })
+    expect(useAcpUiStore.getState().promptingByThread[codexThreadId]).toBeUndefined()
+    expect(useAcpUiStore.getState().promptingByThread[agyThreadId]).toBe(true)
+    expect(useAcpUiStore.getState().prompting).toBe(true)
+
+    // Resolve foreground agy turn
+    await act(async () => {
+      secondTurn.resolve(ok({ stopReason: 'end_turn' }))
+      await p2
+    })
+    expect(useAcpUiStore.getState().promptingByThread[agyThreadId]).toBeUndefined()
+    expect(useAcpUiStore.getState().prompting).toBe(false)
   })
 })

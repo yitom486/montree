@@ -5,9 +5,11 @@ import type {
 import { type MontreeSnapshotArgs, type MontreeSnapshotResource } from '@montree/contracts'
 import {
   MONTREE_SETTLE_COMPLETE_KIND,
+  type AcpConfigOption,
   type AcpConnectionStatus,
   type AcpPermissionOutcome,
   type AcpPromptCapabilities,
+  type AcpPromptMode,
   type AcpSessionUpdateEvent,
   type AcpStatusChangedEvent,
 } from '@yitom/contracts'
@@ -25,11 +27,16 @@ import type {
 } from '@yitom/acp-client/plugin'
 import { bindAcpContext, currentAcpContext, type AcpContext } from './acp-context'
 import { PresentResultCache } from './present-result-cache'
+import { AcpSessionJournal, FileSessionJournalStorage } from './session-journal'
 import {
   DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
   DEFAULT_MONTREE_MCP_CODE_MODE,
   DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
+  type AcpAvailableCommandItem,
   type AcpForkMode,
+  type AcpLiveRuntimeSnapshot,
+  type AcpPendingPermissionSnapshot,
+  type AcpSessionModesState,
   type AcpSteeringMode,
   type AcpV1Capabilities,
   type MontreeMcpCodeMode,
@@ -46,7 +53,9 @@ export const PROTOCOL_VERSION = 1
  */
 export const SUPPRESS_SETTLE_WINDOW_MS = 2500
 
-export type AcpSessionUpdateListener = (event: AcpSessionUpdateEvent) => void
+export type AcpSessionUpdateListener = (
+  event: AcpSessionUpdateEvent & { runtimeId?: string; seq?: number },
+) => void
 export type AcpStatusListener = (event: AcpStatusChangedEvent) => void
 export type AcpPermissionBridge = (payload: {
   requestId: number
@@ -145,6 +154,8 @@ export interface AcpState {
   /** 权限请求自增序号（供 UI 回显，无待决 Map，直返 bridge 结果） */
   permissionSeq: number
   montreeMcp: MontreeMcpServerHandle | null
+  /** true 表示 `montreeMcp` 由窗口级共享（多运行时共用），单运行时断开时不关闭。 */
+  sharedWindowMcp: boolean
   /** 目录副会话专用端点句柄（懒启动，随 disconnect 关闭） */
   tocMcp: MontreeMcpServerHandle | null
   /** 已绑过退出监听的温进程（复用时刷新代际，避免监听器堆积） */
@@ -152,8 +163,20 @@ export interface AcpState {
   sessionUpdateListeners: Set<AcpSessionUpdateListener>
   statusListeners: Set<AcpStatusListener>
   activePromptSessionId: string | null
+  /** 支持同运行时多会话并发回合时的在途会话集合。 */
+  activePromptSessions: Set<string>
   promptActivityTrackers: Map<string, SdkRequestActivityController>
   ownedSessionIds: Map<string, Set<string>>
+  /** 主进程权威会话配置项 / 模式 / 命令快照（支持无断线切换与刷新重水合）。 */
+  configOptions: AcpConfigOption[]
+  sessionModes: AcpSessionModesState | null
+  availableCommands: AcpAvailableCommandItem[]
+  pendingPermissions: Map<number, AcpPendingPermissionSnapshot>
+  lastPromptMode: AcpPromptMode
+  lastPromptModeReason?: string
+  lastModelCatalog?: string[]
+  lastErrorMessage?: string
+  lastActiveAt: number
   /** 当前连接的运行时方言钩子（connect 时写入，disconnect 清除）。 */
   dialect: RuntimeDialectCapability | null
   /** 会话级 flat `<family>:<level>` 模型变体映射表，用于 UI 聚合展示与写回还原。 */
@@ -188,6 +211,56 @@ export function setDefaultPresentCacheDirResolver(
   resolver: (() => string | null) | undefined,
 ): void {
   defaultPresentCacheDirResolver = resolver
+}
+
+/** 可选的进程级 `AcpSessionJournal` 磁盘落盘目录解析器，由主进程启动注册写入。 */
+let defaultSessionJournalDirResolver: (() => string | null) | undefined
+
+export function setDefaultSessionJournalDirResolver(
+  resolver: (() => string | null) | undefined,
+): void {
+  defaultSessionJournalDirResolver = resolver
+}
+
+let defaultSessionJournal: AcpSessionJournal | null = null
+
+export function getAcpSessionJournal(): AcpSessionJournal {
+  if (!defaultSessionJournal) {
+    defaultSessionJournal = new AcpSessionJournal({
+      storage: new FileSessionJournalStorage(() => defaultSessionJournalDirResolver?.() ?? null),
+    })
+  }
+  return defaultSessionJournal
+}
+
+/** 窗口级单调序号（跨同窗口多运行时不冲突，跨窗口独立从 1 起步以保隔离语义）。 */
+const windowPermissionSeq = new Map<string, number>()
+const windowSnapshotSeq = new Map<string, number>()
+
+function windowSeqScopeKey(context: AcpContext): string {
+  return context.windowId !== undefined ? `window-${context.windowId}` : context.id
+}
+
+export function nextWindowPermissionRequestId(context = currentAcpContext()): number {
+  const key = windowSeqScopeKey(context)
+  const next = (windowPermissionSeq.get(key) ?? 0) + 1
+  windowPermissionSeq.set(key, next)
+  getAcpState(context).permissionSeq = next
+  return next
+}
+
+export function nextWindowSnapshotRequestId(context = currentAcpContext()): number {
+  const key = windowSeqScopeKey(context)
+  const next = (windowSnapshotSeq.get(key) ?? 0) + 1
+  windowSnapshotSeq.set(key, next)
+  getAcpState(context).snapshotRequestSeq = next
+  return next
+}
+
+export function resetWindowSeqCounters(windowId: number): void {
+  const key = `window-${windowId}`
+  windowPermissionSeq.delete(key)
+  windowSnapshotSeq.delete(key)
 }
 
 function createAcpState(context: AcpContext): AcpState {
@@ -253,13 +326,24 @@ function createAcpState(context: AcpContext): AcpState {
     snapshotRequestSeq: 0,
     permissionSeq: 0,
     montreeMcp: null,
+    sharedWindowMcp: false,
     tocMcp: null,
     exitWatch: null,
     sessionUpdateListeners: new Set<AcpSessionUpdateListener>(),
     statusListeners: new Set<AcpStatusListener>(),
     activePromptSessionId: null,
+    activePromptSessions: new Set<string>(),
     promptActivityTrackers: new Map(),
     ownedSessionIds: new Map<string, Set<string>>(),
+    configOptions: [],
+    sessionModes: null,
+    availableCommands: [],
+    pendingPermissions: new Map(),
+    lastPromptMode: 'compatibility',
+    lastPromptModeReason: undefined,
+    lastModelCatalog: undefined,
+    lastErrorMessage: undefined,
+    lastActiveAt: Date.now(),
     dialect: null,
     rawModelVariantsBySession: new Map(),
     lastContextWindowSizeBySession: new Map(),
@@ -380,11 +464,57 @@ export function getAcpV1Capabilities(context = currentAcpContext()): AcpV1Capabi
   }
 }
 
+export function isAcpContextBusy(context = currentAcpContext()): boolean {
+  const state = getAcpState(context)
+  return (
+    state.activePromptSessionId !== null ||
+    state.activePromptSessions.size > 0 ||
+    state.pendingPermissions.size > 0 ||
+    state.status === 'connecting' ||
+    state.status === 'awaiting_auth'
+  )
+}
+
+export function buildLiveRuntimeSnapshot(
+  context: AcpContext,
+  lastActiveAtOverride?: number,
+): AcpLiveRuntimeSnapshot | null {
+  const state = getAcpState(context)
+  const runtimeId = state.runtimeId ?? context.runtimeId
+  if (!runtimeId) return null
+  const activePromptSessionIds = new Set<string>(state.activePromptSessions)
+  if (state.activePromptSessionId) activePromptSessionIds.add(state.activePromptSessionId)
+  return {
+    runtimeId,
+    status: state.status,
+    sessionId: state.sessionId,
+    workspaceRoot: state.workspaceRoot,
+    ...(state.cachedAgentName ? { agentName: state.cachedAgentName } : {}),
+    ...(state.cachedAgentVersion ? { agentVersion: state.cachedAgentVersion } : {}),
+    configOptions: state.configOptions,
+    sessionModes: state.sessionModes,
+    availableCommands: state.availableCommands,
+    promptCapabilities: state.cachedPromptCapabilities,
+    codeModeSupported: state.codeModeSupported,
+    v1Capabilities: getAcpV1Capabilities(context),
+    promptMode: state.lastPromptMode,
+    ...(state.lastPromptModeReason ? { promptModeReason: state.lastPromptModeReason } : {}),
+    ...(state.lastModelCatalog ? { modelCatalog: state.lastModelCatalog } : {}),
+    activePromptSessionIds: [...activePromptSessionIds],
+    pendingPermissions: [...state.pendingPermissions.values()],
+    lastSeqBySession: getAcpSessionJournal().getLastSeqMapForRuntime(runtimeId),
+    lastActiveAt: lastActiveAtOverride ?? state.lastActiveAt,
+    ...(state.lastErrorMessage ? { errorMessage: state.lastErrorMessage } : {}),
+  }
+}
+
 export function setStatus(next: AcpConnectionStatus, errorMessage?: string): void {
   acpState.status = next
+  acpState.lastErrorMessage = next === 'connected' ? undefined : errorMessage
+  acpState.lastActiveAt = Date.now()
   const event: AcpStatusChangedEvent = {
     status: next,
-    runtimeId: acpState.runtimeId ?? undefined,
+    runtimeId: acpState.runtimeId ?? currentAcpContext().runtimeId ?? undefined,
     sessionId: acpState.sessionId,
     errorMessage,
   }
@@ -491,8 +621,10 @@ export function disarmSuppressSettle(): void {
 export function broadcastSettleComplete(): void {
   const sid =
     acpState.activePromptSessionId ?? acpState.sessionId ?? ''
-  const event: AcpSessionUpdateEvent = {
+  const runtimeId = acpState.runtimeId ?? currentAcpContext().runtimeId ?? undefined
+  const event: AcpSessionUpdateEvent & { runtimeId?: string } = {
     sessionId: sid,
+    ...(runtimeId ? { runtimeId } : {}),
     update: { sessionUpdate: MONTREE_SETTLE_COMPLETE_KIND },
   }
   for (const listener of acpState.sessionUpdateListeners) {

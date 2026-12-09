@@ -61,6 +61,7 @@ export function updateOwnedChatThreadMessages(
 export function reconcileOwnedChatThreadMetadata(
   pkg: ChatSessionStore,
   host: { threads: OwnedHostThread[]; activeThreadId: string },
+  opts?: { skipFreezeThreadIds?: ReadonlySet<string> },
 ): void {
   let threads: ChatThread[]
   metadataRoutingDepth++
@@ -68,7 +69,13 @@ export function reconcileOwnedChatThreadMetadata(
     const state = pkg.getState()
     const previous = state.threads.find(thread => thread.id === state.activeThreadId)
     const previousHostId = previous?.hostThreadId ?? previous?.id
-    if (previous && previousHostId !== host.activeThreadId && host.threads.some(thread => thread.id === previousHostId)) {
+    const skipFreeze = Boolean(previousHostId && opts?.skipFreezeThreadIds?.has(previousHostId))
+    if (
+      previous &&
+      !skipFreeze &&
+      previousHostId !== host.activeThreadId &&
+      host.threads.some(thread => thread.id === previousHostId)
+    ) {
       pkg.freezeLight(previous.id)
     }
     threads = host.threads.map(thread => {

@@ -83,9 +83,9 @@ import {
 } from './native-binding'
 import { antigravityMontreeMcpApproval, buildAgyMissingCliMessage } from './runtimes/agy'
 import {
-  acpState, armSuppressSettle, claimAcpSession, disarmSuppressSettle, getTerminalSessionSignal,
-  pauseAcpSessionActivity, PROTOCOL_VERSION, releaseAcpSessionTerminals, releaseAllAcpTerminals,
-  setActiveAcpSession, setStatus, touchAcpSessionActivity,
+  acpState, armSuppressSettle, claimAcpSession, disarmSuppressSettle, getAcpSessionJournal,
+  getTerminalSessionSignal, pauseAcpSessionActivity, PROTOCOL_VERSION, releaseAcpSessionTerminals,
+  releaseAllAcpTerminals, setActiveAcpSession, setStatus, touchAcpSessionActivity,
 } from './acp-state'
 import { cancelElicitations, completeElicitation, requestElicitation } from './elicitation'
 import {
@@ -467,6 +467,18 @@ async function openSessionAfterAuth(
       }
     }
 
+    const parsedConfigOptions = parseSessionConfigOptions(opened.configOptions, {
+      sessionId: opened.sessionId,
+      dialect: acpState.dialect,
+    })
+    acpState.configOptions = parsedConfigOptions
+    acpState.sessionModes = opened.modes ?? null
+    acpState.lastPromptMode = modeDecision.mode
+    acpState.lastPromptModeReason = modeDecision.reason
+    acpState.lastModelCatalog = modelCatalog
+    acpState.lastActiveAt = Date.now()
+    void getAcpSessionJournal().hydrateSession(acpState.runtimeId, opened.sessionId).catch(() => undefined)
+
     return ok({
       phase: 'ready',
       runtimeId: acpState.runtimeId,
@@ -474,10 +486,7 @@ async function openSessionAfterAuth(
       protocolVersion: acpState.cachedProtocolVersion,
       agentName: acpState.cachedAgentName,
       agentVersion: acpState.cachedAgentVersion,
-      configOptions: parseSessionConfigOptions(opened.configOptions, {
-        sessionId: opened.sessionId,
-        dialect: acpState.dialect,
-      }),
+      configOptions: parsedConfigOptions,
       loadSessionSupported: acpState.loadSessionSupported,
       resumeSessionSupported: acpState.resumeSessionSupported,
       promptCapabilities: acpState.cachedPromptCapabilities,
@@ -607,13 +616,19 @@ export function connectAcp(payload: ConnectPayload): Promise<Result<AcpConnectRe
   if (pending?.key === key) return pending.promise
   const requestSeq = (connectRequestSeqs.get(context) ?? 0) + 1
   connectRequestSeqs.set(context, requestSeq)
-  const busy = acpState.activePromptSessionId !== null
-  const gen = busy ? acpState.connectGeneration : ++acpState.connectGeneration
-  if (!busy) {
+  const normalizedRuntimeId = payload.runtimeId?.trim() === 'agy' ? 'antigravity-cli' : payload.runtimeId?.trim()
+  const hasLiveConnection =
+    acpState.status === 'connected' &&
+    getActiveAgentHandle() !== null &&
+    acpState.runtimeId === normalizedRuntimeId
+  const busy = acpState.activePromptSessionId !== null || acpState.activePromptSessions.size > 0
+  const deferCommit = busy || hasLiveConnection
+  const gen = deferCommit ? acpState.connectGeneration : ++acpState.connectGeneration
+  if (!deferCommit) {
     cancelMcpRecovery()
   }
   const promise = enqueueConnection(() =>
-    connectAcpAttempt(payload, gen, true, undefined, { committed: !busy, requestSeq }),
+    connectAcpAttempt(payload, gen, true, undefined, { committed: !deferCommit, requestSeq }),
   )
   pendingConnections.set(context, { key, promise })
   void promise.finally(() => { if (pendingConnections.get(context)?.promise === promise) pendingConnections.delete(context) }).catch(() => undefined)
@@ -751,6 +766,48 @@ async function connectAcpAttempt(
   if (isSuperseded()) {
     return err({ code: 'ACP_PROTOCOL_ERROR', message: '连接已被更新的请求取代' })
   }
+
+  // 常驻连接快路径：同一运行时已在线且规则标签未冲突时，直接在存活连接上
+  // 切会话 / resume / new，不杀进程（对 codex-native / claude-sdk 等原生传输同样生效），
+  // 也不中断同一运行时内其他正在后台运行的会话回合。
+  const nextMcpCodeMode = normalizeMontreeMcpCodeMode(payload.mcpCodeMode)
+  const nextGenerativeUiEnabled = normalizeMontreeGenerativeUiEnabled(payload.generativeUiEnabled)
+  const nextCodeMode = payload.codeMode === true
+  const liveProfileMatches =
+    !acpState.connectionBinding?.profileTag ||
+    acpState.connectionBinding.profileTag === nativeBinding.profileTag
+  const canReuseLiveTransport =
+    allowWarm &&
+    !recovery &&
+    acpState.status === 'connected' &&
+    acpState.runtimeId === runtime.id &&
+    getActiveAgentHandle() !== null &&
+    liveProfileMatches &&
+    acpState.mcpCodeMode === nextMcpCodeMode &&
+    acpState.generativeUiEnabled === nextGenerativeUiEnabled &&
+    acpState.pendingCodeMode === nextCodeMode
+  if (canReuseLiveTransport) {
+    acpState.antigravityTrustMontreeWrites = payload.antigravityTrustMontreeMcp === true
+    acpState.pendingResumeSessionId = payload.resumeSessionId?.trim() || null
+    acpState.pendingRecoverToolCallIds = (payload.recoverToolCallIds ?? [])
+      .filter((id) => typeof id === 'string' && id.length <= 120)
+      .slice(-20)
+    acpState.pendingHasLocalHistory =
+      typeof payload.hasLocalHistory === 'boolean' ? payload.hasLocalHistory : null
+    const { cwd: liveCwd } = resolveAgentCwd(payload.cwd)
+    const liveOpened = await openSessionAfterAuth(liveCwd, { keepAliveOnFailure: true })
+    if (liveOpened.ok) {
+      return liveOpened
+    }
+    if (acpState.activePromptSessionId !== null || acpState.activePromptSessions.size > 0) {
+      return liveOpened
+    }
+    logAcpDiagnostic('acp.connect.live-session-fallback', {
+      runtime: runtime.id,
+      reason: liveOpened.error.code,
+    })
+  }
+
   if (!committed) {
     gen = ++acpState.connectGeneration
     committed = true
@@ -1179,7 +1236,9 @@ async function connectAcpAttempt(
     acpState.codeModeSupported = supportsCodeMode(caps)
 
     // stdio is mandatory in ACP; the window broker survives Agent reconnects.
-    acpState.montreeMcp = await startWindowMcpServer({ readSnapshot: handleSnapshotRequest })
+    if (!acpState.montreeMcp) {
+      acpState.montreeMcp = await startWindowMcpServer({ readSnapshot: handleSnapshotRequest })
+    }
     logAcpDiagnostic('acp.mcp.configured', { runtime: runtime.id, transport: 'stdio' })
 
     // preflight/auth gate 一律走 adapter.probeAuth（防御性回落中性结果）；
@@ -1429,6 +1488,15 @@ async function disconnectAcpNow(
   acpState.runtimeId = null
   acpState.workspaceRoot = null
   acpState.dialect = null
+  acpState.configOptions = []
+  acpState.sessionModes = null
+  acpState.availableCommands = []
+  acpState.activePromptSessionId = null
+  acpState.activePromptSessions.clear()
+  acpState.pendingPermissions.clear()
+  acpState.lastPromptMode = 'compatibility'
+  acpState.lastPromptModeReason = undefined
+  acpState.lastModelCatalog = undefined
   acpState.rawModelVariantsBySession.clear()
   acpState.lastContextWindowSizeBySession.clear()
   acpState.closeSessionSupported = false

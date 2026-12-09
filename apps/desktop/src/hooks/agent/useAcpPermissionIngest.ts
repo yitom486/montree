@@ -32,6 +32,7 @@ export function startAcpPermissionIngest(): () => void {
       })
       useAcpUiStore.getState().ingestPermissionRequest({
         requestId: event.requestId,
+        runtimeId: event.runtimeId,
         sessionId: event.sessionId,
         toolCallId: toolCallIdFromPermission(toolCall),
         summary:
@@ -44,7 +45,12 @@ export function startAcpPermissionIngest(): () => void {
   })
   const offStatus = acpApi.onStatusChanged((event) => {
       if (event.status === 'disconnected' || event.status === 'error') {
-        useAcpUiStore.getState().clearPendingPermission()
+        useAcpUiStore
+          .getState()
+          .clearPendingPermission(
+            undefined,
+            event.runtimeId ? { runtimeId: event.runtimeId } : undefined,
+          )
       }
   })
   return () => {

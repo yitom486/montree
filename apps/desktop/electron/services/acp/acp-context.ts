@@ -4,6 +4,8 @@ export interface AcpContext {
   id: string
   closed: boolean
   purpose?: 'chat' | 'translation'
+  windowId?: number
+  runtimeId?: string
 }
 
 const storage = new AsyncLocalStorage<AcpContext>()
@@ -35,6 +37,26 @@ export function bindAcpContext<Args extends unknown[], T>(callback: (...args: Ar
 
 export function listAcpContexts(): AcpContext[] {
   return [defaultContext, ...contexts.values()]
+}
+
+export function listWindowAcpContexts(
+  windowId: number,
+  purpose?: 'chat' | 'translation',
+): AcpContext[] {
+  const prefix = `window-${windowId}`
+  const matched: AcpContext[] = []
+  for (const ctx of contexts.values()) {
+    if (ctx.closed) continue
+    const belongs =
+      ctx.windowId === windowId ||
+      ctx.id === prefix ||
+      ctx.id.startsWith(`${prefix}:`) ||
+      ctx.id.startsWith(`${prefix}-`)
+    if (!belongs) continue
+    if (purpose && (ctx.purpose ?? 'chat') !== purpose) continue
+    matched.push(ctx)
+  }
+  return matched
 }
 
 export function forgetAcpContext(context: AcpContext): void {

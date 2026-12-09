@@ -1,7 +1,7 @@
 // Deterministic Codex App Server JSON-RPC peer for Playwright Electron E2E.
 // No model or external network calls.
 const readline = require('node:readline')
-const { appendFileSync } = require('node:fs')
+const { appendFileSync, existsSync } = require('node:fs')
 
 const logFile = process.env.E2E_CODEX_LOG_FILE?.trim() || ''
 function recordIncoming(method, params) {
@@ -138,6 +138,43 @@ function handle(message) {
       method: 'turn/started',
       params: { threadId, turn: { id: turnId } },
     })
+
+    if (inputHasKeyword(input, 'bg-stream-demo')) {
+      activePendingTurn = { threadId, turnId }
+      send({
+        method: 'item/agentMessage/delta',
+        params: {
+          threadId,
+          delta: '后台任务开始… ',
+        },
+      })
+      const gateFile = process.env.E2E_CODEX_GATE_FILE?.trim() || ''
+      const finishTurn = () => {
+        send({
+          method: 'item/agentMessage/delta',
+          params: {
+            threadId,
+            delta: '后台任务已完成！',
+          },
+        })
+        send({
+          method: 'turn/completed',
+          params: { threadId, turn: { id: turnId, status: 'completed' } },
+        })
+        activePendingTurn = null
+      }
+      if (!gateFile) {
+        setTimeout(finishTurn, 300)
+        return
+      }
+      const timer = setInterval(() => {
+        if (existsSync(gateFile)) {
+          clearInterval(timer)
+          finishTurn()
+        }
+      }, 40)
+      return
+    }
 
     if (inputHasKeyword(input, 'steer-demo')) {
       activePendingTurn = { threadId, turnId }

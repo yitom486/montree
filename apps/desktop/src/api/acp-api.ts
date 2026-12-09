@@ -4,10 +4,14 @@ import type { ElectronAPI } from '@montree/contracts'
 import type {
   AcpAgentQuotaView,
   AcpAvailableCommandItem,
+  AcpDisconnectRuntimePayload,
   AcpForkMode,
   AcpForkSessionResult,
+  AcpLiveRuntimeSnapshot,
   AcpRecoverPresentOutputItem,
   AcpRecoveredPresentOutput,
+  AcpReplaySessionEventsPayload,
+  AcpReplaySessionEventsResult,
   AcpRuntimeDiscoverySnapshot,
   AcpSessionModesState,
   AcpSessionPage,
@@ -126,7 +130,7 @@ export const acpApi = {
   },
 
   async authenticate(
-    payload: AcpAuthenticatePayload,
+    payload: AcpAuthenticatePayload & { runtimeId?: string },
   ): Promise<Result<Extract<AcpConnectResultWithCodeMode, { phase: 'ready' }>, AppError>> {
     const api = requireAcpBridge()
     if (!api.ok) return api
@@ -141,7 +145,7 @@ export const acpApi = {
     >
   },
 
-  async loadSession(payload: AcpLoadSessionPayload): Promise<Result<AcpSessionNewResult, AppError>> {
+  async loadSession(payload: AcpLoadSessionPayload & { runtimeId?: string }): Promise<Result<AcpSessionNewResult, AppError>> {
     const api = requireAcpBridge()
     if (!api.ok) return api
     if (typeof api.value.acpLoadSession !== 'function') {
@@ -153,13 +157,20 @@ export const acpApi = {
     return api.value.acpLoadSession(payload)
   },
 
-  async disconnect(): Promise<Result<void, AppError>> {
+  async disconnect(payload?: AcpDisconnectRuntimePayload): Promise<Result<void, AppError>> {
+    if (
+      payload &&
+      typeof window !== 'undefined' &&
+      typeof window.montreeAcpV1?.disconnectRuntime === 'function'
+    ) {
+      return window.montreeAcpV1.disconnectRuntime(payload)
+    }
     const api = requireAcpBridge()
     if (!api.ok) return api
     return api.value.acpDisconnect()
   },
 
-  async sessionNew(payload: AcpSessionNewPayload): Promise<Result<AcpSessionNewResult, AppError>> {
+  async sessionNew(payload: AcpSessionNewPayload & { runtimeId?: string }): Promise<Result<AcpSessionNewResult, AppError>> {
     const api = requireAcpBridge()
     if (!api.ok) return api
     return api.value.acpSessionNew(payload)
@@ -256,10 +267,10 @@ export const acpApi = {
     return ok(undefined)
   },
 
-  onSessionUpdate(callback: (event: AcpSessionUpdateEvent) => void): () => void {
+  onSessionUpdate(callback: (event: AcpSessionUpdateEvent & { runtimeId?: string; seq?: number }) => void): () => void {
     const api = requireAcpBridge()
     if (!api.ok) return () => undefined
-    return api.value.onAcpSessionUpdate(callback)
+    return api.value.onAcpSessionUpdate(callback as (event: AcpSessionUpdateEvent) => void)
   },
 
   onStatusChanged(callback: (event: AcpStatusChangedEvent) => void): () => void {
@@ -269,7 +280,7 @@ export const acpApi = {
   },
 
   onPermissionRequest(
-    callback: (event: AcpPermissionRequestEvent & { summary?: string }) => void,
+    callback: (event: AcpPermissionRequestEvent & { runtimeId?: string; summary?: string }) => void,
   ): () => void {
     const api = requireAcpBridge()
     if (!api.ok) return () => undefined
@@ -319,49 +330,84 @@ export const acpApi = {
     return window.montreeAcpV1.discoverRuntimes()
   },
 
-  async getV1Capabilities(): Promise<Result<AcpV1Capabilities, AppError>> {
+  async getV1Capabilities(payload?: { runtimeId?: string }): Promise<Result<AcpV1Capabilities, AppError>> {
     if (typeof window === 'undefined' || !window.montreeAcpV1) {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP v1 能力桥接未就绪，请重启应用' })
     }
-    return window.montreeAcpV1.getCapabilities()
+    return window.montreeAcpV1.getCapabilities(payload)
   },
 
-  async logout(): Promise<Result<void, AppError>> {
+  async getRuntimeStates(): Promise<Result<AcpLiveRuntimeSnapshot[], AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.getRuntimeStates !== 'function') {
+      return ok([])
+    }
+    return window.montreeAcpV1.getRuntimeStates()
+  },
+
+  async replaySessionEvents(payload: AcpReplaySessionEventsPayload): Promise<Result<AcpReplaySessionEventsResult, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.replaySessionEvents !== 'function') {
+      return ok({
+        runtimeId: payload.runtimeId,
+        sessionId: payload.sessionId,
+        events: [],
+        lastSeq: payload.sinceSeq ?? 0,
+        truncated: false,
+        runState: 'idle',
+      })
+    }
+    return window.montreeAcpV1.replaySessionEvents(payload)
+  },
+
+  async disconnectRuntime(payload?: AcpDisconnectRuntimePayload): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.disconnectRuntime !== 'function') {
+      return acpApi.disconnect()
+    }
+    return window.montreeAcpV1.disconnectRuntime(payload)
+  },
+
+  async setActiveRuntime(runtimeId: string): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.setActiveRuntime !== 'function') {
+      return ok(undefined)
+    }
+    return window.montreeAcpV1.setActiveRuntime(runtimeId)
+  },
+
+  async logout(payload?: { runtimeId?: string }): Promise<Result<void, AppError>> {
     if (typeof window === 'undefined' || !window.montreeAcpV1) {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP logout 接口未就绪，请重启应用' })
     }
-    return window.montreeAcpV1.logout()
+    return window.montreeAcpV1.logout(payload)
   },
 
-  async setSessionMode(payload: { sessionId: string; modeId: string }): Promise<Result<void, AppError>> {
+  async setSessionMode(payload: { runtimeId?: string; sessionId: string; modeId: string }): Promise<Result<void, AppError>> {
     if (typeof window === 'undefined' || !window.montreeAcpV1) {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP set_mode 接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.setSessionMode(payload)
   },
 
-  async listSessions(payload?: { cwd?: string; cursor?: string }): Promise<Result<AcpSessionPage, AppError>> {
+  async listSessions(payload?: { runtimeId?: string; cwd?: string; cursor?: string }): Promise<Result<AcpSessionPage, AppError>> {
     if (typeof window === 'undefined' || !window.montreeAcpV1) {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/list 接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.listSessions(payload)
   },
 
-  async deleteSession(payload: { sessionId: string }): Promise<Result<void, AppError>> {
+  async deleteSession(payload: { runtimeId?: string; sessionId: string }): Promise<Result<void, AppError>> {
     if (typeof window === 'undefined' || !window.montreeAcpV1) {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/delete 接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.deleteSession(payload)
   },
 
-  async steerSession(payload: { sessionId: string; prompt: AcpPromptPayload['prompt'] }): Promise<Result<void, AppError>> {
+  async steerSession(payload: { runtimeId?: string; sessionId: string; prompt: AcpPromptPayload['prompt'] }): Promise<Result<void, AppError>> {
     if (typeof window === 'undefined' || typeof window.montreeAcpV1?.steerSession !== 'function') {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/steer 接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.steerSession(payload)
   },
 
-  async compactSession(payload: { sessionId: string; instructions?: string }): Promise<Result<void, AppError>> {
+  async compactSession(payload: { runtimeId?: string; sessionId: string; instructions?: string }): Promise<Result<void, AppError>> {
     if (typeof window === 'undefined' || typeof window.montreeAcpV1?.compactSession !== 'function') {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/compact 接口未就绪，请重启应用' })
     }
@@ -369,6 +415,7 @@ export const acpApi = {
   },
 
   async forkSession(payload: {
+    runtimeId?: string
     sessionId: string
     cwd?: string
     upToMessageId?: string
@@ -382,6 +429,7 @@ export const acpApi = {
   },
 
   async rewindSession(payload: {
+    runtimeId?: string
     sessionId: string
     numTurns?: number
     userMessageId?: string
