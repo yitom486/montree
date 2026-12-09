@@ -92,7 +92,13 @@ export function GenUiCanvasPane() {
   const chatUiValue = useMemo<ChatUiContextValue>(
     () => ({
       onLinkClick: handleOpenLink,
-      renderMermaid: (source) => <MermaidBlock source={source} />,
+      renderMermaid: (source) => (
+        <MermaidBlock
+          source={source}
+          showToolbar={false}
+          className="my-0 rounded-none border-0 bg-transparent shadow-none"
+        />
+      ),
       genUiCatalog: MONTREE_GEN_UI_HOST_CATALOG,
       cardHostBridge: createMontreeCardHostBridge({
         getThreadId: () => threadIdRef.current,
@@ -155,7 +161,13 @@ export function GenUiCanvasPane() {
               chrome="bare"
               zoomable={false}
               catalog={MONTREE_GEN_UI_HOST_CATALOG}
-              renderMermaid={(source) => <MermaidBlock source={source} />}
+              renderMermaid={(source) => (
+                <MermaidBlock
+                  source={source}
+                  showToolbar={false}
+                  className="my-0 rounded-none border-0 bg-transparent shadow-none"
+                />
+              )}
               onSubmit={activeCard.onSubmit}
               onStateChange={(nextState) => setLiveState(nextState)}
             />

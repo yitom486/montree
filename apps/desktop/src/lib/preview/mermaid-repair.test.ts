@@ -58,4 +58,19 @@ describe('repairMermaidSource', () => {
     expect(repaired).toContain('M-->>U: 显示预览')
     expect(repaired).not.toContain('--> >')
   })
+
+  it('does not corrupt sequence diagram -->> arrow after a line ending with ) or semicolon in message', () => {
+    const raw = `sequenceDiagram
+  participant A as 发送方
+  participant IMS as 运营商 IMS
+  A->>IMS: SIP OPTIONS (探测对方RCS能力)
+  IMS-->>A: 200 OK (确认支持RCS)
+  A->>IMS: SIP INVITE (协商会话; MSRP; HTTP)
+  IMS-->>A: 200 OK (建立通道)`
+    const repaired = repairMermaidSource(raw)
+    expect(repaired).toContain('IMS-->>A: 200 OK (确认支持RCS)')
+    expect(repaired).toContain('A->>IMS: SIP INVITE (协商会话; MSRP; HTTP)')
+    expect(repaired).toContain('IMS-->>A: 200 OK (建立通道)')
+    expect(repaired).not.toContain('--> >')
+  })
 })

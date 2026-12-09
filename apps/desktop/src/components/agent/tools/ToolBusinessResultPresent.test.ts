@@ -298,6 +298,10 @@ describe('ToolBusinessResult present 分发', () => {
     expect(container.querySelector('[data-testid="gen-ui-card"]')).not.toBeNull()
     expect(container.textContent).toContain('发布前检查看板')
     expect(container.textContent).toContain('95%')
+    // 已有顶栏「画布」入口，不再重复渲染「放大查看」
+    expect(
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('放大查看')),
+    ).toBeUndefined()
 
     const prodBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '生产')
     const submitBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('开始发布'))

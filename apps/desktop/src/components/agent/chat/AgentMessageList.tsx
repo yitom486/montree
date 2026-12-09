@@ -319,7 +319,13 @@ const ThreadMessageList = memo(function ThreadMessageList({
             compactResults={opts.compactResults}
           />
         )}
-        renderMermaid={(source) => <MermaidBlock source={source} />}
+        renderMermaid={(source) => (
+          <MermaidBlock
+            source={source}
+            showToolbar={false}
+            className="my-0 rounded-none border-0 bg-transparent shadow-none"
+          />
+        )}
         renderInlineGenUi={renderInlineGenUi}
         renderPlanCard={(message) => <AgentPlanCard message={message} />}
         cardHostBridge={cardHostBridge}

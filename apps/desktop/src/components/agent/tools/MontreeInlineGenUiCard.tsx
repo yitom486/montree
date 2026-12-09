@@ -174,6 +174,7 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
     <div className="min-w-0 space-y-1.5">
       <InlineGenUiCard
         {...props}
+        zoomable={false}
         catalog={MONTREE_GEN_UI_HOST_CATALOG}
         renderHeaderActions={({ result, state }) => (
           <GenUiPersistActions

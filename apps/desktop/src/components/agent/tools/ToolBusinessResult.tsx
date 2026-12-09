@@ -580,8 +580,15 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
             result={presentPayload}
             threadId={threadId ?? ''}
             prompting={prompting}
+            zoomable={false}
             catalog={MONTREE_GEN_UI_HOST_CATALOG}
-            renderMermaid={(source) => <MermaidBlock source={source} />}
+            renderMermaid={(source) => (
+              <MermaidBlock
+                source={source}
+                showToolbar={false}
+                className="my-0 rounded-none border-0 bg-transparent shadow-none"
+              />
+            )}
             onSubmit={onGenerativeSubmit}
             renderHeaderActions={({ result, state }) => (
               <GenUiPersistActions

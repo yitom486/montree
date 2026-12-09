@@ -215,7 +215,10 @@ export function MermaidBlock({
             </div>
           ) : svgHtml ? (
             <div
-              className="w-full flex items-center justify-center p-3 overflow-x-auto [&_svg]:max-w-full [&_svg]:h-auto"
+              className={cn(
+                'w-full flex items-center justify-center overflow-x-auto [&_svg]:max-w-full [&_svg]:h-auto',
+                showToolbar ? 'p-3' : 'p-0.5',
+              )}
               dangerouslySetInnerHTML={{ __html: svgHtml }}
               data-testid="mermaid-block"
               data-mermaid-source={repairedSource}
@@ -223,9 +226,25 @@ export function MermaidBlock({
           ) : null}
         </div>
       ) : (
-        <pre className="p-3 text-[11px] font-mono leading-relaxed bg-muted/40 text-foreground overflow-x-auto whitespace-pre select-text">
-          <code>{repairedSource}</code>
-        </pre>
+        <div className="relative">
+          {!showToolbar ? (
+            <div className="flex justify-end border-b border-border/40 bg-muted/25 px-2 py-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-5 cursor-pointer gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                onClick={() => setViewMode('diagram')}
+              >
+                <Eye className="size-3" />
+                <span>返回图表</span>
+              </Button>
+            </div>
+          ) : null}
+          <pre className="p-3 text-[11px] font-mono leading-relaxed bg-muted/40 text-foreground overflow-x-auto whitespace-pre select-text">
+            <code>{repairedSource}</code>
+          </pre>
+        </div>
       )}
     </div>
   )

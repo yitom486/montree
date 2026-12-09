@@ -39,28 +39,37 @@ export function repairMermaidSource(raw: string): string {
   code = code.replace(/(--|==|-\.-)\s+>(?!>)/g, '$1>')
   code = code.replace(/(--|->)\s+>/g, '$1>')
 
-  // 4. 将引号外部的分号转为换行（Mermaid 允许分号分隔语句；避免破坏双引号字符串内的内容）
-  code = code.replace(/;(?=(?:(?:[^"]*"){2})*[^"]*$)\s*/g, '\n  ')
+  const isFlowchart = /^\s*(?:flowchart|graph)\b/i.test(code)
+  const isSequence = /^\s*sequenceDiagram\b/i.test(code)
 
-  // 5. 拆分连续连接的单行节点语句：
-  // 匹配带括号/引号结束的节点紧跟下一个连线起点，例如：
-  // `B1["..."] A --> C` => `B1["..."]\n  A --> C`
-  code = code.replace(
-    /(\]|\)|\}|>)\s+([a-zA-Z0-9_\u4e00-\u9fa5]+)\s*(-->|---|==>|-.->|--\s*.*?-->)\s*/g,
-    '$1\n  $2 $3 ',
-  )
+  // 4. 将引号外部的分号转为换行（仅非时序图：时序图消息正文常含 `;`，拆行会截断消息）
+  if (!isSequence) {
+    code = code.replace(/;(?=(?:(?:[^"]*"){2})*[^"]*$)[ \t]*/g, '\n  ')
+  }
 
-  // 匹配无括号修饰的普通标识符紧跟下一个连线，例如：
-  // `--> B A --> C` => `--> B\n  A --> C`
-  code = code.replace(
-    /((?:-->|---|==>|-.->)\s*[a-zA-Z0-9_-]+)\s+([a-zA-Z0-9_-]+)\s*(-->|---|==>|-.->)\s*/g,
-    '$1\n  $2 $3 ',
-  )
-
-  // 6. 时序图多语句单行拆分：`Bob: Hello Alice->>Bob: Hi` => `Bob: Hello\n  Alice->>Bob: Hi`
-  if (/^sequenceDiagram/i.test(code)) {
+  // 5. 拆分连续连接的单行流程图节点语句（严格限定 flowchart / graph 且只匹配同行水平空白，
+  // 防止跨行匹配 sequenceDiagram 中 `)` 结尾后的 `IMS-->>A` 并把 `-->>` 撕成 `--> >`）
+  if (isFlowchart) {
+    // 匹配带括号/引号结束的节点紧跟下一个连线起点，例如：
+    // `B1["..."] A --> C` => `B1["..."]\n  A --> C`
     code = code.replace(
-      /(:\s*[^\n]+?)\s+([a-zA-Z0-9_-]+)\s*(->>|-->>|->|-->)\s*([a-zA-Z0-9_-]+)/g,
+      /(\]|\)|\}|>)[ \t]+([a-zA-Z0-9_\u4e00-\u9fa5]+)[ \t]*(-->(?!>)|---|==>|-.->|--[ \t]*[^-\r\n]*?-->)[ \t]*/g,
+      '$1\n  $2 $3 ',
+    )
+
+    // 匹配无括号修饰的普通标识符紧跟下一个连线，例如：
+    // `--> B A --> C` => `--> B\n  A --> C`
+    code = code.replace(
+      /((?:-->(?!>)|---|==>|-.->)[ \t]*[a-zA-Z0-9_-]+)[ \t]+([a-zA-Z0-9_-]+)[ \t]*(-->(?!>)|---|==>|-.->)[ \t]*/g,
+      '$1\n  $2 $3 ',
+    )
+  }
+
+  // 6. 时序图多语句单行拆分（仅同行水平空白，且目标参与者后须紧跟冒号）：
+  // `Bob: Hello Alice->>Bob: Hi` => `Bob: Hello\n  Alice->>Bob: Hi`
+  if (isSequence) {
+    code = code.replace(
+      /(:\s*[^\r\n]+?)[ \t]+([a-zA-Z0-9_-]+)[ \t]*(-->>|->>|-->|->)[ \t]*([a-zA-Z0-9_-]+)(?=[ \t]*:)/g,
       '$1\n  $2$3$4',
     )
   }

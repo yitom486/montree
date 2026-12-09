@@ -150,5 +150,10 @@ describe('MontreeInlineGenUiCard', () => {
     })
     expect(container.querySelector('[data-testid="gen-ui-inline-degraded"]')).toBeNull()
     expect(useGenUiCanvasStore.getState().activeCard?.result.title).toBe('延迟监控（已修复）')
+    // 已有顶栏「画布」入口，不再在卡内重复渲染独占一行的「放大查看」按钮
+    const zoomBtn = [...container.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('放大查看'),
+    )
+    expect(zoomBtn).toBeUndefined()
   })
 })
