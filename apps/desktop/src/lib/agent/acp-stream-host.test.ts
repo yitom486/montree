@@ -23,7 +23,15 @@ vi.mock('@/api/acp-api', () => ({
 }))
 
 import { acpApi } from '@/api/acp-api'
-import { useAcpUiStore } from '@/stores/acp-ui-store'
+import { appApi } from '@/api/app-api'
+import { getAcpTurnController } from './acp-turn-controller'
+import {
+  markSessionBootstrapPending,
+  resetSessionBootstrap,
+  shouldSendSessionBootstrap,
+} from './context/session-bootstrap'
+import { useAcpUiStore, sessionSeqKey } from '@/stores/acp-ui-store'
+import { readPersistedSessionSeqMap } from '@/stores/acp/window-storage'
 import { useAnnotationAgentStore } from '@/stores/annotation-agent-store'
 import { MONTREE_SETTLE_COMPLETE_KIND } from '@yitom/contracts'
 import { MONTREE_PROMPT_COMPLETE_KIND } from '../../../contracts/acp'
@@ -444,6 +452,113 @@ describe('acp-stream-host（应用级单例订阅）', () => {
       expect(useAcpUiStore.getState().status).toBe('connected')
       expect(useAcpUiStore.getState().runtimeStates['codex-native']?.status).toBe('disconnected')
     } finally {
+      useAcpUiStore.getState().setSelectedRuntimeId('codex-acp')
+      useAcpUiStore.setState({ runtimeStates: {}, promptingByThread: {}, pendingPermissionsByThread: {} })
+      if (typeof localStorage !== 'undefined') localStorage.clear()
+      stop()
+    }
+  })
+
+  it('实时 end_turn 完成信号释放发送锁，error 完成信号保留给 onResult，且 seq 游标落盘供重载去重', async () => {
+    const stop = startAcpStreamHost()
+    try {
+      const host = useAcpUiStore.getState()
+      host.createThread(undefined, 'mock-window')
+      host.setSelectedRuntimeId('mock-window')
+      host.setStatus('connected', undefined, undefined, 'mock-window')
+      host.setSession('sid-seq-1', [], 'mock-window')
+      const threadId = useAcpUiStore.getState().activeThreadId
+
+      // 模拟上一轮 prompt 仍在等待 IPC invoke 返回，但实时 MONTREE_PROMPT_COMPLETE_KIND(end_turn) 已先到达
+      resetSessionBootstrap('sid-seq-1')
+      expect(shouldSendSessionBootstrap('sid-seq-1')).toBe(true)
+      markSessionBootstrapPending('sid-seq-1')
+      let resolvePending!: () => void
+      const controller = getAcpTurnController(threadId)
+      const firstTurn = controller.send({
+        prepare: () => ({ id: 'turn-1' }),
+        isCurrent: () => true,
+        execute: () => new Promise<void>((r) => { resolvePending = r }),
+        onResult: () => {},
+        onError: () => {},
+      })
+      await Promise.resolve()
+
+      for (const listener of listeners.update) {
+        listener({
+          runtimeId: 'mock-window',
+          sessionId: 'sid-seq-1',
+          seq: 1,
+          update: { sessionUpdate: 'agent_message_chunk', content: [{ type: 'text', text: '第一轮答复' }] },
+        })
+        listener({
+          runtimeId: 'mock-window',
+          sessionId: 'sid-seq-1',
+          seq: 2,
+          update: { sessionUpdate: MONTREE_PROMPT_COMPLETE_KIND, stopReason: 'end_turn' },
+        })
+      }
+
+      // 实时正常收尾后，在途 bootstrap 须立刻提交为已发送，避免紧接着的第二轮重复灌入
+      expect(shouldSendSessionBootstrap('sid-seq-1')).toBe(false)
+
+      // 紧接着发送下一轮不应被 onBusy 拦截
+      let secondExecuted = false
+      let secondBusy = false
+      await controller.send({
+        onBusy: () => { secondBusy = true },
+        prepare: () => ({ id: 'turn-2' }),
+        isCurrent: () => true,
+        execute: async () => { secondExecuted = true },
+        onResult: () => {},
+        onError: () => {},
+      })
+      resolvePending()
+      await firstTurn
+      expect(secondBusy).toBe(false)
+      expect(secondExecuted).toBe(true)
+
+      // 游标已落 sessionStorage（重载后不会从 seq=0 重复回放）
+      const persisted = readPersistedSessionSeqMap(appApi.getWindowScopeId())
+      expect(persisted[sessionSeqKey('mock-window', 'sid-seq-1')]).toBe(2)
+
+      // hydrateLiveRuntimes 收到陈旧快照 activePromptSessionIds=[] 时，不得覆盖本地刚启动的 prompting
+      useAcpUiStore.getState().setPrompting(true, threadId)
+      useAcpUiStore.getState().hydrateLiveRuntimes([
+        {
+          runtimeId: 'mock-window',
+          status: 'connected',
+          sessionId: 'sid-seq-1',
+          workspaceRoot: null,
+          configOptions: [],
+          sessionModes: null,
+          availableCommands: [],
+          promptCapabilities: {},
+          codeModeSupported: false,
+          v1Capabilities: {
+            logout: false,
+            listSessions: false,
+            deleteSession: false,
+            closeSession: false,
+            setMode: false,
+            steering: 'queue',
+            compaction: false,
+            compactionInstructions: false,
+            fork: false,
+            rewind: false,
+            quota: false,
+          },
+          promptMode: 'compatibility',
+          activePromptSessionIds: [],
+          pendingPermissions: [],
+          lastSeqBySession: { 'sid-seq-1': 2 },
+          lastActiveAt: Date.now(),
+        },
+      ])
+      expect(useAcpUiStore.getState().promptingByThread[threadId]).toBe(true)
+      expect(useAcpUiStore.getState().prompting).toBe(true)
+    } finally {
+      resetSessionBootstrap('sid-seq-1')
       useAcpUiStore.getState().setSelectedRuntimeId('codex-acp')
       useAcpUiStore.setState({ runtimeStates: {}, promptingByThread: {}, pendingPermissionsByThread: {} })
       if (typeof localStorage !== 'undefined') localStorage.clear()

@@ -4,6 +4,9 @@ import {
   type AcpDurableSessionEvent,
 } from '../../../contracts/acp'
 import { acpApi } from '@/api/acp-api'
+import { appApi } from '@/api/app-api'
+import { getAcpTurnController } from '@/lib/agent/acp-turn-controller'
+import { commitPendingSessionBootstrap } from '@/lib/agent/context/session-bootstrap'
 import { STREAM_FLUSH_MS, StreamCoalescer, isCoalescableAgentChunk } from '@/lib/agent/stream-coalescer'
 import {
   useAcpUiStore,
@@ -14,6 +17,7 @@ import {
   threadAgentSessionForRuntime,
   type AcpUiStore,
 } from '@/stores/acp-ui-store'
+import { clearPersistedSessionSeqMap } from '@/stores/acp/window-storage'
 import { useAnnotationAgentStore, annotationOwnsSessionId } from '@/stores/annotation-agent-store'
 import { subsessionOwnsSessionId, accumulateSubsessionUpdate, isSubsessionPrompting } from '@/lib/agent/acp-subsession'
 
@@ -36,6 +40,7 @@ interface ThreadStreamBuffer {
   coalescer: StreamCoalescer
   timer: ReturnType<typeof setTimeout> | null
   owner: { threadId: string; sessionId: string | null; runtimeId: string }
+  pendingSeq: number
 }
 
 const authResetters = new Set<StreamAuthResetter>()
@@ -60,6 +65,7 @@ function flushSingleThreadBuffer(threadId: string): void {
   }
   streamBuffers.delete(threadId)
   const owner = buf.owner
+  const pendingSeq = buf.pendingSeq
   const text = buf.coalescer.flush()
   if (!text) return
 
@@ -77,6 +83,9 @@ function flushSingleThreadBuffer(threadId: string): void {
     { sessionUpdate: 'agent_message_chunk', content: [{ type: 'text', text }] },
     { threadId: owner.threadId, runtimeId: owner.runtimeId },
   )
+  if (pendingSeq > 0 && owner.sessionId) {
+    useAcpUiStore.getState().commitSessionSeq(owner.runtimeId, owner.sessionId, pendingSeq)
+  }
 }
 
 /** 各发送/取消/断开路径先冲刷再收尾，否则尾部 chunk 可能丢失或错序 */
@@ -185,18 +194,24 @@ function resolveMainUpdateTarget(
   return { threadId: tid, runtimeId: targetRid, sessionId: activeSid }
 }
 
-function processSessionUpdateEvent(event: {
-  runtimeId?: string
-  sessionId?: string
-  seq?: number
-  update: Record<string, unknown>
-}): void {
+function processSessionUpdateEvent(
+  event: {
+    runtimeId?: string
+    sessionId?: string
+    seq?: number
+    update: Record<string, unknown>
+  },
+  options?: { isReplay?: boolean },
+): void {
   const eventSessionId = event.sessionId ?? ''
   const updateKind =
     typeof event.update?.sessionUpdate === 'string' ? event.update.sessionUpdate : ''
+  const eventSeq = typeof event.seq === 'number' && event.seq > 0 ? event.seq : 0
+  let dedupRid = event.runtimeId ? canonicalRuntimeKey(event.runtimeId) : ''
 
-  // 带主进程单调序号的事件先按 (runtimeId, sessionId) 去重，防止重载回放与实时推送重复写入
-  if (eventSessionId && typeof event.seq === 'number' && event.seq > 0) {
+  // 带主进程单调序号的事件先按 (runtimeId, sessionId) 内存去重，防止重载回放与实时推送重复写入；
+  // 持久化游标延后至事件实际落盘（含合并缓冲冲刷）后提交，避免未冲刷分片在重载时丢失。
+  if (eventSessionId && eventSeq > 0) {
     const preStore = useAcpUiStore.getState()
     const owned = findThreadForSession(
       preStore.threads,
@@ -204,55 +219,90 @@ function processSessionUpdateEvent(event: {
       event.runtimeId,
       preStore.activeThreadId,
     )
-    const dedupRid = event.runtimeId
+    dedupRid = event.runtimeId
       ? canonicalRuntimeKey(event.runtimeId)
       : (owned?.runtimeId ?? canonicalRuntimeKey(preStore.selectedRuntimeId))
-    if (!preStore.recordSessionSeq(dedupRid, eventSessionId, event.seq)) {
+    if (!preStore.recordSessionSeq(dedupRid, eventSessionId, eventSeq, { persist: false })) {
       return
+    }
+  }
+  const commitEventSeq = () => {
+    if (eventSessionId && eventSeq > 0 && dedupRid) {
+      useAcpUiStore.getState().commitSessionSeq(dedupRid, eventSessionId, eventSeq)
     }
   }
 
   if (updateKind === MONTREE_PROMPT_COMPLETE_KIND) {
     const ann = useAnnotationAgentStore.getState()
-    if (annotationOwnsSessionId(ann, eventSessionId)) return
-    if (subsessionOwnsSessionId(eventSessionId)) return
+    if (annotationOwnsSessionId(ann, eventSessionId)) {
+      commitEventSeq()
+      return
+    }
+    if (subsessionOwnsSessionId(eventSessionId)) {
+      commitEventSeq()
+      return
+    }
     if (!eventSessionId) return
     const mainStore = useAcpUiStore.getState()
     const target = resolveMainUpdateTarget(mainStore, event.runtimeId, eventSessionId)
-    if (!target) return
+    if (!target) {
+      commitEventSeq()
+      return
+    }
     flushAcpStreamBuffer(target.threadId)
     useAcpUiStore.getState().finishStreaming(target.threadId)
+    // 实时正常收尾后同步释放该线程发送锁，避免 UI 按钮已切回「发送」而 turn-controller 仍在等待 IPC 返回导致下轮发送被误吞；
+    // 失败 / 非 end_turn 收尾交由 onResult 正常执行回滚与系统提示；历史回放不碰正在进行的新回合发送锁。
+    if (!options?.isReplay) {
+      const stopReason =
+        typeof event.update?.stopReason === 'string' ? event.update.stopReason : ''
+      if (!stopReason || stopReason === 'end_turn') {
+        commitPendingSessionBootstrap(eventSessionId)
+        getAcpTurnController(target.threadId).invalidateSend()
+      }
+    }
+    commitEventSeq()
     return
   }
 
   if (updateKind === MONTREE_SETTLE_COMPLETE_KIND) {
     const mainStore = useAcpUiStore.getState()
     const target = resolveMainUpdateTarget(mainStore, event.runtimeId, eventSessionId)
-    if (!target) return
+    if (!target) {
+      commitEventSeq()
+      return
+    }
     flushAcpStreamBuffer(target.threadId)
     useAcpUiStore
       .getState()
       .applySessionUpdate(event.update, { threadId: target.threadId, runtimeId: target.runtimeId })
+    commitEventSeq()
     return
   }
 
   const ann = useAnnotationAgentStore.getState()
   if (annotationOwnsSessionId(ann, eventSessionId)) {
     ann.applySessionUpdate(event.update)
+    commitEventSeq()
     return
   }
   if (ann.capturing) {
     ann.applySessionUpdate(event.update)
+    commitEventSeq()
     return
   }
   if (subsessionOwnsSessionId(eventSessionId) || isSubsessionPrompting()) {
     accumulateSubsessionUpdate(eventSessionId, event.update)
+    commitEventSeq()
     return
   }
 
   const mainStore = useAcpUiStore.getState()
   const target = resolveMainUpdateTarget(mainStore, event.runtimeId, eventSessionId)
-  if (!target) return
+  if (!target) {
+    commitEventSeq()
+    return
+  }
 
   const chunkText = isCoalescableAgentChunk(event.update)
   if (chunkText) {
@@ -273,8 +323,12 @@ function processSessionUpdateEvent(event: {
           sessionId: target.sessionId,
           runtimeId: target.runtimeId,
         },
+        pendingSeq: 0,
       }
       streamBuffers.set(target.threadId, buf)
+    }
+    if (eventSeq > buf.pendingSeq) {
+      buf.pendingSeq = eventSeq
     }
     buf.coalescer.push(chunkText)
     scheduleStreamFlush(target.threadId)
@@ -286,18 +340,22 @@ function processSessionUpdateEvent(event: {
     threadId: target.threadId,
     runtimeId: target.runtimeId,
   })
+  commitEventSeq()
 }
 
 /** 重载恢复或切回后，把主进程持久化事件日志按序重放进同一去重/路由管线并立即冲刷。 */
 export function replayDurableEventsIntoHost(events: AcpDurableSessionEvent[]): void {
   if (!events.length) return
   for (const event of events) {
-    processSessionUpdateEvent({
-      runtimeId: event.runtimeId,
-      sessionId: event.sessionId,
-      seq: event.seq,
-      update: event.update,
-    })
+    processSessionUpdateEvent(
+      {
+        runtimeId: event.runtimeId,
+        sessionId: event.sessionId,
+        seq: event.seq,
+        update: event.update,
+      },
+      { isReplay: true },
+    )
   }
   flushAcpStreamBuffer()
 }
@@ -349,9 +407,21 @@ export function startAcpStreamHost(): () => void {
     processSessionUpdateEvent(event)
   })
 
+  const onUnloadFlush = () => {
+    flushAcpStreamBuffer()
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', onUnloadFlush)
+    window.addEventListener('pagehide', onUnloadFlush)
+  }
+
   const stop = () => {
     if (stopStreamHost !== stop) return
     flushAcpStreamBuffer()
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('beforeunload', onUnloadFlush)
+      window.removeEventListener('pagehide', onUnloadFlush)
+    }
     offStatus()
     offUpdate()
     streamBuffers.clear()
@@ -361,9 +431,11 @@ export function startAcpStreamHost(): () => void {
   return stop
 }
 
-/** 仅单测用：复位宿主（关订阅、清缓冲） */
+/** 仅单测用：复位宿主（关订阅、清缓冲与序号游标） */
 export function resetAcpStreamHostForTests(): void {
   stopStreamHost?.()
   streamBuffers.clear()
   authResetters.clear()
+  useAcpUiStore.setState({ lastSeenSeqBySession: {} })
+  clearPersistedSessionSeqMap(appApi.getWindowScopeId())
 }

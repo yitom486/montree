@@ -20,7 +20,12 @@ import { createChatSlice } from './chat-slice'
 import { createPermissionSlice } from './permission-slice'
 import { createHudSlice } from './hud-slice'
 import { appApi } from '@/api/app-api'
-import { createWindowChatStorage, windowChatStorageKey, windowStorageKey } from './window-storage'
+import {
+  createWindowChatStorage,
+  readPersistedSessionSeqMap,
+  windowChatStorageKey,
+  windowStorageKey,
+} from './window-storage'
 import {
   getOwnedChatSessionStore,
   registerOwnedChatHostSnapshotProvider,
@@ -153,7 +158,7 @@ export const useAcpUiStore = create<AcpUiStore>()(
           runtimeStates: {},
           promptingByThread: {},
           pendingPermissionsByThread: {},
-          lastSeenSeqBySession: {},
+          lastSeenSeqBySession: readPersistedSessionSeqMap(appApi.getWindowScopeId()),
           prompting: false,
           composerFocusNonce: 0,
           composerInsertNonce: 0,

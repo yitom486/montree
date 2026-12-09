@@ -12,6 +12,8 @@ import { acpApi, type AcpConnectResultWithCodeMode } from '@/api/acp-api'
 import { presentRecoveryToolCallIds, recoverPresentToolMessages } from '@yitom/chat-core'
 import { buildMontreePromptPrefix } from '@/lib/agent/context/build-prompt-prefix'
 import {
+  clearSessionBootstrapPending,
+  markSessionBootstrapPending,
   markSessionBootstrapSent,
   shouldSendSessionBootstrap,
 } from '@/lib/agent/context/session-bootstrap'
@@ -226,10 +228,13 @@ export function useAcpSession(workspaceRoot?: string) {
     hydratedWindowScopes.add(scope)
 
     let cancelled = false
+    let completed = false
     void (async () => {
       try {
         const res = await acpApi.getRuntimeStates()
-        if (cancelled || !isOk(res) || res.value.length === 0) return
+        if (cancelled || !isOk(res)) return
+        completed = true
+        if (res.value.length === 0) return
         useAcpUiStore.getState().hydrateLiveRuntimes(res.value)
         if (typeof acpApi.replaySessionEvents !== 'function') return
         for (const snap of res.value) {
@@ -263,6 +268,9 @@ export function useAcpSession(workspaceRoot?: string) {
 
     return () => {
       cancelled = true
+      if (!completed) {
+        hydratedWindowScopes.delete(scope)
+      }
     }
   }, [])
 
@@ -959,12 +967,28 @@ export function useAcpSession(workspaceRoot?: string) {
               .threads.find((t) => t.id === tid)
               ?.messages.map((m) => m.id) ?? []
           target.includeBootstrap = shouldSendSessionBootstrap(target.sessionId)
+          if (target.includeBootstrap) {
+            markSessionBootstrapPending(target.sessionId)
+          }
           const prefix = buildMontreePromptPrefix(tid, {
             includeBootstrap: target.includeBootstrap,
             mode: getRuntimeSessionView(useAcpUiStore.getState(), rid).sessionPromptMode,
             generativeUiEnabled: activeGenerativeUiEnabled(),
           })
-          return acpApi.prompt({ sessionId: target.sessionId, prompt: [...prefix, ...payload.prompt] })
+          try {
+            const result = await acpApi.prompt({
+              sessionId: target.sessionId,
+              prompt: [...prefix, ...payload.prompt],
+            })
+            if (isOk(result) && target.includeBootstrap) {
+              markSessionBootstrapSent(target.sessionId)
+            }
+            return result
+          } finally {
+            if (target.includeBootstrap) {
+              clearSessionBootstrapPending(target.sessionId)
+            }
+          }
         },
         onResult: (target, result) => {
           const tid = target.identity.threadId

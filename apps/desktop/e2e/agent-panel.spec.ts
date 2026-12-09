@@ -235,6 +235,10 @@ test.describe('Agent 面板壳', () => {
 
       await window.reload()
       await expect(panel).toBeVisible({ timeout: 15_000 })
+      // 重载后等待持久化日志水合，确认已落盘的历史回答不会被重复拼接
+      await window.waitForTimeout(300)
+      const postReloadTexts = await responses.allTextContents()
+      expect(postReloadTexts.every((text) => (text.match(/PREFIX:/g) ?? []).length <= 1)).toBe(true)
 
       // 第 3 轮（重载恢复同一 sessionId）：不再重复注入 <montree-client>，也不误报 documentChanged
       const countBeforeTurn3 = await responses.count()
@@ -252,14 +256,15 @@ test.describe('Agent 面板壳', () => {
       expect(turn3.documentChanged).not.toBe(true)
 
       // 真实 MCP montree_codemode 工具清单签名与报错提示端到端核验
-      const countBeforeAudit = await responses.count()
+      // 聊天列表初始分页窗 CHAT_HISTORY_INITIAL_COUNT=5，720p 视口下可见回复数封顶为 3（交替 user/agent），
+      // 不可用 DOM 可见条数单调 +1 判新回合；以本轮独占前缀 CODEMODE_AUDIT: 校验最新回答。
       await input.fill('codemode-audit')
       await sendBtn.click()
       const audit = await parsePrefixedJson<{
         hasCrossRefSig: boolean
         hasInspectSig: boolean
         invalidError: string
-      }>('CODEMODE_AUDIT:', countBeforeAudit + 1)
+      }>('CODEMODE_AUDIT:', 1)
       expect(audit.hasCrossRefSig).toBe(true)
       expect(audit.hasInspectSig).toBe(true)
       expect(audit.invalidError).toContain('工具参数无效（montree_cross_reference）')

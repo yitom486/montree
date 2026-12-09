@@ -8,7 +8,11 @@ const mocks = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => 
 vi.mock('electron', () => ({ BrowserWindow: { fromWebContents: () => mocks.trusted ? {} : null }, ipcMain: { handle: (name: string, fn: (...args: any[]) => any) => mocks.handlers.set(name, fn) }, shell: { showItemInFolder: mocks.reveal } }))
 vi.mock('./acp-window-handlers', async () => {
   const { runInAcpContext, getAcpContext } = await import('../services/acp/acp-context')
-  return { withAcpWindow: (sender: { id: number }, action: () => any) => runInAcpContext(getAcpContext(`inspect-window-${sender.id}`), action) }
+  const run = (sender: { id: number }, action: () => any) => runInAcpContext(getAcpContext(`inspect-window-${sender.id}`), action)
+  return {
+    withAcpWindow: run,
+    withExistingAcpChatContext: (sender: { id: number }, _opts: unknown, action: () => any) => run(sender, action),
+  }
 })
 vi.mock('../services/workspace-bindings', () => ({ getWindowWorkspaceDescriptor: () => ({ kind: 'local', rootLabel: 'trusted-workspace' }) }))
 vi.mock('../services/acp/agent-inspection', () => ({ inspectAgentSession: mocks.inspect, readSkillDetail: mocks.skill, skillRoots: (runtime: string, cwd: string) => [{ directory: cwd, source: runtime }] }))

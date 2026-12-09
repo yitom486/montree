@@ -43,6 +43,8 @@ import {
 } from './chat-helpers'
 import { getOwnedChatSessionStore } from '@/lib/agent/chat-session-owner'
 import { findOwnedChatThread, reconcileOwnedChatThreadMetadata } from '@/lib/agent/chat-session-authority'
+import { appApi } from '@/api/app-api'
+import { readPersistedSessionSeqMap, writePersistedSessionSeqMap } from './window-storage'
 
 function updateRuntimeSlice(
   s: AcpUiStore,
@@ -157,7 +159,13 @@ export interface SessionSlice {
   clearCompletedSubagents: (runtimeId?: string) => void
   setThreadGoal: (goal: string | null, runtimeId?: string) => void
   hydrateLiveRuntimes: (snapshots: AcpLiveRuntimeSnapshot[]) => void
-  recordSessionSeq: (runtimeId: string, sessionId: string, seq: number) => boolean
+  recordSessionSeq: (
+    runtimeId: string,
+    sessionId: string,
+    seq: number,
+    opts?: { persist?: boolean },
+  ) => boolean
+  commitSessionSeq: (runtimeId: string, sessionId: string, seq: number) => void
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
@@ -189,7 +197,7 @@ export const createSessionSlice: StateCreator<
   selectedRuntimeId: DEFAULT_ACP_RUNTIME_ID,
   runtimeStates: {},
   promptingByThread: {},
-  lastSeenSeqBySession: {},
+  lastSeenSeqBySession: readPersistedSessionSeqMap(appApi.getWindowScopeId()),
   status: 'disconnected',
   sessionId: null,
   statusError: undefined,
@@ -572,6 +580,13 @@ export const createSessionSlice: StateCreator<
       for (const snap of snapshots) {
         const rid = canonicalRuntimeKey(snap.runtimeId)
         const base = nextRuntimeStates[rid] ?? createEmptyRuntimeSessionView(rid)
+        // 本地挂载后若已发起连接或认证，陈旧的 disconnected 快照不得把状态回退覆盖。
+        if (
+          snap.status === 'disconnected' &&
+          (base.status === 'connecting' || base.status === 'awaiting_auth' || base.status === 'connected')
+        ) {
+          continue
+        }
         const caps = snap.v1Capabilities
         const view: AcpRuntimeSessionView = {
           ...base,
@@ -604,11 +619,9 @@ export const createSessionSlice: StateCreator<
           nextModelCatalog[rid] = [...snap.modelCatalog]
         }
 
-        // 先按该运行时重建运行态：活跃 prompt 的线程置 true
+        // 合并主进程仍在运行的会话：仅做增量标记，绝不清掉挂载后本地刚发起的新回合 prompting 态，
+        // 避免陈旧快照（activePromptSessionIds=[]）把进行中的本地回合误置回 false。
         const runtimeThreads = s.threads.filter((t) => canonicalRuntimeKey(t.runtimeId) === rid)
-        for (const t of runtimeThreads) {
-          delete nextPromptingByThread[t.id]
-        }
         for (const activeSid of snap.activePromptSessionIds ?? []) {
           const found = findThreadForSession(s.threads, activeSid, rid, s.activeThreadId)
           if (found) {
@@ -657,7 +670,7 @@ export const createSessionSlice: StateCreator<
       }
     }),
 
-  recordSessionSeq: (runtimeId, sessionId, seq) => {
+  recordSessionSeq: (runtimeId, sessionId, seq, opts) => {
     if (!sessionId || !Number.isFinite(seq) || seq <= 0) return true
     const key = sessionSeqKey(runtimeId, sessionId)
     const prev = get().lastSeenSeqBySession[key] ?? 0
@@ -665,7 +678,19 @@ export const createSessionSlice: StateCreator<
     set((s) => ({
       lastSeenSeqBySession: { ...s.lastSeenSeqBySession, [key]: seq },
     }))
+    if (opts?.persist !== false) {
+      get().commitSessionSeq(runtimeId, sessionId, seq)
+    }
     return true
+  },
+
+  commitSessionSeq: (runtimeId, sessionId, seq) => {
+    if (!sessionId || !Number.isFinite(seq) || seq <= 0) return
+    const key = sessionSeqKey(runtimeId, sessionId)
+    const scope = appApi.getWindowScopeId()
+    const current = readPersistedSessionSeqMap(scope)
+    if (seq <= (current[key] ?? 0)) return
+    writePersistedSessionSeqMap(scope, { ...current, [key]: seq })
   },
 
   setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),

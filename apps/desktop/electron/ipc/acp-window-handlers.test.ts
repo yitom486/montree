@@ -61,7 +61,12 @@ vi.mock('../services/acp/process-manager', async (importOriginal) => ({
 }))
 vi.mock('../services/reader-screenshot-service', () => ({ captureReaderViewport: vi.fn() }))
 import { ipcMain, type WebContents } from 'electron'
-import { registerAcpWindowHandlers, withAcpWindow, MAX_SNAPSHOT_IN_FLIGHT } from './acp-window-handlers'
+import {
+  registerAcpWindowHandlers,
+  withAcpWindow,
+  withExistingAcpChatContext,
+  MAX_SNAPSHOT_IN_FLIGHT,
+} from './acp-window-handlers'
 import { acpState, setStatus, getAcpState, claimAcpSession, ownsAcpSession } from '../services/acp/acp-state'
 import { handleSnapshotRequest, handlePermissionRequest, emitSessionUpdate } from '../services/acp/acp-bridges'
 import { currentAcpContext, getAcpContext, forgetAcpContext } from '../services/acp/acp-context'
@@ -475,5 +480,55 @@ describe('window-owned ACP IPC', () => {
     // 6. disconnectRuntime({ all: true }) closes remaining live runtimes
     expect((await invoke(win, ACP_V1_IPC.disconnectRuntime, { all: true })).ok).toBe(true)
     expect(disconnectedContexts).toContain(`window-${win.id}-rt-antigravity-cli`)
+  })
+
+  it('withExistingAcpChatContext resolves connected runtime contexts without creating slots for offline runtimes', async () => {
+    const win = window()
+    mocks.connect.mockImplementation(async (payload: { runtimeId: string }) => {
+      acpState.runtimeId = payload.runtimeId
+      acpState.status = 'connected'
+      acpState.sessionId = `sid-${payload.runtimeId}`
+      claimAcpSession(`sid-${payload.runtimeId}`)
+      return ok({ phase: 'ready', runtimeId: payload.runtimeId, protocolVersion: 1, sessionId: `sid-${payload.runtimeId}` })
+    })
+
+    expect((await invoke(win, IPC.ACP_CONNECT, { runtimeId: 'mock-window' })).ok).toBe(true)
+
+    // 1. 按 sessionId 命中真实已连接运行时上下文（即使调用方传了不同的 runtimeId）
+    const bySession = withExistingAcpChatContext(
+      win.webContents,
+      { sessionId: 'sid-mock-window', runtimeId: 'claude' },
+      () => ({ id: currentAcpContext().id, runtimeId: acpState.runtimeId, sessionId: acpState.sessionId }),
+    )
+    expect(bySession).toEqual({
+      id: `window-${win.id}-rt-mock-window`,
+      runtimeId: 'mock-window',
+      sessionId: 'sid-mock-window',
+    })
+
+    // 2. 缺省 sessionId 与 runtimeId 时回退到本窗口活跃运行时上下文
+    const byActive = withExistingAcpChatContext(win.webContents, {}, () => ({
+      id: currentAcpContext().id,
+      sessionId: acpState.sessionId,
+    }))
+    expect(byActive).toEqual({
+      id: `window-${win.id}-rt-mock-window`,
+      sessionId: 'sid-mock-window',
+    })
+
+    // 3. 显式 sessionId=null 查看离线运行时时，不窃取已连接运行时，也不为离线运行时新建连接池槽位
+    const offline = withExistingAcpChatContext(
+      win.webContents,
+      { sessionId: null, runtimeId: 'opencode' },
+      () => ({ id: currentAcpContext().id, status: acpState.status, sessionId: acpState.sessionId }),
+    )
+    expect(offline).toEqual({
+      id: `window-${win.id}`,
+      status: 'disconnected',
+      sessionId: null,
+    })
+    const statesRes = await invoke(win, ACP_V1_IPC.getRuntimeStates)
+    expect(statesRes.ok).toBe(true)
+    expect((statesRes.value as Array<{ runtimeId: string }>).map((s) => s.runtimeId)).toEqual(['mock-window'])
   })
 })

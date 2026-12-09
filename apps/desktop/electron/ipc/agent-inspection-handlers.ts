@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { err, ok, type AppError, type Result } from '@montree/contracts'
 import { AGENT_INSPECTION_IPC, type AgentInspectionRequest, type AgentSkillRequest } from '../../contracts/agent-inspection'
-import { withAcpWindow } from './acp-window-handlers'
+import { withExistingAcpChatContext } from './acp-window-handlers'
 import { acpState, ownsAcpSession } from '../services/acp/acp-state'
 import { inspectAgentSession, readSkillDetail, skillRoots } from '../services/acp/agent-inspection'
 import { getWindowWorkspaceDescriptor } from '../services/workspace-bindings'
@@ -11,7 +11,10 @@ class SessionChangedError extends Error {}
 
 async function scoped<T>(event: IpcMainInvokeEvent, request: AgentInspectionRequest, action: (sessionId: string | null, runtime: string | null, cwd: string | null, validate: () => void) => Promise<T>): Promise<Result<T, AppError>> {
   if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) return err({ code: 'FORBIDDEN', message: '仅允许应用主窗口查看 Agent 资源' })
-  return withAcpWindow(event.sender, async () => {
+  return withExistingAcpChatContext(
+    event.sender,
+    { runtimeId: request?.runtimeId, sessionId: request?.sessionId },
+    async () => {
     const requestedSession = request?.sessionId
     if (requestedSession && (acpState.sessionId !== requestedSession || !ownsAcpSession(requestedSession))) {
       return err({ code: 'ACP_PROTOCOL_ERROR', message: '会话已切换，请刷新后查看当前会话' })

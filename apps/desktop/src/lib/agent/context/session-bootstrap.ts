@@ -10,6 +10,7 @@ const MAX_PERSISTED_BOOTSTRAP_SESSIONS = 100
  */
 let sentSessions = new Map<string, string>()
 let cacheLoaded = false
+const pendingBootstrapSessions = new Map<string, string>()
 
 function readPersistedMap(): Map<string, string> {
   const map = new Map<string, string>()
@@ -84,12 +85,41 @@ export function markSessionBootstrapSent(
   writePersistedMap(map)
 }
 
+export function markSessionBootstrapPending(
+  sessionId: string,
+  version: string = MONTREE_BOOTSTRAP_VERSION,
+): void {
+  const cleanId = sessionId.trim()
+  if (!cleanId) return
+  pendingBootstrapSessions.set(cleanId, version)
+}
+
+export function clearSessionBootstrapPending(sessionId: string): void {
+  const cleanId = sessionId.trim()
+  if (!cleanId) return
+  pendingBootstrapSessions.delete(cleanId)
+}
+
+/** 仅把已实际带 bootstrap 发起的在途会话提交为已发送（实时收尾早于 IPC 返回时避免下一轮重复灌入）。 */
+export function commitPendingSessionBootstrap(sessionId: string): boolean {
+  const cleanId = sessionId.trim()
+  if (!cleanId) return false
+  const version = pendingBootstrapSessions.get(cleanId)
+  if (!version) return false
+  pendingBootstrapSessions.delete(cleanId)
+  markSessionBootstrapSent(cleanId, version)
+  return true
+}
+
 export function resetSessionBootstrap(sessionId?: string): void {
   const map = ensureLoaded()
   if (sessionId) {
-    map.delete(sessionId.trim())
+    const cleanId = sessionId.trim()
+    map.delete(cleanId)
+    pendingBootstrapSessions.delete(cleanId)
   } else {
     map.clear()
+    pendingBootstrapSessions.clear()
   }
   writePersistedMap(map)
 }
@@ -98,4 +128,5 @@ export function resetSessionBootstrap(sessionId?: string): void {
 export function reloadSessionBootstrapCacheForTests(): void {
   sentSessions = new Map<string, string>()
   cacheLoaded = false
+  pendingBootstrapSessions.clear()
 }

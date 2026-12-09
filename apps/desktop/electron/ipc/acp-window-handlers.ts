@@ -514,6 +514,55 @@ export function withAcpChatContext<T>(
   })
 }
 
+/**
+ * 只读检查/查询专用上下文解析：按 sessionId → 已有 runtime 槽位 → 当前活跃 runtime → legacy 兜底，
+ * 绝不为离线运行时凭空新建连接池槽位或拉起新的 MCP 服务。
+ */
+export function withExistingAcpChatContext<T>(
+  sender: WebContents,
+  opts: { runtimeId?: string | null; sessionId?: string | null } | undefined,
+  callback: () => T,
+): T {
+  const requestedSession = typeof opts?.sessionId === 'string' ? opts.sessionId.trim() : ''
+  if (requestedSession) {
+    const bySession = findWindowChatContextForSession(sender.id, requestedSession)
+    if (bySession && !bySession.closed) {
+      return runInAcpContext(bySession, callback)
+    }
+    return withAcpWindow(sender, callback)
+  }
+
+  const explicitRuntime = normalizeChatRuntimeId(opts?.runtimeId)
+  if (explicitRuntime) {
+    const slot = acpRuntimeHub.get(windowScopeId(sender.id), explicitRuntime)
+    if (slot && !slot.handle.closed) {
+      return runInAcpContext(slot.handle, callback)
+    }
+    if (opts?.sessionId === null) {
+      return withAcpWindow(sender, callback)
+    }
+  }
+
+  const activeRuntime = activeRuntimeByWindow.get(sender.id)
+  if (activeRuntime) {
+    const slot = acpRuntimeHub.get(windowScopeId(sender.id), activeRuntime)
+    if (slot && !slot.handle.closed) {
+      return runInAcpContext(slot.handle, callback)
+    }
+  }
+
+  if (opts?.sessionId === undefined) {
+    const connected = listWindowAcpContexts(sender.id, 'chat').find(
+      (ctx) => !ctx.closed && (getAcpState(ctx).status === 'connected' || getAcpState(ctx).sessionId !== null),
+    )
+    if (connected) {
+      return runInAcpContext(connected, callback)
+    }
+  }
+
+  return withAcpWindow(sender, callback)
+}
+
 function isForeignContext(other: AcpContext, current: AcpContext): boolean {
   if (other === current || other.closed) return false
   if ((other.purpose ?? 'chat') !== (current.purpose ?? 'chat')) return false

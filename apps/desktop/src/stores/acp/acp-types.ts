@@ -339,7 +339,13 @@ export interface AcpUiStore {
   clearCompletedSubagents: (runtimeId?: string) => void
   setThreadGoal: (goal: string | null, runtimeId?: string) => void
   hydrateLiveRuntimes: (snapshots: AcpLiveRuntimeSnapshot[]) => void
-  recordSessionSeq: (runtimeId: string, sessionId: string, seq: number) => boolean
+  recordSessionSeq: (
+    runtimeId: string,
+    sessionId: string,
+    seq: number,
+    opts?: { persist?: boolean },
+  ) => boolean
+  commitSessionSeq: (runtimeId: string, sessionId: string, seq: number) => void
   forkActiveThread: (forkedSessionId: string, configOptions?: AcpConfigOption[]) => string
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setGenerativeUiEnabled: (enabled: boolean) => void
