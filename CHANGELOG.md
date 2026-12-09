@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.10] - 2026-12-09
+
 - **Generative UI 轻壳化、路由重构与 `ActionChips` 胶囊组件（`@yitom/*@0.3.4`，共 34 种组件）**：
   - 升级 `@yitom/*` 至 `0.3.4`：正文内联 ```` ```gen-ui ```` 卡片默认采用 `minimal` 轻壳（单行轻标题 + 桌面端 hover 浮现无框操作栏、移除工程味组件计数副标题，单自成边框根组件自动去双层边框），流式指示改为标题旁轻呼吸微点（闭合零高度跳变）；支持免写 `root`/`id`/`children` 的顺序元素流式写法与显式根缺失兜底恢复；新增 `ActionChips`（横向 0ms 本地视角切换 / 自然语句一键追问胶囊）及对应 Markdown 导出；
   - 重构宿主规则（`AGENTS.md` / `MONTREE_STATIC_SKILL` / `montree-render/SKILL.md`）与 MCP 工具描述：建立按轻重分层的 4 档 UI 路由（默认 ~75%–85% 走流式内联 ```` ```gen-ui ````、`montree_render_ui` 仅作复杂校验与 `targetId` 整卡替换、`react-artifact`/`html-artifact` 留给 34 组件之外的动画/模拟/自由画布、阅读预设专管书内原文核对与穿透），收紧 `Text` 仅用于卡片内动态读数与条件短文案；彻底清理面向模型的历史兼容项 `component-ui`（内部阅读预设与渲染器继续兼容保留）。
@@ -986,7 +990,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.9...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.10...HEAD
+[0.5.10]: https://github.com/yitom486/montree/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/yitom486/montree/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/yitom486/montree/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/yitom486/montree/compare/v0.5.6...v0.5.7
