@@ -6,6 +6,9 @@
 
 ## [未发布]
 
+- **Generative UI 轻壳化、路由重构与 `ActionChips` 胶囊组件（`@yitom/*@0.3.4`，共 34 种组件）**：
+  - 升级 `@yitom/*` 至 `0.3.4`：正文内联 ```` ```gen-ui ```` 卡片默认采用 `minimal` 轻壳（单行轻标题 + 桌面端 hover 浮现无框操作栏、移除工程味组件计数副标题，单自成边框根组件自动去双层边框），流式指示改为标题旁轻呼吸微点（闭合零高度跳变）；支持免写 `root`/`id`/`children` 的顺序元素流式写法与显式根缺失兜底恢复；新增 `ActionChips`（横向 0ms 本地视角切换 / 自然语句一键追问胶囊）及对应 Markdown 导出；
+  - 重构宿主规则（`AGENTS.md` / `MONTREE_STATIC_SKILL` / `montree-render/SKILL.md`）与 MCP 工具描述：建立按轻重分层的 4 档 UI 路由（默认 ~75%–85% 走流式内联 ```` ```gen-ui ````、`montree_render_ui` 仅作复杂校验与 `targetId` 整卡替换、`react-artifact`/`html-artifact` 留给 34 组件之外的动画/模拟/自由画布、阅读预设专管书内原文核对与穿透），收紧 `Text` 仅用于卡片内动态读数与条件短文案；彻底清理面向模型的历史兼容项 `component-ui`（内部阅读预设与渲染器继续兼容保留）。
 - **Generative UI 扩展至 33 种组件与 14 种零依赖 SVG 图表（`@yitom/*@0.3.3`）**：
   - 升级 `@yitom/*` 至 `0.3.3`：声明式 `Chart` 补齐 9 种主流零依赖 SVG 图表（`stackedBar`、`horizontalBar`、`radar`、`scatter`、`heatmap`、`funnel`、`gauge`、`waterfall`、`treemap`，共 **14 种图表**），均支持 `{{expr}}` 动态数值与悬停读数；
   - 新增 6 种高复用通用原语：`Math`（KaTeX 动态公式，`trust: false` 安全渲染并支持滑块联动）、`Compare`（左右/多列方案对照）、`Matrix`（2×2 四象限与二维决策矩阵）、`Tree`（可折叠层级概念/目录树，点击节点写态）、`Segmented`（横向分段切换）与 `Quiz`（端侧 0ms 即时判分与解析练习卡，支持单选/多选/填空）；
