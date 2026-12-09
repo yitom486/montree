@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.12] - 2026-12-09
+
 - **修复多运行时检查路由、重载事件去重游标、连续发送与流式高卡片滚动窗口竞态，并补发 `0.5.11` 全部更新**：
   - 修复 `agent-inspection-handlers` 在多运行时保活池启用后仍读取旧单窗口上下文导致「MCP 连接详情」误报会话已切换的问题（改为只读路由 `withExistingAcpChatContext`，不创建空闲槽位）；
   - 将每窗口会话事件序号游标（`lastSeenSeqBySession`）持久化至 `sessionStorage` 并在重载前冲刷流缓冲，避免页面重载后 `replaySessionEvents` 从 `seq=0` 重复拼接历史回复；同步修复实时 `end_turn` 收尾早于 `acp:prompt` IPC 返回导致的连续发送被误拦及首轮 bootstrap 重复灌入问题，防止陈旧水合快照覆盖本地在途状态；
@@ -1012,7 +1016,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.11...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.12...HEAD
+[0.5.12]: https://github.com/yitom486/montree/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/yitom486/montree/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/yitom486/montree/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/yitom486/montree/compare/v0.5.8...v0.5.9
