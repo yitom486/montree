@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listeners = {
@@ -70,6 +71,8 @@ async function settleFlush(): Promise<void> {
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
   resetAcpStreamHostForTests()
   listeners.status.clear()
   listeners.update.clear()
