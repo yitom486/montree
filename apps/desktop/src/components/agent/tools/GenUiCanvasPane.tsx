@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { QueryClientContext } from '@tanstack/react-query'
 import { ArrowLeft, LayoutGrid } from 'lucide-react'
 import { ChatUiProvider, GenUiCardLazy, type ChatUiContextValue } from '@yitom/chat-ui'
 import { appApi } from '@/api/app-api'
@@ -32,7 +32,7 @@ export function GenUiCanvasPane() {
   const closeCard = useGenUiCanvasStore((s) => s.closeCard)
   const activeThreadId = useAcpUiStore((s) => s.activeThreadId)
   const prompting = useAcpUiStore((s) => s.prompting)
-  const queryClient = useQueryClient()
+  const queryClient = useContext(QueryClientContext)
 
   const [liveState, setLiveState] = useState<Record<string, unknown> | undefined>(() =>
     activeCard ? getOwnedCardInitialState(activeCard.threadId, activeCard.cardId) : undefined,
@@ -104,7 +104,7 @@ export function GenUiCanvasPane() {
         getThreadId: () => threadIdRef.current,
         onOpenLink: handleOpenLink,
         invalidateReadingMarks: (filePath) =>
-          queryClient.invalidateQueries({ queryKey: queryKeys.readingMarks(filePath) }),
+          queryClient?.invalidateQueries({ queryKey: queryKeys.readingMarks(filePath) }),
       }),
     }),
     [handleOpenLink, queryClient],

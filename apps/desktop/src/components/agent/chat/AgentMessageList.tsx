@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { QueryClientContext } from '@tanstack/react-query'
 import { formatDisplayChatMessages } from '@/lib/agent/format-local-file-links'
 import {
   ChatMessageList,
@@ -150,7 +150,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
   const markProposalError = useCallback((cause: unknown, context: { flatIndex?: number }) => {
     toastMarkProposalFailure(cause, context)
   }, [])
-  const queryClient = useQueryClient()
+  const queryClient = useContext(QueryClientContext)
   const prompting = useAcpUiStore((s) => s.prompting)
   const threadId = useAcpUiStore((s) => s.activeThreadId)
   const threadIdRef = useRef(threadId)
@@ -161,7 +161,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
         getThreadId: () => threadIdRef.current,
         onOpenLink: handleLinkClick,
         invalidateReadingMarks: (filePath) =>
-          queryClient.invalidateQueries({ queryKey: queryKeys.readingMarks(filePath) }),
+          queryClient?.invalidateQueries({ queryKey: queryKeys.readingMarks(filePath) }),
       }),
     [handleLinkClick, queryClient],
   )
