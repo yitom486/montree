@@ -233,9 +233,16 @@ function mapReadOnlyToolToSnapshot(
       const filter = readOptionalTrimmedString(rawArgs.filter)
       const validFilter =
         filter === 'all' || filter === 'highlights' || filter === 'bookmarks' ? filter : undefined
+      const limit = readOptionalInt(rawArgs.limit, 1, 100)
+      const offset = readOptionalInt(rawArgs.offset, 0, 100_000)
+      const args: MontreeSnapshotArgs = {
+        ...(validFilter ? { filter: validFilter } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+        ...(offset !== undefined ? { offset } : {}),
+      }
       return {
         resource: 'marks',
-        ...(validFilter ? { args: { filter: validFilter } } : {}),
+        ...(Object.keys(args).length > 0 ? { args } : {}),
       }
     }
     case 'montree_inspect_content':

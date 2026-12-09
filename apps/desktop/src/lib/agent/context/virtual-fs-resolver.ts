@@ -318,15 +318,81 @@ export function buildTocEntries(
   return { entries, truncated }
 }
 
+/** montree_list_marks 分页与单条/整体输出预算，防止长知识卡片或大量批注撑爆上下文 */
+export const MARKS_DEFAULT_LIMIT = 40
+export const MARKS_MAX_LIMIT = 100
+export const MARK_NOTE_MAX_CHARS = 600
+export const MARK_EXCERPT_MAX_CHARS = 300
+export const MARKS_RESPONSE_MAX_BYTES = 24_000
+
 function compactMarkForAgent(mark: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(mark)) {
     if (value === null || value === undefined || value === '') continue
     if (key === 'kindLabel') continue
     if (key === 'text' && typeof mark.excerpt === 'string' && value === mark.excerpt) continue
+    if (key === 'note' && typeof value === 'string' && value.length > MARK_NOTE_MAX_CHARS) {
+      out.note = `${value.slice(0, MARK_NOTE_MAX_CHARS)}…[批注共 ${value.length} 字，已截断]`
+      out.noteTruncated = true
+      continue
+    }
+    if ((key === 'excerpt' || key === 'text') && typeof value === 'string' && value.length > MARK_EXCERPT_MAX_CHARS) {
+      out[key] = `${value.slice(0, MARK_EXCERPT_MAX_CHARS)}…`
+      continue
+    }
     out[key] = value
   }
   return out
+}
+
+export function paginateCompactMarks(
+  rawMarks: readonly Record<string, unknown>[],
+  options?: { limit?: unknown; offset?: unknown },
+): {
+  marks: Record<string, unknown>[]
+  total: number
+  offset: number
+  truncated: boolean
+  nextOffset?: number
+  hint?: string
+} {
+  const total = rawMarks.length
+  const offset =
+    typeof options?.offset === 'number' && Number.isFinite(options.offset) && options.offset > 0
+      ? Math.min(Math.trunc(options.offset), total)
+      : 0
+  const limit =
+    typeof options?.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+      ? Math.min(Math.trunc(options.limit), MARKS_MAX_LIMIT)
+      : MARKS_DEFAULT_LIMIT
+
+  const encoder = new TextEncoder()
+  const marks: Record<string, unknown>[] = []
+  let bytes = 0
+  const end = Math.min(total, offset + limit)
+  for (let i = offset; i < end; i++) {
+    const compacted = compactMarkForAgent(rawMarks[i]!)
+    const itemBytes = encoder.encode(JSON.stringify(compacted)).byteLength + 2
+    if (marks.length > 0 && bytes + itemBytes > MARKS_RESPONSE_MAX_BYTES) {
+      break
+    }
+    marks.push(compacted)
+    bytes += itemBytes
+  }
+  const nextOffset = offset + marks.length
+  const truncated = nextOffset < total
+  return {
+    marks,
+    total,
+    offset,
+    truncated,
+    ...(truncated
+      ? {
+          nextOffset,
+          hint: `共 ${total} 条标记，当前返回第 ${offset + 1}–${nextOffset} 条；如需续读，请调用 montree_list_marks(offset=${nextOffset})。`,
+        }
+      : {}),
+  }
 }
 
 async function buildTocSnapshot(args?: MontreeSnapshotArgs): Promise<MontreeTocSnapshot> {
@@ -531,16 +597,37 @@ export async function resolveMontreeSnapshot(
             ? args.filter
             : undefined,
       })
+      const paged = paginateCompactMarks(listed.marks as Record<string, unknown>[], {
+        limit: args?.limit,
+        offset: args?.offset,
+      })
       return JSON.stringify({
-        ...listed,
-        marks: listed.marks.map((mark) => compactMarkForAgent(mark as Record<string, unknown>)),
+        documentPath: listed.documentPath,
+        filter: listed.filter,
+        count: paged.marks.length,
+        total: paged.total,
+        ...(paged.offset > 0 ? { offset: paged.offset } : {}),
+        ...(paged.truncated
+          ? { truncated: true, nextOffset: paged.nextOffset, hint: paged.hint }
+          : {}),
+        marks: paged.marks,
       })
     }
     case 'highlights': {
       const res = await listHighlightsForAgent()
+      const paged = paginateCompactMarks(res.highlights as unknown as Record<string, unknown>[], {
+        limit: args?.limit,
+        offset: args?.offset,
+      })
       return JSON.stringify({
         ...res,
-        highlights: res.highlights.map((mark) => compactMarkForAgent(mark as unknown as Record<string, unknown>)),
+        count: paged.marks.length,
+        total: paged.total,
+        ...(paged.offset > 0 ? { offset: paged.offset } : {}),
+        ...(paged.truncated
+          ? { truncated: true, nextOffset: paged.nextOffset, hint: paged.hint }
+          : {}),
+        highlights: paged.marks,
       })
     }
     case 'create-bookmark':

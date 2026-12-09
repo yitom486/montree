@@ -76,13 +76,16 @@ describe('readViewportText', () => {
     dispose()
   })
 
-  it('返回视口文本并截断', async () => {
+  it('返回视口文本并截断，且续读提示携带精确 scope', async () => {
     const dispose = registerReaderContent({
       filePath: '/tmp/a.epub',
-      getCurrentText: () => '整章',
-      getViewportText: () => '  视口可见  ',
+      getCurrentText: () => '整章'.repeat(15_000),
+      getViewportText: () => '视口'.repeat(15_000),
     })
-    await expect(readViewportText()).resolves.toBe('视口可见')
+    const current = await readCurrentDocumentText()
+    expect(current).toContain('montree_read(scope="current", offset=')
+    const viewport = await readViewportText()
+    expect(viewport).toContain('montree_read(scope="viewport", offset=')
     dispose()
   })
 

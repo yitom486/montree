@@ -9,6 +9,10 @@ import {
 import {
   buildFilteredTocEntries,
   buildTocEntries,
+  MARK_NOTE_MAX_CHARS,
+  MARKS_DEFAULT_LIMIT,
+  MARKS_RESPONSE_MAX_BYTES,
+  paginateCompactMarks,
   resolveMontreeSnapshot,
   TOC_AUTO_FOLD_THRESHOLD,
 } from './virtual-fs-resolver'
@@ -255,5 +259,42 @@ describe('resolveMontreeSnapshot Batch 1 slimming', () => {
       revision: 2,
       dirty: false,
     })
+  })
+
+  it('paginateCompactMarks 按默认上限分页、截断超长批注并遵守 24KB 总预算', () => {
+    const many = Array.from({ length: 65 }, (_, i) => ({
+      id: `m-${i}`,
+      kind: 'note',
+      excerpt: `摘录 ${i}`,
+      note: i === 0 ? '长'.repeat(MARK_NOTE_MAX_CHARS + 200) : `短批注 ${i}`,
+    }))
+    const page1 = paginateCompactMarks(many)
+    expect(page1.total).toBe(65)
+    expect(page1.marks).toHaveLength(MARKS_DEFAULT_LIMIT)
+    expect(page1.truncated).toBe(true)
+    expect(page1.nextOffset).toBe(MARKS_DEFAULT_LIMIT)
+    expect(page1.hint).toContain(`montree_list_marks(offset=${MARKS_DEFAULT_LIMIT})`)
+    expect(page1.marks[0]?.noteTruncated).toBe(true)
+    expect(String(page1.marks[0]?.note)).toContain('已截断')
+
+    const page2 = paginateCompactMarks(many, { offset: page1.nextOffset })
+    expect(page2.marks).toHaveLength(25)
+    expect(page2.truncated).toBe(false)
+    expect(page2.hint).toBeUndefined()
+
+    // 单批总字节受 24KB 预算保护
+    const heavy = Array.from({ length: 50 }, (_, i) => ({
+      id: `h-${i}`,
+      kind: 'note',
+      excerpt: '原'.repeat(280),
+      note: '注'.repeat(580),
+    }))
+    const budgeted = paginateCompactMarks(heavy, { limit: 100 })
+    expect(budgeted.truncated).toBe(true)
+    expect(budgeted.marks.length).toBeGreaterThan(0)
+    expect(budgeted.marks.length).toBeLessThan(50)
+    expect(Buffer.byteLength(JSON.stringify(budgeted.marks), 'utf8')).toBeLessThanOrEqual(
+      MARKS_RESPONSE_MAX_BYTES + 256,
+    )
   })
 })

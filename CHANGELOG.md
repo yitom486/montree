@@ -6,6 +6,19 @@
 
 ## [未发布]
 
+- **多 Agent 运行时后台保活、持久化事件日志与并发流路由**：
+  - 主进程引入 `AcpRuntimeHub` 与 JSONL 持久化事件日志（`AcpSessionJournal`，按窗口与运行时独立落盘并带单调序号去重），将 ACP 连接生命周期与前端 UI 运行时/线程切换彻底解绑：切去其他 Agent 或其他对话线程时原连接继续在后台运行、零重连切回，支持多个 Agent 并发后台流式输出互不串流；
+  - 页面刷新/重载后自动通过 `listLiveRuntimes` 与 `replaySessionEvents` 水合恢复在途会话与漏收增量；运行时下拉菜单、历史线程列表与顶栏徽标实时展示各后台运行时的保活/运行中/待审批状态，并在溢出菜单提供「断开全部后台 Agent」入口。
+- **Generative UI 受控工具桥、一键自愈、主工作区宽画布与视觉瘦身**：
+  - 接入统一卡片宿主桥（`createMontreeCardHostBridge`）：`GenUiCard`（`action: "callTool"`）、`ReactArtifactCard`（`window.montreeArtifact.callTool`）与 `McpAppCard`（SEP-1865 `tools/call`）均支持受控只读白名单工具调用（48 KiB 安全截断、活跃文档路径校验，严格拒绝写/保存/终端工具），并补齐 `locate`（跳章高亮）、`insert-markdown`（兼容审阅建议）与 `save-card`（沉淀知识卡片）原生宿主动作；
+  - 新增主工作区并排宽画布（`GenUiCanvasPane`）：正文内联 ```` ```gen-ui ```` 与 `montree_render_ui` 卡片均可在顶栏一键展开到主文档区宽画布，保留底层文档挂载与右侧对话并排实时协作，支持 `montree_patch_ui` 原地同步与 `Esc`/切线程/原文定位自动收起；
+  - 新增坏卡片一键自愈闭环（`MontreeInlineGenUiCard` / `gen-ui-repair` / `ToolBusinessResult`）：对解析失败或局部降级（跳过行/未注册组件）的内联 `gen-ui` 与不合法 `montree_present` 卡片提供诊断摘要、原始片段查看与一键「让 Agent 修复」；
+  - 消除 GenUI 卡片多层套娃并修复 Mermaid 时序图渲染：内嵌 `Diagram` 改用无工具栏无边框 `MermaidBlock` 并移除与顶栏「画布」重复的「放大查看」占位行；修复 `repairMermaidSource` 将 `sequenceDiagram` 中右括号后的 `-->>` 箭头误拆成 `--> >` 导致解析失败以及误拆时序图消息内分号的 Bug。
+- **原网页正文提取、工具输出瘦身与窗口交互修复**：
+  - 优化原网页模式（`WebContentsView`）正文提取与多轮对话分段切片（`web-doc-browser-snapshot`），消除 SPA 主对话区未读取或重复抓取导航噪点的问题，并压缩原网页工具输出体积；
+  - 统一清理其余 MCP 工具输出细节：`montree_read`（`viewport` / `current` / `chapter`）截断续读提示补齐必填 `scope` 与 `flatIndex`，章节读取过滤内部 EPUB `href`；`montree_list_marks` 增加默认 40 条分页（`limit`/`offset`）、单条长批注截断与 24 KB 总预算保护；`montree_list_images` 去除桌面像素坐标噪声，`montree_*` 报错文案统一剥离历史 `inkdown_*` 前缀；
+  - 修复标题栏侧栏收起按钮点击失效的问题，在原网页遇到 Google 内置浏览器登录限制时展示清晰引导条（支持返回原站改用邮箱登录或在系统浏览器打开）。
+
 ---
 
 ## [0.5.10] - 2026-12-09

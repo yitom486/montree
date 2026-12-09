@@ -83,7 +83,7 @@ describe('montree_codemode tool filtering and annotations', () => {
     expect(def?.name).toBe(MONTREE_CODEMODE_TOOL_NAME)
     expect(def?.description).toContain('montree_inspect_content({query, limit?})')
     expect(def?.description).toContain('montree_cross_reference({entityName, maxPerChapter?})')
-    expect(def?.description).toContain('montree_list_marks({filter?})')
+    expect(def?.description).toContain('montree_list_marks({filter?, limit?, offset?})')
     expect(def?.description).toContain('montree_get_selection()')
     expect(formatCodemodeParamHint({
       type: 'object',

@@ -16,6 +16,8 @@ export interface ReaderTextReadOptions {
   maxBytes?: number
   /** 字符起始偏移量（用于续读截断内容） */
   offset?: number
+  /** 截断提示中的续读参数片段（如 `scope="current"` 或 `scope="chapter", flatIndex=3`） */
+  continuationHint?: string
 }
 
 export interface ReaderUnitText {
@@ -178,7 +180,10 @@ export function normalizeReaderText(
   }
   if (remaining > 0) {
     const nextOffset = offset + slice.length
-    result += `\n\n…[已截断：当前返回前 ${slice.length} 字（第 ${offset} ~ ${nextOffset} 字），全文共 ${totalChars} 字，还剩 ${remaining} 字。如需继续阅读后续内容，请调用 montree_read(offset=${nextOffset})]`
+    const continueCall = opts.continuationHint
+      ? `montree_read(${opts.continuationHint}, offset=${nextOffset})`
+      : `montree_read(offset=${nextOffset})`
+    result += `\n\n…[已截断：当前返回前 ${slice.length} 字（第 ${offset} ~ ${nextOffset} 字），全文共 ${totalChars} 字，还剩 ${remaining} 字。如需继续阅读后续内容，请调用 ${continueCall}]`
   }
   return result
 }
@@ -197,7 +202,12 @@ export async function readCurrentDocumentText(
   const hasExplicitMax = typeof options?.maxChars === 'number' && Number.isFinite(options.maxChars)
   const maxChars = options?.maxChars ?? READER_TEXT_MAX_CHARS
   const maxBytes = options?.maxBytes ?? (hasExplicitMax ? undefined : READER_TEXT_DEFAULT_MAX_BYTES)
-  const text = normalizeReaderText(await provider.getCurrentText(), { ...options, maxChars, maxBytes })
+  const text = normalizeReaderText(await provider.getCurrentText(), {
+    continuationHint: 'scope="current"',
+    ...options,
+    maxChars,
+    maxBytes,
+  })
   return appendImageReferences(text, provider, 'current')
 }
 
@@ -219,7 +229,12 @@ export async function readViewportText(
   const hasExplicitMax = typeof options?.maxChars === 'number' && Number.isFinite(options.maxChars)
   const maxChars = options?.maxChars ?? VIEWPORT_TEXT_MAX_CHARS
   const maxBytes = options?.maxBytes ?? (hasExplicitMax ? undefined : READER_TEXT_DEFAULT_MAX_BYTES)
-  const text = normalizeReaderText(await provider.getViewportText(), { ...options, maxChars, maxBytes })
+  const text = normalizeReaderText(await provider.getViewportText(), {
+    continuationHint: 'scope="viewport"',
+    ...options,
+    maxChars,
+    maxBytes,
+  })
   return appendImageReferences(text, provider, 'viewport')
 }
 

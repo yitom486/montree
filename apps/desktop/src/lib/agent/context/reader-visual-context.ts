@@ -123,7 +123,6 @@ export async function readReaderVisualContext(scope: 'current' | 'viewport' = 'c
     total: images.length,
     truncated: images.length > READER_IMAGE_LIMIT,
     images: images.slice(0, READER_IMAGE_LIMIT).map((img) => compactVisualImage(img, effectiveScope)),
-    viewport: getReaderViewportRect(),
     ...(scope !== effectiveScope
       ? { note: '该格式的图片列表来自当前文档/页，无法精确筛选视口内图片；scope 已标为 current。' }
       : {}),

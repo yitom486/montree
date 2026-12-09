@@ -128,10 +128,32 @@ describe('readChapterByRef', () => {
     const result = await readChapterByRef({ flatIndex: 0 })
     expect(result.label).toBe('第4章 指令系统')
     expect(result.text).toContain('已截断')
+    expect(result.text).toContain('montree_read(scope="chapter", flatIndex=0, offset=')
     expect(result.text.length).toBeLessThan(40000)
 
     const nextResult = await readChapterByRef({ flatIndex: 0, offset: 35000 })
     expect(nextResult.text).toContain('[接续阅读：从第 35000 字开始]')
+    dispose()
+  })
+
+  it('过滤内部 EPUB 路径 href，仅保留页码或 HTTP 链接', async () => {
+    useReaderNavigationStore.setState({
+      ready: true,
+      filePath: '/a.epub',
+      format: 'epub',
+      units: [{ label: '第一章', href: 'OEBPS/Text/ch1.xhtml', level: 0 }],
+    })
+    const dispose = registerReaderContent({
+      filePath: '/a.epub',
+      getCurrentText: () => '',
+      getUnitByIndex: async () => ({
+        label: '第一章',
+        href: 'OEBPS/Text/ch1.xhtml',
+        text: '正文内容',
+      }),
+    })
+    const result = await readChapterByRef({ flatIndex: 0 })
+    expect(result.href).toBeUndefined()
     dispose()
   })
 

@@ -38,8 +38,10 @@ export type MontreeSnapshotResource =
 
 export interface MontreeSnapshotArgs {
   query?: string
-  /** content-audit：展示条数 1–10，缺省 10（非法值由审计服务报 INVALID_ARGUMENT） */
+  /** content-audit：展示条数 1–10，缺省 10；marks：展示条数 1–100，缺省 40 */
   limit?: number
+  /** marks / 正文续读：0 基偏移量 */
+  offset?: number
   flatIndex?: number
   /** toc.json：按最大层级折叠（0 = 仅一级章，1 = 章+节） */
   maxLevel?: number

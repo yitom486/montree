@@ -22,7 +22,7 @@ export interface ReaderVisualContext {
   total: number
   truncated: boolean
   images: ReaderImageReference[]
-  viewport: ReaderViewportRect | null
+  viewport?: ReaderViewportRect | null
   note?: string
 }
 

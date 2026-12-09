@@ -97,13 +97,18 @@ export async function readChapterByRef(args: ReadChapterArgs): Promise<ReadChapt
     throw new Error(`未能读取「${label}」（index=${index}）的正文`)
   }
 
+  const rawHref = (unit.href ?? units[index]?.href)?.trim()
+  const compactHref =
+    rawHref && (/^https?:\/\//i.test(rawHref) || /^\d+$/.test(rawHref)) ? rawHref : undefined
+
   return {
     index,
     label: unit.label || label,
-    ...((unit.href ?? units[index]?.href) ? { href: unit.href ?? units[index]?.href } : {}),
+    ...(compactHref ? { href: compactHref } : {}),
     text: normalizeReaderText(unit.text, {
       ...(args.maxChars !== undefined ? { maxChars: args.maxChars } : {}),
       offset: args.offset,
+      continuationHint: `scope="chapter", flatIndex=${index}`,
     }),
     matchedBy,
   }

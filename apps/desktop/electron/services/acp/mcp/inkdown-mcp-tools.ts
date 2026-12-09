@@ -193,8 +193,8 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
       openWorldHint: false,
     },
     description:
-      '列出当前打开文档的阅读标记。filter=all（默认）=书签+高亮+批注；highlights=仅划重点（高亮与带摘录批注）；' +
-      'bookmarks=仅书签。用于 EPUB/PDF/MOBI/在线文档。',
+      '列出当前打开文档的阅读标记（默认最多返回 40 条，长批注自动截断；超限时支持 offset/limit 分页续读）。' +
+      'filter=all（默认）=书签+高亮+批注；highlights=仅划重点（高亮与带摘录批注）；bookmarks=仅书签。用于 EPUB/PDF/MOBI/在线文档。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -202,6 +202,17 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
           type: 'string',
           enum: MARK_LIST_FILTER_ENUM,
           description: 'all | highlights | bookmarks；默认 all',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          description: '单次最多返回条数（1–100，默认 40）',
+        },
+        offset: {
+          type: 'integer',
+          minimum: 0,
+          description: '0 基分页偏移量（默认 0）；当返回 truncated=true 时传入 nextOffset 续读',
         },
       },
       additionalProperties: false,
@@ -212,6 +223,11 @@ export const INKDOWN_MCP_TOOLS: InkdownMcpToolDefinition[] = [
         documentPath: { type: 'string' },
         filter: { type: 'string', enum: ['all', 'highlights', 'bookmarks'] },
         count: { type: 'integer' },
+        total: { type: 'integer' },
+        offset: { type: 'integer' },
+        truncated: { type: 'boolean' },
+        nextOffset: { type: 'integer' },
+        hint: { type: 'string' },
         marks: {
           type: 'array',
           items: { type: 'object', additionalProperties: true },
@@ -581,7 +597,15 @@ export async function callInkdownMcpTool(
     }
     case 'inkdown_list_marks': {
       const filter = parseMarkListFilter(args?.filter)
-      const text = await context.readSnapshot('marks', { filter })
+      const limit =
+        typeof args?.limit === 'number' && Number.isFinite(args.limit) ? Math.trunc(args.limit) : undefined
+      const offset =
+        typeof args?.offset === 'number' && Number.isFinite(args.offset) ? Math.trunc(args.offset) : undefined
+      const text = await context.readSnapshot('marks', {
+        filter,
+        ...(limit !== undefined ? { limit } : {}),
+        ...(offset !== undefined ? { offset } : {}),
+      })
       return { content: [{ type: 'text', text }] }
     }
     case 'inkdown_list_highlights': {

@@ -319,7 +319,16 @@ export async function callAdaptedMontreeTool(
     return { content: [{ type: 'text' as const, text }] }
   }
 
-  return await callMontreeMcpTool(sdkName, context, args)
+  const res = await callMontreeMcpTool(sdkName, context, args)
+  if (name.startsWith('montree_') && res.isError) {
+    return {
+      ...res,
+      content: res.content.map((block) =>
+        block.type === 'text' ? { ...block, text: block.text.replaceAll('inkdown_', 'montree_') } : block,
+      ),
+    }
+  }
+  return res
 }
 
 export function createScopedToolServer(

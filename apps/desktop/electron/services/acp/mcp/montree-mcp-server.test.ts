@@ -71,6 +71,12 @@ describe('montree-mcp-server tool adaptation', () => {
     const result = await callAdaptedMontreeTool('montree_read', mockContext, { scope: 'viewport' })
     expect(result.content[0].text).toBe('test content')
     expect(mockContext.readSnapshot).toHaveBeenCalledWith('viewport.txt')
+
+    // 验证 montree_* 报错文案不泄漏旧前缀 inkdown_*
+    const errRes = await callAdaptedMontreeTool('montree_read', mockContext, { scope: 'chapter' })
+    expect(errRes.isError).toBe(true)
+    expect(errRes.content[0]?.text).toContain('montree_read')
+    expect(errRes.content[0]?.text).not.toContain('inkdown_')
   })
 })
 
