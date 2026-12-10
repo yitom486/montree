@@ -90,3 +90,21 @@ it('翻译 Agent 默认使用 ChatGPT（codex-acp），旧版未配置 OpenCode 
   await useAppSettingsStore.persist.rehydrate()
   expect(useAppSettingsStore.getState().translationRuntimeId).toBe('mock-window')
 })
+
+it('在线网页默认模式默认为 auto，持久化值可恢复且忽略非法值', async () => {
+  expect(useAppSettingsStore.getState().webDocDefaultViewMode).toBe('auto')
+  useAppSettingsStore.getState().setWebDocDefaultViewMode('browser')
+  expect(JSON.parse(localStorage.getItem('markdown-editor-settings')!).state.webDocDefaultViewMode).toBe('browser')
+
+  localStorage.setItem('markdown-editor-settings', JSON.stringify({
+    state: { webDocDefaultViewMode: 'reader' }, version: 0,
+  }))
+  await useAppSettingsStore.persist.rehydrate()
+  expect(useAppSettingsStore.getState().webDocDefaultViewMode).toBe('reader')
+
+  localStorage.setItem('markdown-editor-settings', JSON.stringify({
+    state: { webDocDefaultViewMode: 'invalid-mode' }, version: 0,
+  }))
+  await useAppSettingsStore.persist.rehydrate()
+  expect(useAppSettingsStore.getState().webDocDefaultViewMode).toBe('auto')
+})

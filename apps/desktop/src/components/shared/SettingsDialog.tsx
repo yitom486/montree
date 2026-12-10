@@ -30,6 +30,7 @@ import {
   TAB_SIZE_OPTION_LABELS,
   TRANSLATION_TARGET_OPTIONS,
   PDF_OCR_SCALE_OPTION_LABELS,
+  WEB_DOC_DEFAULT_VIEW_MODE_OPTIONS,
   useAppSettingsStore,
   type AutoSaveIntervalMs,
   type EditorFontSize,
@@ -40,6 +41,7 @@ import {
   type ReaderLineHeight,
   type PdfOcrScale,
   type TranslationTargetLang,
+  type WebDocDefaultViewMode,
 } from '@/stores/app-settings-store'
 import { useEditorUiStore, type EditorViewMode } from '@/stores/editor-ui-store'
 import { useTranslationConfig } from '@/hooks/reader/useTranslationConfig'
@@ -73,7 +75,7 @@ interface SettingsTabItem {
 const SETTINGS_TABS: readonly SettingsTabItem[] = [
   { id: 'general', label: '通用与外观', description: '主题配色、文件历史、启动恢复与关于', icon: SlidersHorizontal },
   { id: 'editor', label: '编辑器', description: '自动保存、默认视图、预览防抖与编辑排版', icon: FileEdit },
-  { id: 'reader', label: '阅读与 OCR', description: '电子书字号行距与 PDF OCR 识别选项', icon: BookOpen },
+  { id: 'reader', label: '阅读与 OCR', description: '电子书字号行距、在线网页默认模式与 PDF OCR 识别选项', icon: BookOpen },
   { id: 'tts', label: '语音朗读', description: 'TTS 引擎服务、音色、倍速、文本降噪与缓存', icon: Volume2 },
   { id: 'ai', label: 'AI 与 Agent', description: '运行时与代理、AI 编辑补全及划词翻译设置', icon: Bot },
   { id: 'sync', label: '云同步', description: 'WebDAV 同步服务连接与记录同步', icon: Cloud },
@@ -164,6 +166,8 @@ export function SettingsDialog({
   const readerLineHeight = useAppSettingsStore((state) => state.readerLineHeight)
   const setReaderFontSize = useAppSettingsStore((state) => state.setReaderFontSize)
   const setReaderLineHeight = useAppSettingsStore((state) => state.setReaderLineHeight)
+  const webDocDefaultViewMode = useAppSettingsStore((state) => state.webDocDefaultViewMode)
+  const setWebDocDefaultViewMode = useAppSettingsStore((state) => state.setWebDocDefaultViewMode)
   const pdfOcrBackgroundPrefetch = useAppSettingsStore((state) => state.pdfOcrBackgroundPrefetch)
   const setPdfOcrBackgroundPrefetch = useAppSettingsStore((state) => state.setPdfOcrBackgroundPrefetch)
   const pdfOcrAgentAutoOcr = useAppSettingsStore((state) => state.pdfOcrAgentAutoOcr)
@@ -462,6 +466,16 @@ export function SettingsDialog({
                     value={readerLineHeight}
                     options={READER_LINE_HEIGHT_OPTION_LABELS}
                     onChange={setReaderLineHeight}
+                  />
+                </SettingRow>
+                <SettingRow
+                  title="在线网页默认模式"
+                  description="自动判断：文章与文档页进入纯净阅读，ChatGPT/Claude 等 Web 应用与站点首页直接进入原网页。"
+                >
+                  <OptionButtons<WebDocDefaultViewMode>
+                    value={webDocDefaultViewMode}
+                    options={WEB_DOC_DEFAULT_VIEW_MODE_OPTIONS}
+                    onChange={setWebDocDefaultViewMode}
                   />
                 </SettingRow>
                 <SettingRow

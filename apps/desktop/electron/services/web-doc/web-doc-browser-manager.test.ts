@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
+const mockOpenDevTools = vi.hoisted(() => vi.fn())
+const mockCloseDevTools = vi.hoisted(() => vi.fn())
+const mockIsDevToolsOpened = vi.hoisted(() => vi.fn(() => false))
+const mockReload = vi.hoisted(() => vi.fn())
+const mockReloadIgnoringCache = vi.hoisted(() => vi.fn())
 const mockOn = vi.hoisted(() => vi.fn())
 const mockInsertCSS = vi.hoisted(() => vi.fn(async () => 'css-key'))
 const mockCapturePage = vi.hoisted(() => vi.fn())
@@ -32,10 +37,14 @@ vi.mock('electron', () => ({
       getTitle: vi.fn(() => 'Example Docs'),
       isLoading: vi.fn(() => false),
       isLoadingMainFrame: vi.fn(() => false),
-      isDevToolsOpened: vi.fn(() => false),
+      isDevToolsOpened: mockIsDevToolsOpened,
+      openDevTools: mockOpenDevTools,
+      closeDevTools: mockCloseDevTools,
       canGoBack: vi.fn(() => false),
       canGoForward: vi.fn(() => false),
       loadURL: mockLoadURL,
+      reload: mockReload,
+      reloadIgnoringCache: mockReloadIgnoringCache,
       insertCSS: mockInsertCSS,
       close: vi.fn(),
       capturePage: mockCapturePage,
@@ -62,6 +71,8 @@ import {
   normalizeBrowserBounds,
   openWebDocBrowser,
   pushBoundedEntry,
+  readWebDocBrowserDiagnosticsByOwnerWcId,
+  runWebDocBrowserCommand,
   scaleBoundsForZoom,
   setWebDocBrowserBounds,
   shouldIgnoreLoadFailure,
@@ -69,6 +80,7 @@ import {
   WEB_DOC_BROWSER_EXTRACT_SCRIPT,
   WEB_DOC_BROWSER_NO_DRAG_CSS,
   WEB_DOC_BROWSER_SNAPSHOT_SCRIPT,
+  WEB_DOC_MAIN_FRAME_REVALIDATE_HEADERS,
 } from './web-doc-browser-manager'
 import { redactDiagnosticsUrl, sanitizeExternalBrowserUserAgent } from './browser-session-security'
 
@@ -511,6 +523,102 @@ describe('web-doc-browser-manager pure helpers', () => {
     closeWebDocBrowser(fakeOwner)
     expect(onceMock).toHaveBeenCalledTimes(1)
     expect(removeListenerMock).toHaveBeenCalledWith('closed', onceMock.mock.calls[0]![1])
+    mockGetURL.mockReturnValue('https://example.com/docs')
+  })
+
+  it('allows manual toggle-devtools on public HTTPS pages while keeping MCP diagnostics restricted to loopback', async () => {
+    mockOpenDevTools.mockClear()
+    mockCloseDevTools.mockClear()
+    mockIsDevToolsOpened.mockReturnValue(false)
+    mockGetURL.mockReturnValue('https://chatgpt.com/')
+
+    const fakeOwner = {
+      id: 781,
+      isDestroyed: vi.fn(() => false),
+      once: vi.fn(),
+      removeListener: vi.fn(),
+      getContentSize: vi.fn(() => [1280, 860]),
+      contentView: {
+        addChildView: vi.fn(),
+        removeChildView: vi.fn(),
+      },
+      webContents: {
+        id: 782,
+        isDestroyed: vi.fn(() => false),
+        getZoomFactor: vi.fn(() => 1),
+        send: vi.fn(),
+      },
+    } as unknown as Electron.BrowserWindow
+
+    const opened = await openWebDocBrowser(fakeOwner, {
+      url: 'https://chatgpt.com/',
+      bounds: { x: 240, y: 80, width: 800, height: 600 },
+      visible: true,
+    })
+    expect(opened.ok).toBe(true)
+
+    const toggledOpen = runWebDocBrowserCommand(fakeOwner, 'toggle-devtools')
+    expect(toggledOpen.ok).toBe(true)
+    expect(mockOpenDevTools).toHaveBeenCalledWith({ mode: 'detach' })
+
+    mockIsDevToolsOpened.mockReturnValue(true)
+    const toggledClose = runWebDocBrowserCommand(fakeOwner, 'toggle-devtools')
+    expect(toggledClose.ok).toBe(true)
+    expect(mockCloseDevTools).toHaveBeenCalledTimes(1)
+
+    // MCP/Agent 只读诊断边界不变：对公网站点仍明确拒绝
+    const diag = await readWebDocBrowserDiagnosticsByOwnerWcId(782)
+    expect(diag.ok).toBe(false)
+    if (!diag.ok) {
+      expect(diag.error.code).toBe('INVALID_ARGUMENT')
+    }
+
+    closeWebDocBrowser(fakeOwner)
+    mockIsDevToolsOpened.mockReturnValue(false)
+    mockGetURL.mockReturnValue('https://example.com/docs')
+  })
+
+  it('revalidates main-frame HTML on open and uses reloadIgnoringCache on manual reload without clearing cookies', async () => {
+    mockLoadURL.mockClear()
+    mockReload.mockClear()
+    mockReloadIgnoringCache.mockClear()
+    mockGetURL.mockReturnValue('https://other.example.com/')
+
+    const fakeOwner = {
+      id: 783,
+      isDestroyed: vi.fn(() => false),
+      once: vi.fn(),
+      removeListener: vi.fn(),
+      getContentSize: vi.fn(() => [1280, 860]),
+      contentView: {
+        addChildView: vi.fn(),
+        removeChildView: vi.fn(),
+      },
+      webContents: {
+        id: 784,
+        isDestroyed: vi.fn(() => false),
+        getZoomFactor: vi.fn(() => 1),
+        send: vi.fn(),
+      },
+    } as unknown as Electron.BrowserWindow
+
+    const opened = await openWebDocBrowser(fakeOwner, {
+      url: 'https://chatgpt.com/',
+      bounds: { x: 240, y: 80, width: 800, height: 600 },
+      visible: true,
+    })
+    expect(opened.ok).toBe(true)
+    expect(mockLoadURL).toHaveBeenCalledWith('https://chatgpt.com/', {
+      extraHeaders: WEB_DOC_MAIN_FRAME_REVALIDATE_HEADERS,
+    })
+
+    mockGetURL.mockReturnValue('https://chatgpt.com/')
+    const reloaded = runWebDocBrowserCommand(fakeOwner, 'reload')
+    expect(reloaded.ok).toBe(true)
+    expect(mockReloadIgnoringCache).toHaveBeenCalledTimes(1)
+    expect(mockReload).not.toHaveBeenCalled()
+
+    closeWebDocBrowser(fakeOwner)
     mockGetURL.mockReturnValue('https://example.com/docs')
   })
 })

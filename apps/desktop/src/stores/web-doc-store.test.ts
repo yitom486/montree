@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest'
+import { resolveDefaultWebDocViewMode } from '../../contracts/web-doc'
+import { useAppSettingsStore } from './app-settings-store'
 import { openWebUrlInAppBrowser, useWebDocStore } from './web-doc-store'
 
 describe('useWebDocStore', () => {
   beforeEach(() => {
     useWebDocStore.setState({ pageUrl: null, viewMode: 'reader', recentUrls: [] })
+    useAppSettingsStore.setState({ webDocDefaultViewMode: 'auto' })
   })
 
   it('defaults to reader mode and supports switching to browser mode', () => {
@@ -89,5 +92,40 @@ describe('useWebDocStore', () => {
     expect(openWebUrlInAppBrowser('http://localhost:5173/docs')).toBe(true)
     expect(useWebDocStore.getState().pageUrl).toBe('http://localhost:5173/docs')
     expect(useWebDocStore.getState().viewMode).toBe('browser')
+  })
+
+  it('routes interactive web apps and bare root homepages to browser mode by default while keeping article subpaths in reader mode', () => {
+    expect(resolveDefaultWebDocViewMode('https://chatgpt.com/')).toBe('browser')
+    expect(resolveDefaultWebDocViewMode('https://chatgpt.com/c/6b1a6d23')).toBe('browser')
+    expect(resolveDefaultWebDocViewMode('https://claude.ai/chat/123')).toBe('browser')
+    expect(resolveDefaultWebDocViewMode('https://gemini.google.com/app')).toBe('browser')
+    expect(resolveDefaultWebDocViewMode('https://www.youtube.com/watch?v=abc')).toBe('browser')
+    expect(resolveDefaultWebDocViewMode('http://localhost:5173/')).toBe('browser')
+    expect(resolveDefaultWebDocViewMode('https://news.ycombinator.com/')).toBe('browser')
+
+    // 文章、文档与带路径的本地调试页面继续默认纯净阅读模式
+    expect(resolveDefaultWebDocViewMode('http://localhost:5173/protected')).toBe('reader')
+    expect(resolveDefaultWebDocViewMode('https://react.dev/learn/describing-the-ui')).toBe('reader')
+    expect(resolveDefaultWebDocViewMode('https://news.ycombinator.com/item?id=12345')).toBe('reader')
+    expect(resolveDefaultWebDocViewMode('https://supabase.com/docs/guides/auth')).toBe('reader')
+
+    useWebDocStore.getState().openPage('https://chatgpt.com/c/demo')
+    expect(useWebDocStore.getState().viewMode).toBe('browser')
+
+    useWebDocStore.getState().openPage('https://example.com/article')
+    expect(useWebDocStore.getState().viewMode).toBe('reader')
+
+    // 显式 initialViewMode 优先于自动路由
+    useWebDocStore.getState().openPage('https://chatgpt.com/c/demo', { initialViewMode: 'reader' })
+    expect(useWebDocStore.getState().viewMode).toBe('reader')
+
+    // 用户偏好可覆盖自动策略
+    useAppSettingsStore.getState().setWebDocDefaultViewMode('browser')
+    useWebDocStore.getState().openPage('https://example.com/article')
+    expect(useWebDocStore.getState().viewMode).toBe('browser')
+
+    useAppSettingsStore.getState().setWebDocDefaultViewMode('reader')
+    useWebDocStore.getState().openPage('https://chatgpt.com/')
+    expect(useWebDocStore.getState().viewMode).toBe('reader')
   })
 })

@@ -69,6 +69,23 @@ export function identifyDiscussionProvider(rawUrl: string): WebDocDiscussionLink
 }
 
 /**
+ * 判断手动打开的网页 URL 是否适合去 HN 自动反查讨论：
+ * 排除非 http(s)、讨论站本身，以及无路径无查询参数的根域名首页（如 https://chatgpt.com/），
+ * 避免把站点根首页误匹配到历史宕机/发布讨论帖。
+ */
+export function shouldLookupHnDiscussion(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+    if (identifyDiscussionProvider(url.toString())) return false
+    const isBareRoot = (url.pathname === '' || url.pathname === '/') && !url.search
+    return !isBareRoot
+  } catch {
+    return false
+  }
+}
+
+/**
  * 从文章 HTML 中找讨论入口：博客常在页脚放 “Discuss on Hacker News” 之类的链接。
  * 只认已知讨论站的规范 URL，避免把普通“评论区”锚点误判成讨论页。
  */

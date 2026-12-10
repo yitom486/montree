@@ -8,6 +8,9 @@ import {
 } from '@montree/reader-core'
 import { DEFAULT_PDF_OCR_SCALE, PDF_OCR_SCALE_OPTION_LABELS, type PdfOcrScale } from '@montree/contracts'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
+import type { WebDocDefaultViewMode } from '../../contracts/web-doc'
+
+export type { WebDocDefaultViewMode } from '../../contracts/web-doc'
 
 export {
   PDF_OCR_SCALE_OPTION_LABELS,
@@ -61,6 +64,12 @@ export const DEFAULT_VIEW_MODE_OPTIONS: Array<{ value: EditorViewMode; label: st
   { value: 'preview', label: '独立预览' },
 ]
 
+export const WEB_DOC_DEFAULT_VIEW_MODE_OPTIONS: Array<{ value: WebDocDefaultViewMode; label: string }> = [
+  { value: 'auto', label: '自动判断' },
+  { value: 'reader', label: '优先阅读' },
+  { value: 'browser', label: '优先原网页' },
+]
+
 export const TAB_SIZE_OPTIONS = [2, 4] as const
 export type EditorTabSize = (typeof TAB_SIZE_OPTIONS)[number]
 
@@ -110,6 +119,8 @@ export interface AppSettingsState {
   editorFontSize: EditorFontSize
   readerFontSize: ReaderFontSize
   readerLineHeight: ReaderLineHeight
+  /** 打开在线网页时的默认模式：自动（文章阅读 / 应用原网页）、优先阅读、优先原网页 */
+  webDocDefaultViewMode: WebDocDefaultViewMode
   /** 扫描 PDF 后台预识别当前章邻近页（默认关） */
   pdfOcrBackgroundPrefetch: boolean
   /** Agent 读扫描版正文时自动 OCR 未识别页 */
@@ -153,6 +164,7 @@ interface AppSettingsStore extends AppSettingsState {
   setEditorFontSize: (fontSize: EditorFontSize) => void
   setReaderFontSize: (fontSize: ReaderFontSize) => void
   setReaderLineHeight: (lineHeight: ReaderLineHeight) => void
+  setWebDocDefaultViewMode: (mode: WebDocDefaultViewMode) => void
   setPdfOcrBackgroundPrefetch: (enabled: boolean) => void
   setPdfOcrAgentAutoOcr: (enabled: boolean) => void
   setPdfOcrScale: (scale: PdfOcrScale) => void
@@ -200,6 +212,7 @@ export const useAppSettingsStore = create<AppSettingsStore>()(
       markdownEditorMode: 'live-preview',
       readerFontSize: DEFAULT_READER_TYPOGRAPHY.fontSize,
       readerLineHeight: DEFAULT_READER_TYPOGRAPHY.lineHeight,
+      webDocDefaultViewMode: 'auto',
       pdfOcrBackgroundPrefetch: false,
       pdfOcrAgentAutoOcr: true,
       pdfOcrScale: DEFAULT_PDF_OCR_SCALE,
@@ -272,6 +285,8 @@ export const useAppSettingsStore = create<AppSettingsStore>()(
       setReaderFontSize: (fontSize) => set({ readerFontSize: fontSize }),
 
       setReaderLineHeight: (lineHeight) => set({ readerLineHeight: lineHeight }),
+
+      setWebDocDefaultViewMode: (mode) => set({ webDocDefaultViewMode: mode }),
 
       setPdfOcrBackgroundPrefetch: (enabled) => set({ pdfOcrBackgroundPrefetch: enabled }),
 
@@ -358,6 +373,7 @@ export const useAppSettingsStore = create<AppSettingsStore>()(
         editorFontSize: state.editorFontSize,
         readerFontSize: state.readerFontSize,
         readerLineHeight: state.readerLineHeight,
+        webDocDefaultViewMode: state.webDocDefaultViewMode,
         pdfOcrBackgroundPrefetch: state.pdfOcrBackgroundPrefetch,
         pdfOcrAgentAutoOcr: state.pdfOcrAgentAutoOcr,
         pdfOcrScale: state.pdfOcrScale,
@@ -405,6 +421,9 @@ export const useAppSettingsStore = create<AppSettingsStore>()(
           restoreLastFileOnStartup: p.restoreLastFileOnStartup ?? true,
           restoreWorkspaceOnStartup: p.restoreWorkspaceOnStartup ?? true,
           lastActiveSurface: p.lastActiveSurface ?? 'none',
+          webDocDefaultViewMode: WEB_DOC_DEFAULT_VIEW_MODE_OPTIONS.some((item) => item.value === p.webDocDefaultViewMode)
+            ? p.webDocDefaultViewMode!
+            : 'auto',
           pdfOcrBackgroundPrefetch: p.pdfOcrBackgroundPrefetch ?? false,
           pdfOcrAgentAutoOcr: p.pdfOcrAgentAutoOcr ?? true,
           pdfOcrScale: p.pdfOcrScale ?? DEFAULT_PDF_OCR_SCALE,

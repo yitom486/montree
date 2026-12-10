@@ -1,7 +1,11 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { normalizeWebDocInputUrl } from '@montree/web-doc'
-import { sanitizeWebDocHistoryUrl, type WebDocViewMode } from '../../contracts/web-doc'
+import {
+  resolveDefaultWebDocViewMode,
+  sanitizeWebDocHistoryUrl,
+  type WebDocViewMode,
+} from '../../contracts/web-doc'
 import { useAppSettingsStore } from './app-settings-store'
 import { useReaderHudUiStore } from './acp/reader-hud-store'
 
@@ -53,10 +57,14 @@ export const useWebDocStore = create<WebDocStore>()(
       openPage: (rawUrl, options) => {
         const normalized = normalizeWebDocInputUrl(rawUrl)
         if (!normalized) return null
+        const defaultMode = resolveDefaultWebDocViewMode(
+          normalized,
+          useAppSettingsStore.getState().webDocDefaultViewMode,
+        )
 
         set((state) => ({
           pageUrl: normalized,
-          viewMode: options?.initialViewMode ?? (options?.preserveViewMode ? state.viewMode : 'reader'),
+          viewMode: options?.initialViewMode ?? (options?.preserveViewMode ? state.viewMode : defaultMode),
           recentUrls: prependHistoryUrl(state.recentUrls, normalized),
         }))
         return normalized

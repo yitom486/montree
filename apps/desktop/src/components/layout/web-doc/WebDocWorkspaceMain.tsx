@@ -16,7 +16,7 @@ import { useLibraryStore, useLibraryUi } from '@/stores/library-store'
 import { useWebDocStore } from '@/stores/web-doc-store'
 import { buildWebDocPageDataFromHtml, useWebDocPage } from '@/hooks/reader/useWebDocPage'
 import { useHnDiscussionLookup } from '@/hooks/reader/useHnDiscussionLookup'
-import { identifyDiscussionProvider } from '@/lib/reader/web-doc/discussion-link'
+import { identifyDiscussionProvider, shouldLookupHnDiscussion } from '@/lib/reader/web-doc/discussion-link'
 import { cn } from '@/lib/utils'
 import type { WebDocBrowserExtractedPage } from '../../../../contracts/web-doc'
 
@@ -74,14 +74,13 @@ export const WebDocWorkspaceMain = forwardRef<WebDocWorkspaceMainHandle, WebDocW
         try {
           const built = await buildWebDocPageDataFromHtml(extracted.html, targetUrl)
           queryClient.setQueryData(queryKeys.webDocPage(docUrl), built)
-          openWebDocPage(targetUrl)
-          setViewMode('reader')
+          openWebDocPage(targetUrl, { initialViewMode: 'reader' })
           toast.success('已提取正文并切换至阅读模式')
         } catch (cause) {
           toast.error(cause instanceof Error ? cause.message : '解析提取的网页内容失败')
         }
       },
-      [openWebDocPage, pageUrl, queryClient, setViewMode],
+      [openWebDocPage, pageUrl, queryClient],
     )
     const setReturnContext = useLibraryStore((s) => s.setReturnContext)
     const pageUrlWithoutFragment = pageUrl.split('#')[0]
@@ -112,12 +111,12 @@ export const WebDocWorkspaceMain = forwardRef<WebDocWorkspaceMainHandle, WebDocW
           }
         : null
 
-    // 低成本兜底：手动粘贴文章 URL 时，按 URL 去 HN 反查一次（24 小时缓存）
+    // 低成本兜底：手动粘贴文章 URL 时，按 URL 去 HN 反查一次（24 小时缓存；跳过站点根域名首页）
     const needsHnLookup =
       !contextualApplies &&
       !currentPageIsDiscussion &&
       !detectedDiscussion &&
-      /^https?:/i.test(pageUrlWithoutFragment)
+      shouldLookupHnDiscussion(pageUrlWithoutFragment)
     const { data: hnDiscussionRef } = useHnDiscussionLookup(pageUrlWithoutFragment, needsHnLookup)
     const lookedUpDiscussion = hnDiscussionRef
       ? {

@@ -46,6 +46,12 @@ const MAX_DEBUG_HOOK_CHARS = 64 * 1024
 export const WEB_DOC_BROWSER_NO_DRAG_CSS =
   '* { -webkit-app-region: no-drag !important; app-region: no-drag !important; }'
 
+/**
+ * 打开原网页主文档时附带标准 HTTP 重校验头（仅作用于顶层 HTML，不影响静态 JS/CSS 子资源缓存）：
+ * 避免跨重启或代理节点切换后从磁盘吐出过期 SPA 外壳、导致后端 API 与站点会话/CDN 通行证失步。
+ */
+export const WEB_DOC_MAIN_FRAME_REVALIDATE_HEADERS = 'Cache-Control: no-cache\nPragma: no-cache\n'
+
 interface ManagedWebDocBrowser {
   ownerWindow: BrowserWindow
   ownerWcId: number
@@ -216,9 +222,6 @@ function resetDiagnosticsIfOriginChanged(managed: ManagedWebDocBrowser, nextLoca
   if (managed.allowedLocalOrigin !== nextLocalOrigin) {
     managed.consoleEntries.length = 0
     managed.networkErrors.length = 0
-    if (!nextLocalOrigin && !managed.webView.webContents.isDestroyed() && managed.webView.webContents.isDevToolsOpened?.()) {
-      managed.webView.webContents.closeDevTools()
-    }
   }
 }
 
@@ -906,6 +909,13 @@ function attachBrowserListeners(managed: ManagedWebDocBrowser): void {
     } else if (input.code === 'Digit0' || input.code === 'Numpad0' || input.key === '0') {
       event.preventDefault()
       wc.setZoomFactor(1.0)
+    } else if (input.shift && (input.code === 'KeyR' || input.key === 'r' || input.key === 'R')) {
+      event.preventDefault()
+      if (typeof wc.reloadIgnoringCache === 'function') {
+        wc.reloadIgnoringCache()
+      } else {
+        wc.reload()
+      }
     }
   })
 
@@ -1146,7 +1156,9 @@ export async function openWebDocBrowser(
       managed.loadError = null
       managed.lastRequestedUrl = normalizedUrl
       applyBounds(managed)
-      void managed.webView.webContents.loadURL(normalizedUrl).catch(() => undefined)
+      void managed.webView.webContents
+        .loadURL(normalizedUrl, { extraHeaders: WEB_DOC_MAIN_FRAME_REVALIDATE_HEADERS })
+        .catch(() => undefined)
     }
 
     const state = buildState(managed)
@@ -1224,19 +1236,21 @@ export function runWebDocBrowserCommand(
     managed.loadError = null
     applyBounds(managed)
     if (wc.getURL() && !wc.getURL().startsWith('chrome-error://')) {
-      wc.reload()
+      if (typeof wc.reloadIgnoringCache === 'function') {
+        wc.reloadIgnoringCache()
+      } else {
+        wc.reload()
+      }
     } else if (managed.lastRequestedUrl) {
-      void wc.loadURL(managed.lastRequestedUrl).catch(() => undefined)
+      void wc
+        .loadURL(managed.lastRequestedUrl, { extraHeaders: WEB_DOC_MAIN_FRAME_REVALIDATE_HEADERS })
+        .catch(() => undefined)
     }
   } else if (action === 'stop') {
     wc.stop()
   } else if (action === 'toggle-devtools') {
-    if (!resolveVerifiedLoopbackOrigin(managed)) {
-      return err({
-        code: 'INVALID_ARGUMENT',
-        message: '开发者工具仅支持在本地开发站点（localhost / 127.0.0.1）的原网页模式下打开',
-      })
-    }
+    // 手动开发者工具由用户在原网页 UI 主动触发，供现场排查任意网页的 Network/Console；
+    // Agent/MCP 只读诊断（readWebDocBrowserDiagnosticsByOwnerWcId）与日志缓存仍严格限定本机回环页。
     if (wc.isDevToolsOpened?.()) {
       wc.closeDevTools()
     } else {

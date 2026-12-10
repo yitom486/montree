@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { detectDiscussionLink, identifyDiscussionProvider } from './discussion-link'
+import { detectDiscussionLink, identifyDiscussionProvider, shouldLookupHnDiscussion } from './discussion-link'
 
 const ARTICLE_URL = 'https://example.com/blog/cpp26'
 
@@ -44,5 +44,15 @@ describe('discussion-link', () => {
   it('没有讨论链接时返回 null', () => {
     expect(detectDiscussionLink('<a href="/about">About</a>', ARTICLE_URL)).toBeNull()
     expect(detectDiscussionLink('', ARTICLE_URL)).toBeNull()
+  })
+
+  it('跳过站点根域名首页与讨论站自身的 HN 自动反查，保留文章页反查', () => {
+    expect(shouldLookupHnDiscussion('https://chatgpt.com/')).toBe(false)
+    expect(shouldLookupHnDiscussion('https://chatgpt.com')).toBe(false)
+    expect(shouldLookupHnDiscussion('https://github.com/')).toBe(false)
+    expect(shouldLookupHnDiscussion('https://news.ycombinator.com/item?id=42')).toBe(false)
+    expect(shouldLookupHnDiscussion('file:///tmp/test.html')).toBe(false)
+    expect(shouldLookupHnDiscussion('https://example.com/blog/cpp26')).toBe(true)
+    expect(shouldLookupHnDiscussion('https://example.com/?p=42')).toBe(true)
   })
 })

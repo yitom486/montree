@@ -614,7 +614,7 @@ export function WebDocBrowserView({
             size="icon-sm"
             className="size-7"
             onClick={() => void handleCommand(browserState.loading ? 'stop' : 'reload')}
-            title={browserState.loading ? '停止加载' : '刷新原网页'}
+            title={browserState.loading ? '停止加载' : '强制刷新原网页（忽略缓存，保留登录态）'}
           >
             {browserState.loading ? <X className="size-3.5" /> : <RefreshCw className="size-3.5" />}
           </Button>
@@ -690,6 +690,13 @@ export function WebDocBrowserView({
               <DropdownMenuItem onSelect={() => void appApi.openExternal(browserState.url || pageUrl)}>
                 <ExternalLink className="size-3.5" />
                 在系统浏览器中打开
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                data-testid="web-doc-browser-menu-devtools"
+                onSelect={() => void handleCommand('toggle-devtools')}
+              >
+                <Bug className="size-3.5" />
+                {browserState.devToolsOpen ? '关闭网页开发者工具' : '打开网页开发者工具'}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={clearingSession} onSelect={() => void handleClearSession()}>

@@ -9,6 +9,11 @@
 - **Generative UI 顶层 MCP 工具面进一步瘦身（隐藏 `montree_render_ui`、按文档类型动态裁剪 `montree_present` Schema）**：
   - 开启通用生成式 UI 且走分层工具目录时，从顶层 `tools/list` 隐藏 `montree_render_ui`（后端 `tools/call` 保持 100% 兼容），并将 35 组件内联 ` ```gen-ui ` 目录、`state` 速查与黄金范例迁至顶层 `montree_patch_ui` 描述中，既保留跨运行时首轮协议注入又消除模型新建卡片时误调重型工具的干扰；
   - `montree_present` 在非阅读器场景（纯对话、Markdown/文本与 Office 编辑）下自动将 Schema 裁剪为纯沙箱 8 字段（`react-artifact` / `html-artifact`），切回电子书/PDF/在线文档时动态恢复阅读预设字段。
+- **原网页模式优化：主文档重校验与忽略缓存刷新、手动 DevTools 入口、按页面类型智能默认模式及根首页 HN 过滤**：
+  - 打开原网页主文档时自动附带标准 `Cache-Control: no-cache` 重校验头（仅作用于顶层 HTML，保留静态 JS/CSS 磁盘缓存），并将工具栏刷新按钮与 `Ctrl+Shift+R` 升级为 `reloadIgnoringCache()`（保留登录态 Cookie），避免跨重启或切换代理后 SPA 缓存外壳与站点/CDN 会话失步；
+  - 在原网页右上角 `...` 菜单新增「打开/关闭网页开发者工具（DevTools）」手动入口（同时保持 MCP/Agent 只读诊断与日志缓存仅对本机回环页开放的安全边界）；
+  - 新增「在线网页默认模式」智能路由与设置项（默认「自动判断」，可在「设置 → 阅读与 OCR」切为「优先阅读 / 优先原网页」）：交互式 Web 应用（如 ChatGPT/Claude/Gemini/Notion/Figma/YouTube 等）与站点根首页默认直接进入原网页模式，文章与文档子路径保持纯净阅读模式；
+  - 排除无路径根域名首页（如 `https://chatgpt.com/`）的 HN 讨论自动反查，避免 Web App 首页底部误挂历史讨论帖。
 
 ---
 

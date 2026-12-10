@@ -156,4 +156,49 @@ test.describe('在线文档原网页模式与提取回流', () => {
       server.close()
     }
   })
+
+  test('站点根首页自动进入原网页模式，且溢出菜单提供手动 DevTools 开关', async () => {
+    test.setTimeout(60_000)
+
+    const server = createServer((req, res) => {
+      if (req.url === '/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html>
+          <html lang="zh-CN">
+            <head><meta charset="utf-8"><title>交互应用首页</title></head>
+            <body><main><h1>交互应用首页</h1><p>根首页默认进入原网页模式。</p></main></body>
+          </html>`)
+        return
+      }
+      res.writeHead(404).end()
+    })
+
+    await new Promise<void>((resolveListen) => server.listen(0, 'localhost', resolveListen))
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      server.close()
+      throw new Error('本机测试服务未监听')
+    }
+    const rootUrl = `http://localhost:${address.port}/`
+
+    const app = await launchBuiltApp({ E2E_WEB_DOC_FIXTURE_DIR: '' })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+
+      await welcomeWebDocUrlField(window).fill(rootUrl)
+      await welcomeWebDocUrlField(window).press('Enter')
+
+      // 根首页在默认 auto 策略下直接以原网页模式打开
+      await expect(window.getByTestId('web-doc-browser-mode')).toBeVisible({ timeout: 15_000 })
+      await expect(window.getByRole('button', { name: '原网页', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(window.getByText('交互应用首页')).toBeVisible({ timeout: 15_000 })
+
+      // 溢出菜单包含手动「打开网页开发者工具」入口
+      await window.getByRole('button', { name: '原网页更多操作', exact: true }).click()
+      await expect(window.getByTestId('web-doc-browser-menu-devtools')).toBeVisible()
+    } finally {
+      await app.close()
+      server.close()
+    }
+  })
 })

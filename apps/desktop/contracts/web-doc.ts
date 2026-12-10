@@ -27,6 +27,9 @@ export const WEB_DOC_BROWSER_PARTITION = 'persist:web-doc-browser'
 
 export type WebDocViewMode = 'reader' | 'browser'
 
+/** 在线文档打开时的默认模式策略：自动按页面类型判断 / 始终优先阅读 / 始终优先原网页 */
+export type WebDocDefaultViewMode = 'auto' | 'reader' | 'browser'
+
 export interface WebDocBrowserBounds {
   x: number
   y: number
@@ -206,6 +209,79 @@ export function isTransientWebDocAuthUrl(rawUrl: string): boolean {
     return TRANSIENT_AUTH_PATH_PATTERNS.some((re) => re.test(path))
   } catch {
     return true
+  }
+}
+
+const INTERACTIVE_WEB_APP_ROOT_DOMAINS = [
+  'chatgpt.com',
+  'claude.ai',
+  'perplexity.ai',
+  'grok.com',
+  'poe.com',
+  'doubao.com',
+  'kimi.com',
+  'notion.so',
+  'figma.com',
+  'linear.app',
+  'excalidraw.com',
+  'miro.com',
+  'discord.com',
+  'x.com',
+  'twitter.com',
+  'youtube.com',
+  'bilibili.com',
+  'xiaohongshu.com',
+  'weibo.com',
+] as const
+
+const INTERACTIVE_WEB_APP_EXACT_HOSTS = new Set<string>([
+  'chat.openai.com',
+  'gemini.google.com',
+  'aistudio.google.com',
+  'notebooklm.google.com',
+  'chat.deepseek.com',
+  'kimi.moonshot.cn',
+  'app.slack.com',
+  'web.whatsapp.com',
+  'web.telegram.org',
+  'mail.google.com',
+  'calendar.google.com',
+  'drive.google.com',
+  'docs.google.com',
+  'sheets.google.com',
+  'slides.google.com',
+])
+
+function isInteractiveWebAppHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  if (INTERACTIVE_WEB_APP_EXACT_HOSTS.has(host)) return true
+  return INTERACTIVE_WEB_APP_ROOT_DOMAINS.some(
+    (domain) => host === domain || host.endsWith(`.${domain}`),
+  )
+}
+
+/**
+ * 依据用户偏好与页面特征决定打开在线文档时的默认浏览模式：
+ * - `reader` / `browser`：直接遵循显式偏好；
+ * - `auto`：交互式 Web 应用域名或站点根首页（无路径与查询参数）默认进入原网页，
+ *   其余文章/文档子路径保持纯净阅读模式。
+ */
+export function resolveDefaultWebDocViewMode(
+  rawUrl: string,
+  preference: WebDocDefaultViewMode = 'auto',
+): WebDocViewMode {
+  if (preference === 'reader' || preference === 'browser') {
+    return preference
+  }
+  try {
+    const parsed = new URL(rawUrl.trim())
+    if (!['http:', 'https:'].includes(parsed.protocol)) return 'reader'
+    if (isInteractiveWebAppHost(parsed.hostname)) return 'browser'
+    const isBareRootHomepage =
+      (parsed.pathname === '' || parsed.pathname === '/') && parsed.search === ''
+    return isBareRootHomepage ? 'browser' : 'reader'
+  } catch {
+    return 'reader'
   }
 }
 
