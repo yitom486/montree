@@ -1132,7 +1132,7 @@ test.describe('生成式 UI 生产链路 G4', () => {
         async () => (globalThis as any).__montreeE2eMcpEndpoint(),
       )) as McpEndpoint
 
-      // 1) 正文内联 ```gen-ui：首行匿名嵌套容器 + 后续匿名 Slider / SvgVisual / Checklist，验证不吞元素、XSS 拦截、0ms 滑块驱动 SVG 与 Card.detail 展开
+      // 1) 正文内联 ```gen-ui：首行匿名嵌套容器 + 后续匿名 Slider / 多行带原始换行 SvgVisual / Checklist，验证不吞元素、多行 JSON 与换行容错、XSS 拦截、0ms 滑块驱动 SVG 与 Card.detail 展开
       const inlineFence = [
         '先看一段动态矢量图解与零样板交互：',
         '',
@@ -1141,9 +1141,22 @@ test.describe('生成式 UI 生产链路 G4', () => {
         '{"state":{"pct":50,"todo":["a"]},"computed":{"barW":"pct * 2"}}',
         '{"type":"Grid","props":{"columns":2},"children":[{"type":"Card","props":{"eyebrow":"01 · 原则","title":"零样板概念卡","tags":["Editorial"],"detail":"点开可见隐藏说明"}},{"type":"Metric","props":{"label":"实时宽度","value":"{{barW}}px"}}]}',
         '{"type":"Slider","props":{"id":"pct","label":"调节比例","min":20,"max":100,"unit":"%"}}',
-        '{"type":"SvgVisual","props":{"title":"动态条形","caption":"安全清洗矢量图","svg":"<svg viewBox=\'0 0 220 40\' onload=\'window.__svgXss=1\'><script>window.__svgXss=2</script><rect data-role=\'bar\' x=\'0\' y=\'8\' width=\'{{barW}}\' height=\'20\' rx=\'4\' fill=\'var(--chart-1)\'/><text x=\'8\' y=\'22\' fill=\'var(--primary-foreground)\' font-size=\'11\'>{{pct}}%</text></svg>"}}',
+        '{',
+        '  "type": "SvgVisual",',
+        '  "props": {',
+        '    "title": "动态条形",',
+        '    "caption": "安全清洗矢量图",',
+        '    "svg": "<svg viewBox=\'0 0 220 40\' onload=\'window.__svgXss=1\'>',
+        '      <script>window.__svgXss=2</script>',
+        '      <rect data-role=\'bar\' x=\'0\' y=\'8\' width=\'{{barW}}\' height=\'20\' rx=\'4\' fill=\'var(--chart-1)\'/>',
+        '      <text x=\'8\' y=\'22\' fill=\'var(--primary-foreground)\' font-size=\'11\'>{{pct}}%</text>',
+        '    </svg>"',
+        '  }',
+        '}',
         '{"type":"Checklist","props":{"id":"todo","items":[{"id":"a","label":"第一项"},{"id":"b","label":"第二项"},{"id":"c","label":"第三项"}]}}',
         '```',
+        '',
+        '以上为动态卡片演示。',
       ].join('\n')
 
       await prompt(window, sessionId, `echo-md:${inlineFence}`)
@@ -1169,6 +1182,30 @@ test.describe('生成式 UI 生产链路 G4', () => {
       // 拖动 Slider 0ms 更新 SVG 矩形宽度（80 * 2 = 160）
       await card.locator('input[type="range"]').fill('80')
       await expect.poll(async () => card.getByTestId('gen-ui-svg-canvas').innerHTML()).toContain('width="160"')
+
+      // 1b) 多行缩进 Grid + 自带边框子节点（Card / Metric）：minimal 轻壳免套外层边框
+      const gridFence = [
+        '再看一张无外框概念宫格：',
+        '',
+        '```gen-ui',
+        '{"meta":{"title":"无框概念宫格"}}',
+        '{',
+        '  "type": "Grid",',
+        '  "props": { "columns": 2 },',
+        '  "children": [',
+        '    { "type": "Card", "props": { "eyebrow": "01", "title": "多行解析" } },',
+        '    { "type": "Metric", "props": { "label": "去套娃框", "value": "0 层" } }',
+        '  ]',
+        '}',
+        '```',
+      ].join('\n')
+      await prompt(window, sessionId, `echo-md:${gridFence}`)
+      const gridCard = panel.getByTestId('gen-ui-card').filter({ hasText: '无框概念宫格' })
+      await expect(gridCard).toBeVisible({ timeout: 15_000 })
+      await expect(gridCard).toHaveAttribute('data-gen-ui-chrome', 'minimal')
+      expect(await gridCard.getAttribute('class')).not.toContain('rounded-xl border')
+      await expect(gridCard.getByTestId('gen-ui-card-block')).toContainText('多行解析')
+      await expect(gridCard.getByTestId('gen-ui-metric')).toContainText('0 层')
 
       // 2) ReactArtifact bare 无壳模式 + initialHeight 88：无厚重标题栏、无“交互界面已就绪”、首帧 data-chrome="bare" 且可正常交互
       const bareRes = await mcpCall(window, endpoint, 'montree_present', {
