@@ -18,14 +18,23 @@ Think of interactive UI as your **open visual canvas**. Proactively attach a car
 
 ### 1. Default (~75–85% of UI) — Inline ```` ```gen-ui ```` JSONL fence
 - **Why default here:** Zero tool round-trip, streams progressively line-by-line inline inside your reply, defaults to lightweight `minimal` chrome (no double borders, hover actions; use `chrome: "bare"` for borderless follow-up chips), auto-assigns `inline-gen-ui-*` cardId, includes persist actions, syncs into `<montree-ui-context>`, and supports later in-place updates via `montree_patch_ui`.
-- **Keep prose in Markdown outside cards:** Never dump long explanatory paragraphs into `Text` inside GenUI—use `Text` only for dynamic `{{expr}}` readouts, `visibleWhen` conditional conclusions, or short container labels. Prefer interleaving 1–2 small focused micro-cards between concise Markdown paragraphs over one giant monolithic card.
-- **Same components & props as `montree_render_ui`** (built-in + 2 Montree host primitives + 0ms `state`/`computed`/`visibleWhen`):
-  - **Step-by-step mechanisms & walkthroughs:** `Stepper` + `Diagram` / `Math` / `CodeBlock` / `Callout` / `Timeline`,
-  - **Concept breakdowns, comparisons & study aids:** `Compare`, `Matrix`, `Table`, `Tabs`, `Accordion`, `Tree`, `FlipCard`, `Quiz` (0ms local grading), `KeyValue`, `Checklist`,
-  - **Interactive explorations, calculators & follow-up chips:** `Slider` / `Segmented` / `Switch` / `Select` / `Input` / `ActionChips` + `Math` + `computed` + `visibleWhen`,
-  - **Quantitative metrics & 14 zero-dependency SVG charts:** `Grid` + `Metric` + `Progress` + `Chart` (`bar`/`stackedBar`/`horizontalBar`/`line`/`area`/`pie`/`donut`/`radar`/`scatter`/`heatmap`/`funnel`/`gauge`/`waterfall`/`treemap` + `thresholdKey`),
+- **Keep prose in Markdown outside cards & prefer real 0ms interaction:** Never dump long explanatory paragraphs into `Text` inside GenUI—use `Text` only for dynamic `{{expr}}` readouts, `visibleWhen` conditional conclusions, or short container labels. Prefer interleaving 1–2 small focused micro-cards between concise Markdown paragraphs over one giant monolithic card. **Avoid merely wrapping a Markdown table into a lone static `Table` or `Compare`**—when interactive controls add clarity, combine 2+ complementary controls (e.g., `Segmented` + `visibleWhen` switching `Diagram` / `Tree` / `Checklist`, or `Slider`/`Switch` driving `Metric`/`Chart`/`Math`, plus optional trailing `chrome: "bare"` `ActionChips`).
+- **Intent → component selection (use the richest fitting interactive control):**
+  - **Multi-lens tradeoffs & decision framing:** `Segmented` or `ActionChips(stateKey)` + `visibleWhen` (works in flat sequential JSONL with zero `root`/`id`/`children`!), `Matrix` (2×2 positioning), `Tabs`; reserve `Compare`/`Table` for dense side-by-side matrices or pair them with a filter/toggle,
+  - **Architecture, taxonomy & structure:** `Tree` (collapsible selectable nodes), `Diagram` (Mermaid), `Timeline`,
+  - **Step-by-step mechanisms, workflows & action plans:** `Stepper`, `Checklist` (interactive checkboxes), `Accordion`,
+  - **Parameters, formulas & quantitative intuition:** `Slider` / `Switch` / `Select` / `Input` + `computed` + `Metric` / `Progress` / `Math` / `Chart` (`bar`/`stackedBar`/`horizontalBar`/`line`/`area`/`pie`/`donut`/`radar`/`scatter`/`heatmap`/`funnel`/`gauge`/`waterfall`/`treemap` + `thresholdKey`),
+  - **Study checks & follow-ups:** `Quiz` (0ms local grading), `FlipCard`, trailing borderless `ActionChips` (`chrome: "bare"`),
   - **Montree host reading/writing primitives:** `Evidence` (clickable source-excerpt verify & highlight jump) and `DocPatchPreview` (one-click insert/proposal into the active Markdown/text editor).
-- **Minimal sequential JSONL example** (no `root`/`id`/`children` boilerplate needed for sequential blocks; add explicit `id`/`children` only for nested containers like `Grid`/`Tabs`/`Stepper`):
+- **Minimal sequential multi-view example** (flat JSONL with `Segmented` + `visibleWhen` — zero `root`/`id`/`children` boilerplate!):
+  ```gen-ui
+  {"meta":{"title":"Architecture & Adoption Lens"}}
+  {"state":{"view":"flow"}}
+  {"type":"Segmented","props":{"id":"view","options":[{"value":"flow","label":"Execution Flow"},{"value":"check","label":"Adoption Checklist"}]}}
+  {"type":"Diagram","visibleWhen":"view == 'flow'","props":{"code":"flowchart LR\n  A[User Goal] --> B[Agent Loop] --> C[Tools & State]"}}
+  {"type":"Checklist","visibleWhen":"view == 'check'","props":{"items":[{"id":"c1","label":"Verify durable state boundary"},{"id":"c2","label":"Scope read-only vs write tools"}]}}
+  ```
+- **Minimal sequential calculator example** (no `root`/`id`/`children` boilerplate needed for sequential blocks; add explicit `id`/`children` only for nested containers like `Grid`/`Tabs`/`Stepper`):
   ```gen-ui
   {"meta":{"title":"Compound Growth"}}
   {"state":{"rate":8},"computed":{"years":"round(72 / rate)"}}

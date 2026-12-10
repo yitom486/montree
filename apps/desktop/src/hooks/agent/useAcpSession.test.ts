@@ -176,7 +176,7 @@ describe('useAcpSession shared turn controller', () => {
     act(() => { useAcpUiStore.setState({ sessionId: null, status: 'disconnected' }) })
     vi.mocked(acpApi.connect).mockResolvedValue(ok({ phase: 'ready', runtimeId: 'codex-acp', protocolVersion: 1, sessionId: 'prepared-session' }))
     await act(async () => { await session.sendPrompt(payload) })
-    expect(acpApi.prompt).toHaveBeenCalledWith({ sessionId: 'prepared-session', prompt: payload.prompt })
+    expect(acpApi.prompt).toHaveBeenCalledWith({ runtimeId: 'codex-acp', sessionId: 'prepared-session', prompt: payload.prompt })
     expect(useAcpUiStore.getState().prompting).toBe(false)
   })
 
@@ -187,7 +187,7 @@ describe('useAcpSession shared turn controller', () => {
     expect(reportUnknownError).toHaveBeenCalledOnce()
     expect(useAcpUiStore.getState().status).toBe('error')
     await act(async () => { await second.sendPrompt(payload) })
-    expect(acpApi.prompt).toHaveBeenCalledWith({ sessionId: 'retry-session', prompt: payload.prompt })
+    expect(acpApi.prompt).toHaveBeenCalledWith({ runtimeId: 'codex-acp', sessionId: 'retry-session', prompt: payload.prompt })
   })
 
   it('a new route may send while an old transport remains pending', async () => {

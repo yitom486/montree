@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+- **修复后台空闲回收断连通知与会话错误区分，并优化 GenUI 交互组件选型引导**：
+  - 修复多运行时保活池在 30 分钟空闲/LRU 自动回收时因提前设置 `context.closed` 吞掉 `disconnected` 状态通知、导致前端停留在假「已连接」态并在下次发消息时误报「该 Agent 会话不属于当前窗口」的问题；离线/回收后统一返回 `ACP_NOT_CONNECTED` 并显式透传 `runtimeId`，不再为空槽新建上下文；
+  - 优化 `MONTREE_STATIC_SKILL`、`AGENTS.md` 与 `montree-render/SKILL.md` 的 GenUI 选型指引，明确反对单一静态 `Table`/`Compare` 套壳，补充扁平顺序 JSONL 的 `Segmented + visibleWhen` 多视角交互示范与按意图选组件映射。
+
 ---
 
 ## [0.5.13] - 2026-12-09

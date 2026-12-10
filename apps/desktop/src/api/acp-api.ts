@@ -176,20 +176,22 @@ export const acpApi = {
     return api.value.acpSessionNew(payload)
   },
 
-  async prompt(payload: AcpPromptPayload): Promise<Result<AcpPromptResult, AppError>> {
+  async prompt(
+    payload: AcpPromptPayload & { runtimeId?: string },
+  ): Promise<Result<AcpPromptResult, AppError>> {
     const api = requireAcpBridge()
     if (!api.ok) return api
     return api.value.acpPrompt(payload)
   },
 
-  async cancel(payload: AcpCancelPayload): Promise<Result<void, AppError>> {
+  async cancel(payload: AcpCancelPayload & { runtimeId?: string }): Promise<Result<void, AppError>> {
     const api = requireAcpBridge()
     if (!api.ok) return api
     return api.value.acpCancel(payload)
   },
 
   async setConfigOption(
-    payload: AcpSetConfigOptionPayload,
+    payload: AcpSetConfigOptionPayload & { runtimeId?: string },
   ): Promise<Result<AcpSetConfigOptionResult, AppError>> {
     const api = requireAcpBridge()
     if (!api.ok) return api

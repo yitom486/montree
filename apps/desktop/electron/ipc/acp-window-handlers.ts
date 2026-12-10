@@ -128,7 +128,6 @@ async function teardownContextResources(
   context: AcpContext,
   opts: { reason?: string; killProcess: boolean; forget: boolean },
 ): Promise<void> {
-  if (opts.forget) context.closed = true
   await runInAcpContext(context, async () => {
     cancelElicitations()
     if (opts.forget) acpState.connectGeneration += 1
@@ -137,9 +136,12 @@ async function teardownContextResources(
       disposeContextAcpProcesses()
     }
     try {
+      // 先完成断连并把 disconnected 状态推送给仍存活的渲染窗口，再标记 closed 与遗忘上下文；
+      // 否则空闲/LRU 自动回收会吞掉断连通知，导致前端停留在假“已连接”态。
       await disconnectAcp(opts.reason, { killProcess: opts.killProcess })
     } finally {
       if (opts.forget) {
+        context.closed = true
         await stopWindowMcpServers()
         acpState.sessionUpdateListeners.clear()
         acpState.statusListeners.clear()
@@ -304,7 +306,7 @@ function registerContextBridges(
     )
   })
   onAcpStatusChanged((event) => {
-    if (!translationRuntime && context.runtimeId) {
+    if (!translationRuntime && context.runtimeId && event.status !== 'disconnected') {
       acpRuntimeHub.touch(windowScopeId(sender.id), context.runtimeId)
     }
     send(
@@ -473,12 +475,20 @@ function findWindowChatContextForSession(windowId: number, sessionId: string | u
 
 function resolveWindowChatContext(
   sender: WebContents,
-  opts?: { runtimeId?: string; sessionId?: string; markActive?: boolean },
+  opts?: { runtimeId?: string; sessionId?: string; markActive?: boolean; createIfMissing?: boolean },
 ): AcpContext {
+  const createIfMissing = opts?.createIfMissing !== false
   const explicitRuntime = normalizeChatRuntimeId(opts?.runtimeId)
   if (explicitRuntime) {
     if (opts?.markActive) activeRuntimeByWindow.set(sender.id, explicitRuntime)
-    return getOrCreateWindowRuntimeContext(sender, explicitRuntime)
+    if (createIfMissing) {
+      return getOrCreateWindowRuntimeContext(sender, explicitRuntime)
+    }
+    const existing = acpRuntimeHub.get(windowScopeId(sender.id), explicitRuntime)
+    if (existing && !existing.handle.closed) {
+      acpRuntimeHub.touch(windowScopeId(sender.id), explicitRuntime)
+      return existing.handle
+    }
   }
 
   const bySession = findWindowChatContextForSession(sender.id, opts?.sessionId)
@@ -487,12 +497,15 @@ function resolveWindowChatContext(
     return bySession
   }
 
-  const activeRuntime = activeRuntimeByWindow.get(sender.id)
-  if (activeRuntime) {
-    const slot = acpRuntimeHub.get(windowScopeId(sender.id), activeRuntime)
-    if (slot && !slot.handle.closed) {
-      acpRuntimeHub.touch(windowScopeId(sender.id), activeRuntime)
-      return slot.handle
+  // 指定了 runtimeId 但未建槽且禁止自动建槽时，不误落到其他运行时的活跃槽位，直接回退空 legacy 上下文。
+  if (!explicitRuntime) {
+    const activeRuntime = activeRuntimeByWindow.get(sender.id)
+    if (activeRuntime) {
+      const slot = acpRuntimeHub.get(windowScopeId(sender.id), activeRuntime)
+      if (slot && !slot.handle.closed) {
+        acpRuntimeHub.touch(windowScopeId(sender.id), activeRuntime)
+        return slot.handle
+      }
     }
   }
 
@@ -504,7 +517,7 @@ function resolveWindowChatContext(
 
 export function withAcpChatContext<T>(
   sender: WebContents,
-  opts: { runtimeId?: string; sessionId?: string; markActive?: boolean } | undefined,
+  opts: { runtimeId?: string; sessionId?: string; markActive?: boolean; createIfMissing?: boolean } | undefined,
   callback: () => T,
 ): T {
   const context = resolveWindowChatContext(sender, opts)
@@ -572,13 +585,26 @@ function isForeignContext(other: AcpContext, current: AcpContext): boolean {
   return true
 }
 
-function sessionError(sessionId: string | undefined, restoring = false, runtimeId = acpState.runtimeId): Result<never, AppError> | undefined {
+function sessionError(sessionId: string | undefined, restoring = false, runtimeId?: string | null): Result<never, AppError> | undefined {
   if (!sessionId) return undefined
-  const effectiveRuntime = runtimeId ?? currentAcpContext().runtimeId ?? null
-  if (ownsAcpSession(sessionId, effectiveRuntime)) return undefined
+  const normalizedArg = normalizeChatRuntimeId(runtimeId)
+  const effectiveRuntime = normalizedArg || acpState.runtimeId || currentAcpContext().runtimeId || null
+  if (effectiveRuntime && ownsAcpSession(sessionId, effectiveRuntime)) return undefined
+  if (!effectiveRuntime && ownsAcpSession(sessionId, null)) return undefined
   const context = currentAcpContext()
-  const foreign = listAcpContexts().some((other) => isForeignContext(other, context) && ownsAcpSession(sessionId, effectiveRuntime, other))
-  if (foreign || !restoring) {
+  const foreign = listAcpContexts().some((other) => {
+    if (!isForeignContext(other, context)) return false
+    const otherRuntime = effectiveRuntime ?? getAcpState(other).runtimeId ?? other.runtimeId ?? null
+    return ownsAcpSession(sessionId, otherRuntime, other)
+  })
+  if (foreign) {
+    return err({ code: 'ACP_PROTOCOL_ERROR', message: '该 Agent 会话不属于当前窗口，请在当前窗口新建对话' })
+  }
+  if (!restoring) {
+    // 非跨窗口冲突且当前上下文已断连（如空闲/LRU 回收或尚未重连）：明确返回未连接，而非误报“不属于当前窗口”。
+    if (acpState.status === 'disconnected') {
+      return err({ code: 'ACP_NOT_CONNECTED', message: '当前 Agent 连接已断开，请重新连接后重试' })
+    }
     return err({ code: 'ACP_PROTOCOL_ERROR', message: '该 Agent 会话不属于当前窗口，请在当前窗口新建对话' })
   }
   return undefined
@@ -717,9 +743,9 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(IPC.ACP_PROMPT, (event, payload: AcpPromptPayload & { runtimeId?: string }) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
       async () => {
-        const invalid = sessionError(payload.sessionId)
+        const invalid = sessionError(payload.sessionId, false, payload?.runtimeId)
         if (invalid) return invalid
         const runtimeId = currentAcpContext().runtimeId
         try {
@@ -735,15 +761,15 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(IPC.ACP_CANCEL, (event, payload: AcpCancelPayload & { runtimeId?: string }) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => sessionError(payload.sessionId) ?? cancelAcp(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => sessionError(payload.sessionId, false, payload?.runtimeId) ?? cancelAcp(payload),
     ),
   )
   ipcMain.handle(IPC.ACP_SET_CONFIG_OPTION, (event, payload: AcpSetConfigOptionPayload & { runtimeId?: string }) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => sessionError(payload.sessionId) ?? setAcpConfigOption(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => sessionError(payload.sessionId, false, payload?.runtimeId) ?? setAcpConfigOption(payload),
     ),
   )
 
@@ -758,7 +784,7 @@ export function registerAcpWindowHandlers(): void {
     }
   })
   ipcMain.handle(ACP_V1_IPC.getCapabilities, (event, payload?: { runtimeId?: string }) =>
-    withAcpChatContext(event.sender, { runtimeId: payload?.runtimeId }, () => ok(getAcpV1Capabilities())),
+    withAcpChatContext(event.sender, { runtimeId: payload?.runtimeId, createIfMissing: false }, () => ok(getAcpV1Capabilities())),
   )
   ipcMain.handle(ACP_V1_IPC.getRuntimeStates, (event) => {
     ensureWindowDestroyedCleanup(event.sender)
@@ -788,7 +814,7 @@ export function registerAcpWindowHandlers(): void {
     return ok(undefined)
   })
   ipcMain.handle(ACP_V1_IPC.logout, (event, payload?: { runtimeId?: string }) =>
-    withAcpChatContext(event.sender, { runtimeId: payload?.runtimeId }, async () => {
+    withAcpChatContext(event.sender, { runtimeId: payload?.runtimeId, createIfMissing: false }, async () => {
       const runtimeId = currentAcpContext().runtimeId
       const res = await logoutAcp()
       if (res.ok && runtimeId) {
@@ -800,52 +826,52 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(ACP_V1_IPC.setMode, (event, payload: { runtimeId?: string; sessionId: string; modeId: string }) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => sessionError(payload?.sessionId) ?? setAcpSessionMode(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => sessionError(payload?.sessionId, false, payload?.runtimeId) ?? setAcpSessionMode(payload),
     ),
   )
   ipcMain.handle(ACP_V1_IPC.listSessions, (event, payload?: { runtimeId?: string; cwd?: string; cursor?: string }) =>
-    withAcpChatContext(event.sender, { runtimeId: payload?.runtimeId }, () => listAcpSessions(payload)),
+    withAcpChatContext(event.sender, { runtimeId: payload?.runtimeId, createIfMissing: false }, () => listAcpSessions(payload)),
   )
   ipcMain.handle(ACP_V1_IPC.deleteSession, (event, payload: { runtimeId?: string; sessionId: string }) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => foreignSessionError(payload?.sessionId) ?? deleteAcpSession(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => foreignSessionError(payload?.sessionId, payload?.runtimeId) ?? deleteAcpSession(payload),
     ),
   )
   ipcMain.handle(ACP_V1_IPC.steerSession, (event, payload) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => sessionError(payload?.sessionId) ?? steerAcpSession(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => sessionError(payload?.sessionId, false, payload?.runtimeId) ?? steerAcpSession(payload),
     ),
   )
   ipcMain.handle(ACP_V1_IPC.compactSession, (event, payload) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => sessionError(payload?.sessionId) ?? compactAcpSession(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => sessionError(payload?.sessionId, false, payload?.runtimeId) ?? compactAcpSession(payload),
     ),
   )
   ipcMain.handle(ACP_V1_IPC.forkSession, (event, payload) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => sessionError(payload?.sessionId) ?? forkAcpSession(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => sessionError(payload?.sessionId, false, payload?.runtimeId) ?? forkAcpSession(payload),
     ),
   )
   ipcMain.handle(ACP_V1_IPC.rewindSession, (event, payload) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
-      () => sessionError(payload?.sessionId) ?? rewindAcpSession(payload),
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => sessionError(payload?.sessionId, false, payload?.runtimeId) ?? rewindAcpSession(payload),
     ),
   )
   ipcMain.handle(ACP_V1_IPC.getQuota, (event, payload) =>
     withAcpChatContext(
       event.sender,
-      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId },
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
       () => getAcpQuota(payload),
     ),
   )

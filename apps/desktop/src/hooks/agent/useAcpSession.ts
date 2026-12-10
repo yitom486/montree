@@ -977,6 +977,7 @@ export function useAcpSession(workspaceRoot?: string) {
           })
           try {
             const result = await acpApi.prompt({
+              runtimeId: rid,
               sessionId: target.sessionId,
               prompt: [...prefix, ...payload.prompt],
             })
@@ -999,6 +1000,11 @@ export function useAcpSession(workspaceRoot?: string) {
           }
           finishStreaming(tid)
           if (!isOk(result)) {
+            if (result.error.code === 'ACP_NOT_CONNECTED') {
+              const rid = target.identity.runtimeId
+              setStatus('disconnected', undefined, undefined, rid)
+              useAcpUiStore.getState().setSession(null, undefined, rid)
+            }
             reportAppError(result.error)
             useAcpUiStore.getState().rollbackFailedTurn(target.keepIds, tid)
             appendSystemMessage('发送失败：' + result.error.message, tid)
@@ -1045,7 +1051,7 @@ export function useAcpSession(workspaceRoot?: string) {
     await controller.cancel({
       prepare: () => identity,
       isCurrent: isAcpTurnIdentityCurrent,
-      execute: (target) => acpApi.cancel({ sessionId: target.sessionId! }),
+      execute: (target) => acpApi.cancel({ runtimeId: target.runtimeId, sessionId: target.sessionId! }),
       onResult: (target, result) => {
         if (!isOk(result)) {
           reportAppError(result.error)
@@ -1067,7 +1073,7 @@ export function useAcpSession(workspaceRoot?: string) {
       const sid = state.sessionId
       if (!sid) return false
       const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
-      const result = await acpApi.setConfigOption({ sessionId: sid, configId, value })
+      const result = await acpApi.setConfigOption({ runtimeId, sessionId: sid, configId, value })
       // 报错收敛：失败只返回 false，由面板调用方弹一个 toast；此处不写全局 toast、不写时间线
       if (!isOk(result)) {
         return false

@@ -62,6 +62,7 @@ vi.mock('../services/acp/process-manager', async (importOriginal) => ({
 vi.mock('../services/reader-screenshot-service', () => ({ captureReaderViewport: vi.fn() }))
 import { ipcMain, type WebContents } from 'electron'
 import {
+  acpRuntimeHub,
   registerAcpWindowHandlers,
   withAcpWindow,
   withExistingAcpChatContext,
@@ -530,5 +531,64 @@ describe('window-owned ACP IPC', () => {
     const statesRes = await invoke(win, ACP_V1_IPC.getRuntimeStates)
     expect(statesRes.ok).toBe(true)
     expect((statesRes.value as Array<{ runtimeId: string }>).map((s) => s.runtimeId)).toEqual(['mock-window'])
+  })
+
+  it('idle eviction notifies renderer of disconnected status before closing context and returns ACP_NOT_CONNECTED instead of foreign-window error', async () => {
+    const win = window()
+    const other = window()
+    mocks.connect.mockImplementation(async (payload: { runtimeId: string; resumeSessionId?: string }) => {
+      const sid = payload.resumeSessionId ?? `sid-${payload.runtimeId}`
+      acpState.runtimeId = payload.runtimeId
+      acpState.status = 'connected'
+      acpState.sessionId = sid
+      claimAcpSession(sid)
+      return ok({ phase: 'ready', runtimeId: payload.runtimeId, protocolVersion: 1, sessionId: sid })
+    })
+    mocks.disconnect.mockImplementation(async (reason?: string) => {
+      setStatus('disconnected', reason)
+      acpState.sessionId = null
+      acpState.runtimeId = null
+      return ok(undefined)
+    })
+
+    expect((await invoke(win, IPC.ACP_CONNECT, { runtimeId: 'antigravity-cli', resumeSessionId: 'sid-agy-1' })).ok).toBe(true)
+    win.sent.length = 0
+
+    // 1. 触发空闲超时回收：渲染端必须收到 disconnected 状态推送（不能因提前 context.closed=true 被吞掉）
+    await acpRuntimeHub.evict(`window-${win.id}`, 'antigravity-cli', 'idle')
+    const statusEvents = win.sent.filter((item) => item.channel === IPC.ACP_STATUS_CHANGED)
+    expect(statusEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            status: 'disconnected',
+            runtimeId: 'antigravity-cli',
+            errorMessage: '后台空闲超时已自动断开连接',
+          }),
+        }),
+      ]),
+    )
+
+    // 2. 回收后若竞态发来 prompt：应报 ACP_NOT_CONNECTED（而非误报“不属于当前窗口”），且不得重建空槽位
+    const stalePrompt = await invoke(win, IPC.ACP_PROMPT, {
+      runtimeId: 'antigravity-cli',
+      sessionId: 'sid-agy-1',
+      prompt: [{ type: 'text', text: 'hello' }],
+    })
+    expect(stalePrompt.ok).toBe(false)
+    expect(stalePrompt.error.code).toBe('ACP_NOT_CONNECTED')
+    expect(stalePrompt.error.message).not.toContain('不属于当前窗口')
+    expect(acpRuntimeHub.list(`window-${win.id}`)).toHaveLength(0)
+
+    // 3. 若会话确实属于另一窗口，仍严格按跨窗口隔离拒绝
+    expect((await invoke(other, IPC.ACP_CONNECT, { runtimeId: 'antigravity-cli', resumeSessionId: 'sid-other-1' })).ok).toBe(true)
+    const crossWindow = await invoke(win, IPC.ACP_PROMPT, {
+      runtimeId: 'antigravity-cli',
+      sessionId: 'sid-other-1',
+      prompt: [{ type: 'text', text: 'steal' }],
+    })
+    expect(crossWindow.ok).toBe(false)
+    expect(crossWindow.error.code).toBe('ACP_PROTOCOL_ERROR')
+    expect(crossWindow.error.message).toContain('不属于当前窗口')
   })
 })

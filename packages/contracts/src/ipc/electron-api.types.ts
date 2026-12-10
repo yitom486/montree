@@ -427,12 +427,14 @@ export interface ElectronAPI {
   /** 新建 ACP session */
   acpSessionNew: (payload: AcpSessionNewPayload) => Promise<Result<AcpSessionNewResult, AppError>>
   /** 向当前 session 发送 prompt */
-  acpPrompt: (payload: AcpPromptPayload) => Promise<Result<AcpPromptResult, AppError>>
+  acpPrompt: (
+    payload: AcpPromptPayload & { runtimeId?: string },
+  ) => Promise<Result<AcpPromptResult, AppError>>
   /** 取消正在进行的 prompt */
-  acpCancel: (payload: AcpCancelPayload) => Promise<Result<void, AppError>>
+  acpCancel: (payload: AcpCancelPayload & { runtimeId?: string }) => Promise<Result<void, AppError>>
   /** 设置 ACP 会话配置项（模型等） */
   acpSetConfigOption: (
-    payload: AcpSetConfigOptionPayload,
+    payload: AcpSetConfigOptionPayload & { runtimeId?: string },
   ) => Promise<Result<AcpSetConfigOptionResult, AppError>>
   /** 读取自定义模型供应商配置（API Key 永不回传，只给 hasApiKey） */
   getAcpProvider: () => Promise<Result<AcpProviderStatus, AppError>>
