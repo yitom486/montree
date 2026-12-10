@@ -62,16 +62,16 @@ describe('montree_docx tools', () => {
 })
 
 describe('montree_render_ui & montree_patch_ui', () => {
-  it('montree_render_ui exposes 35-component inline catalog description (33 builtin + 2 host) with state cheat sheet & golden examples, and montree_present exposes chrome/initialHeight', async () => {
+  it('montree_patch_ui exposes 35-component inline catalog description (33 builtin + 2 host) with state cheat sheet & golden examples, and montree_present exposes chrome/initialHeight', async () => {
     const readSnapshot = vi.fn(async () => '')
-    const renderUiTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_render_ui')!
-    expect(renderUiTool.description).toContain('```gen-ui')
-    expect(renderUiTool.description).not.toContain('75%–85%')
-    expect(renderUiTool.description).toContain('可用组件目录（共 35 种）')
-    expect(renderUiTool.description).toContain('交互控件 state 值类型速查')
-    expect(renderUiTool.description).toContain('黄金范例 1')
-    expect(renderUiTool.description).toContain('SvgVisual')
-    expect(renderUiTool.description).toContain('ActionChips')
+    const patchTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_patch_ui')!
+    expect(patchTool.description).toContain('```gen-ui')
+    expect(patchTool.description).not.toContain('75%–85%')
+    expect(patchTool.description).toContain('可用组件目录（共 35 种）')
+    expect(patchTool.description).toContain('交互控件 state 值类型速查')
+    expect(patchTool.description).toContain('黄金范例 1')
+    expect(patchTool.description).toContain('SvgVisual')
+    expect(patchTool.description).toContain('ActionChips')
     const presentTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_present')!
     const presentProps = presentTool.inputSchema.properties as Record<string, { enum?: string[]; minimum?: number; maximum?: number }>
     expect(presentProps.kind?.enum).toEqual(['preset', 'chapter-comparison', 'html-artifact', 'react-artifact'])
@@ -81,19 +81,19 @@ describe('montree_render_ui & montree_patch_ui', () => {
     expect(presentProps.ui).toBeUndefined()
     expect(presentTool.description).not.toContain('component-ui')
     expect(presentTool.description).not.toContain('75%–85%')
-    expect(renderUiTool.description).toContain('Callout')
-    expect(renderUiTool.description).toContain('FlipCard')
-    expect(renderUiTool.description).toContain('Math')
-    expect(renderUiTool.description).toContain('Compare')
-    expect(renderUiTool.description).toContain('Matrix')
-    expect(renderUiTool.description).toContain('Tree')
-    expect(renderUiTool.description).toContain('Segmented')
-    expect(renderUiTool.description).toContain('Quiz')
-    expect(renderUiTool.description).toContain('Evidence')
-    expect(renderUiTool.description).toContain('DocPatchPreview')
-    expect(renderUiTool.description).toContain('radar')
-    expect(renderUiTool.description).toContain('waterfall')
-    expect(renderUiTool.description).toContain('treemap')
+    expect(patchTool.description).toContain('Callout')
+    expect(patchTool.description).toContain('FlipCard')
+    expect(patchTool.description).toContain('Math')
+    expect(patchTool.description).toContain('Compare')
+    expect(patchTool.description).toContain('Matrix')
+    expect(patchTool.description).toContain('Tree')
+    expect(patchTool.description).toContain('Segmented')
+    expect(patchTool.description).toContain('Quiz')
+    expect(patchTool.description).toContain('Evidence')
+    expect(patchTool.description).toContain('DocPatchPreview')
+    expect(patchTool.description).toContain('radar')
+    expect(patchTool.description).toContain('waterfall')
+    expect(patchTool.description).toContain('treemap')
 
     const res = await callDocumentTool(
       'montree_render_ui',

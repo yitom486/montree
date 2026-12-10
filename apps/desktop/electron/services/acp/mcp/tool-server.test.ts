@@ -316,8 +316,10 @@ describe('SDK tool catalog', () => {
       await listChanged
 
       const onTools = (await client.listTools()).tools.map((t) => t.name)
-      expect(onTools).toContain('montree_render_ui')
+      expect(onTools).not.toContain('montree_render_ui')
+      expect(onTools).not.toContain('montree_generate_diagram')
       expect(onTools).toContain('montree_patch_ui')
+      expect(onTools).toContain('montree_present')
 
       const rejectedLegacyComponentUi = await client.callTool({
         name: 'montree_present',
@@ -356,6 +358,42 @@ describe('SDK tool catalog', () => {
         },
       })
     }, 'read-only', false)
+  })
+
+  it('dynamically narrows montree_present schema when switching between text and reader document profiles', async () => {
+    const readSnapshot = vi.fn(async (resource: string) => JSON.stringify({ resource, ok: true }))
+    await withTools('full', readSnapshot, async (client, { setProfile, notify }) => {
+      setProfile('text')
+      const textPresent = (await client.listTools()).tools.find((t) => t.name === 'montree_present')
+      const textProps = textPresent?.inputSchema?.properties as Record<string, { enum?: string[] }>
+      expect(textProps.kind?.enum).toEqual(['react-artifact', 'html-artifact'])
+      expect(textProps.preset).toBeUndefined()
+
+      // 即使在 text 模式下，后端直调阅读 preset 依然保持兼容
+      const directPreset = await client.callTool({
+        name: 'montree_present',
+        arguments: {
+          kind: 'preset',
+          preset: 'reading-quiz',
+          title: '直调兼容',
+          questions: [{ question: '问题？', options: ['甲', '乙'] }],
+        },
+      })
+      expect(directPreset.isError).toBeUndefined()
+
+      const listChanged = new Promise<void>((resolve) => {
+        client.setNotificationHandler('notifications/tools/list_changed', () => resolve())
+      })
+      setProfile('reader')
+      expect(await notify()).toBe(1)
+      await listChanged
+
+      const readerPresent = (await client.listTools()).tools.find((t) => t.name === 'montree_present')
+      const readerProps = readerPresent?.inputSchema?.properties as Record<string, { enum?: string[] }>
+      expect(readerProps.kind?.enum).toEqual(['preset', 'chapter-comparison', 'html-artifact', 'react-artifact'])
+      expect(readerProps.preset).toBeDefined()
+      expect(readerProps.citations).toBeDefined()
+    }, 'read-only', true)
   })
 
   it('returns compact receipt for heavy montree_present / montree_render_ui when onPresentResult caches full result, and keeps chapter-comparison full', async () => {

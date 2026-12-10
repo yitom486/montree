@@ -203,7 +203,6 @@ describe('native-binding 原生规则绑定', () => {
     )
     const anchors = [
       'montree_present',
-      'montree_render_ui',
       'montree_patch_ui',
       'montree_diagram_guide',
       'montree_markdown_guide',
@@ -222,6 +221,7 @@ describe('native-binding 原生规则绑定', () => {
     expect(md).not.toContain('25 components')
     expect(md).not.toContain('component-ui')
     expect(md).not.toContain('75–85%')
+    expect(md).not.toContain('montree_render_ui')
     expect(ts).not.toContain('25 components')
     expect(ts).not.toContain('component-ui')
     expect(ts).not.toContain('75–85%')

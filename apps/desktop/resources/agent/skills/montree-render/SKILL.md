@@ -7,17 +7,17 @@ description: Montree reply-rendering rules for rich answers. Read when producing
 
 This skill is a **knowledge source only**. It registers no tools and executes
 nothing. Inline ```` ```gen-ui ```` fences stream declarative UI without a tool
-call, while Montree MCP tools (`montree_render_ui`, `montree_patch_ui`,
-`montree_present`, `montree_diagram_guide`, `montree_present_guide`,
-`montree_markdown_guide`, `montree_generate_diagram`) provide schema-validated
-cards, artifacts, and diagrams; their schemas come from MCP `tools/list`.
+call, while Montree MCP tools (`montree_patch_ui`, `montree_present`,
+`montree_diagram_guide`, `montree_present_guide`, `montree_markdown_guide`,
+`montree_generate_diagram`) provide schema-validated updates, sandbox
+artifacts, and reader presets; their schemas come from MCP `tools/list`.
 
 ## Generative UI Orthogonal Routing (One Clear Path per Intent)
 
 Think of interactive UI as your **editorial visual canvas**. Proactively attach a micro-card whenever explaining mechanisms/steps, comparing concepts/options, building intuition for formulas/parameters, sketching vector concepts, presenting metrics/charts, quizzing understanding, citing excerpts, or previewing document edits. Only simple factual Q&A or brief code replies stay plain Markdown. Pick the one clear path for each intent:
 
 ### 1. All structured views, diagrams & vector sketches — Inline ```` ```gen-ui ```` JSONL fence
-- **Why here:** Zero tool round-trip, streams progressively line-by-line inline inside your reply, defaults to lightweight `minimal` chrome (no double borders on `Stepper`/`Accordion`/`SvgVisual`, hover actions; use `chrome: "bare"` for borderless follow-up chips), auto-assigns `inline-gen-ui-*` cardId, includes persist actions, syncs into `<montree-ui-context>`, and supports later in-place updates via `montree_patch_ui`.
+- **Why here:** Zero tool round-trip, streams progressively inline inside your reply (single-line JSONL or naturally indented multi-line JSON objects both work, including multi-line `SvgVisual` strings), defaults to lightweight `minimal` chrome (no double borders on `Stepper`/`Accordion`/`SvgVisual` or `Grid` of `Card`/`Metric`, hover actions; use `chrome: "bare"` for borderless follow-up chips), auto-assigns `inline-gen-ui-*` cardId, includes persist actions, syncs into `<montree-ui-context>`, and supports later in-place updates via `montree_patch_ui`.
 - **Keep prose outside cards & lead with ~12 core interactive primitives:** Never dump long explanatory paragraphs into `Text` inside GenUI—use `Text` only for dynamic `{{expr}}` readouts, `visibleWhen` conditional conclusions, or short container labels. Interleave 1–2 small focused micro-cards between concise Markdown paragraphs. **Avoid wrapping a Markdown table into a lone static `Table` or `Compare`**—use 0ms interaction (`Segmented` + `visibleWhen`, `Stepper`, `Checklist` with built-in progress bar, `Card` with click-to-expand `detail`, `Slider`/`Switch` driving `Metric`/`Chart`/`Math`/`SvgVisual`, `Tree`, `Quiz`, and trailing `bare` `ActionChips`).
 - **Control `state` value types (1-line cheat sheet):** `Slider`/`Stepper` → `number`; `Switch` → `boolean`; `Segmented`/`Tabs`/`Select`/`Tree` → `string`; `Select(multi)`/`Checklist` → `string[]`.
 - **Intent → core component selection:**
@@ -48,9 +48,8 @@ Think of interactive UI as your **editorial visual canvas**. Proactively attach 
   {"type":"ActionChips","props":{"items":[{"label":"Walk through a concrete example"},{"label":"Quiz me with 2 questions"}]}}
   ```
 
-### 2. In-place edits & rare fallback — `montree_patch_ui` & `montree_render_ui`
-- **`montree_patch_ui`:** Standard way to incrementally update any existing `inline-gen-ui-*` or `present-gen-ui-*` card in follow-up turns (`state`, `computed`, `upsertElements`, `removeElements`, `title`, `summary`) without resending the whole card.
-- **`montree_render_ui`:** Non-streaming fallback for the same 35 components. Do **not** use it for ordinary new cards; reserve it only when a very large/nested spec benefits from server-side schema validation or when replacing an existing card slot via `targetId`.
+### 2. In-place edits — `montree_patch_ui`
+- **`montree_patch_ui`:** Standard way to incrementally update any existing `inline-gen-ui-*` or `present-gen-ui-*` card in follow-up turns (`state`, `computed`, `upsertElements`, `removeElements`, `title`, `summary`) via `targetId` without resending the whole card. Its MCP tool description carries the full 35-component inline ```` ```gen-ui ```` catalog & golden examples—never call it to create a new card.
 
 ### 3. Custom JS, Canvas & animations — `montree_present(kind="react-artifact" | "html-artifact")`
 - **Characteristics:** Non-streaming offline single-file sandbox iframe with `react`, `react/jsx-runtime`, `react-dom/client`, 90+ `lucide-react` icons, theme CSS variables (`--bg`/`--fg`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--chart-1..5`), editorial helper classes (`.eyebrow`, `.subtle-card`, `.stat-bar`), and `window.montreeArtifact`. Call directly with zero pre-fetch (`montree_present_guide` is optional reference only). No CDN, network, filesystem, or host API.
@@ -70,7 +69,7 @@ Keep prose concise (2–3 takeaway sentences) after presenting an interactive ca
 For interactive content inside a Markdown file, call
 `montree_markdown_guide` first and edit through the document tools
 (`montree_text_edit` with fresh revision). `montree_present` and
-`montree_render_ui` only display in chat and never insert content into a file.
+`montree_patch_ui` only display in chat and never insert content into a file.
 
 ## Inline reply semantics (Agent panel Markdown)
 
@@ -84,7 +83,7 @@ text (it renders as plain text, not components).
 
 ## Positioning a result inside a reply
 
-After a successful `montree_render_ui` or `montree_present` call, you may embed
+After a successful `montree_present` call, you may embed
 its result between explanatory paragraphs using a standalone fenced block with
 language `montree-present` and only the returned result id as its body.
 Reference each result once, in the same user turn; never invent ids or put

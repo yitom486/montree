@@ -147,7 +147,7 @@ export function buildGenUiRepairPayload(input: GenUiRepairPayloadInput): Generat
     const diagLines = formatDiagnosticsLines(input.diagnostics)
     const promptLines = [
       `[gen-ui-repair cardId=${input.cardId} mode=inline-failed]`,
-      `上一条回复中的内联 \`\`\`gen-ui 卡片「${cleanTitle}」解析失败，请修正语法/结构后重新输出合法的 \`\`\`gen-ui JSONL 围栏（每行一个合法 JSON 对象，或改用 montree_render_ui）。`,
+      `上一条回复中的内联 \`\`\`gen-ui 卡片「${cleanTitle}」解析失败，请修正语法/结构后重新输出合法的 \`\`\`gen-ui 围栏（支持单行或自然缩进的多行 JSON 对象）。`,
       ...(diagLines.length > 0 ? ['解析诊断：', ...diagLines] : ['解析诊断：未能解析出任何有效组件元素。']),
       ...(snippet ? ['原始片段（供定位问题）：', '```text', snippet, '```'] : []),
     ]

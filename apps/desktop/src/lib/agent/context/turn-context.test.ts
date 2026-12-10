@@ -177,7 +177,7 @@ describe('MONTREE_STATIC_SKILL', () => {
     expect(MONTREE_TOOL_OVERVIEW.length + MONTREE_INTERACTIVE_GUIDANCE.length).toBeLessThanOrEqual(950)
     expect(MONTREE_RENDER_HINT_REFRESH.length).toBeLessThanOrEqual(500)
     for (const token of [
-      'montree_render_ui',
+      'montree_patch_ui',
       'montree_present',
       'montree_diagram_guide',
       'montree_present_guide',
@@ -187,5 +187,6 @@ describe('MONTREE_STATIC_SKILL', () => {
     ]) {
       expect(MONTREE_STATIC_SKILL, `MONTREE_STATIC_SKILL 缺渲染入口: ${token}`).toContain(token)
     }
+    expect(MONTREE_STATIC_SKILL).not.toContain('montree_render_ui')
   })
 })

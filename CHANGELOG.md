@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+- **Generative UI 顶层 MCP 工具面进一步瘦身（隐藏 `montree_render_ui`、按文档类型动态裁剪 `montree_present` Schema）**：
+  - 开启通用生成式 UI 且走分层工具目录时，从顶层 `tools/list` 隐藏 `montree_render_ui`（后端 `tools/call` 保持 100% 兼容），并将 35 组件内联 ` ```gen-ui ` 目录、`state` 速查与黄金范例迁至顶层 `montree_patch_ui` 描述中，既保留跨运行时首轮协议注入又消除模型新建卡片时误调重型工具的干扰；
+  - `montree_present` 在非阅读器场景（纯对话、Markdown/文本与 Office 编辑）下自动将 Schema 裁剪为纯沙箱 8 字段（`react-artifact` / `html-artifact`），切回电子书/PDF/在线文档时动态恢复阅读预设字段。
+
 ---
 
 ## [0.5.14] - 2026-12-10

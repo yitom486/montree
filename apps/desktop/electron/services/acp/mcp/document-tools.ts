@@ -46,9 +46,16 @@ const transition = { type: 'object', properties: { effect: { type: 'string', enu
 const batchSchema = (edit: unknown) => ({ type: 'object', properties: { documentPath, revision, edits: { type: 'array', items: edit, minItems: 1, maxItems: 100 }, expectedCount: { type: 'integer', minimum: 1, maximum: 100 } }, required: ['documentPath', 'revision', 'edits', 'expectedCount'], additionalProperties: false })
 
 const MONTREE_RENDER_UI_DESCRIPTION = [
-  '【唯一首选路径】新建声明式交互卡片、Mermaid 图解或自定义矢量示意图（SvgVisual），请直接在回答正文流式输出 ```gen-ui JSONL 围栏（零工具往返、边说边长，默认 minimal 轻壳）；对已有卡片做局部微调请用 montree_patch_ui。本工具为非流式兜底入口，仅在极大/复杂树需服务端 Schema 校验或按 targetId 整卡替换旧卡位时调用。',
-  buildGenUiInlinePrompt(MONTREE_GEN_UI_EXTRA_COMPONENTS),
+  '【历史直调兼容入口】新建声明式交互卡片、Mermaid 图解或自定义矢量示意图（SvgVisual），请直接在回答正文流式输出 ```gen-ui 围栏（完整 35 组件目录与范例见 montree_patch_ui 描述）；对已有卡片做局部微调请用 montree_patch_ui。',
   '工具直调参数契约：`{ title, summary?, chrome?, root, elements, state?, computed?, submitLabel?, targetId? }`（支持单根嵌套自动拍平）；成功后可用独立 ```montree-present 围栏（正文仅写返回 id）嵌入回答正文（未写围栏也会自动附着）。',
+].join('\n')
+
+const MONTREE_PATCH_UI_DESCRIPTION = [
+  '对当前会话中已存在的声明式 GenUI 卡片（正文内联 ```gen-ui 生成的 inline-gen-ui-* 或工具返回的 present-gen-ui-*）执行局部增量更新，无需重传整卡。必须提供已有卡片的 targetId；切勿调用本工具新建卡片。',
+  '参数契约：`{ targetId, title?, summary?, root?, state?, computed?, upsertElements?, removeElements?, submitLabel? }`（summary/submitLabel/computed[k] 传 null 表示删除）。',
+  '',
+  '【新建声明式卡片的唯一首选路径】请直接在回答正文流式输出 ```gen-ui 围栏（零工具往返、边说边长、默认 minimal 轻壳），完整组件与表达式协议如下：',
+  buildGenUiInlinePrompt(MONTREE_GEN_UI_EXTRA_COMPONENTS),
 ].join('\n')
 
 const GEN_UI_SELF_HEAL_HINT =
@@ -81,10 +88,7 @@ export const DOCUMENT_TOOLS: readonly InkdownMcpToolDefinition[] = [
   {
     name: 'montree_patch_ui',
     title: '增量更新声明式 UI',
-    description: [
-      '对当前会话中已存在的声明式 GenUI 卡片（montree_render_ui 返回的 present-gen-ui-* 或正文内联 ```gen-ui 生成的 inline-gen-ui-*）执行局部增量更新，无需重传整卡。',
-      '参数契约：{ targetId, title?, summary?, root?, state?, computed?, upsertElements?, removeElements?, submitLabel? }（summary/submitLabel/computed[k] 传 null 表示删除）。',
-    ].join('\n'),
+    description: MONTREE_PATCH_UI_DESCRIPTION,
     inputSchema: GEN_UI_PATCH_TOOL_INPUT_SCHEMA as unknown as Record<string, unknown>,
     annotations: readOnlyAnnotations,
   },

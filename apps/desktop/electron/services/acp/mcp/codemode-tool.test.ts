@@ -126,8 +126,10 @@ describe('montree_codemode tool filtering and annotations', () => {
 
     const reader = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', 'reader').tools.map(t => t.name)
     expect(reader).toEqual(expect.arrayContaining([
-      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', 'montree_render_ui', 'montree_patch_ui', MONTREE_CODEMODE_TOOL_NAME,
+      'montree_read', 'montree_get_selection', 'montree_capture_viewport', 'montree_present', 'montree_patch_ui', MONTREE_CODEMODE_TOOL_NAME,
     ]))
+    expect(reader).not.toContain('montree_render_ui')
+    expect(reader).not.toContain('montree_generate_diagram')
     expect(reader).not.toContain('montree_ppt_edit')
     expect(reader).not.toContain('montree_table_edit')
     expect(reader).not.toContain('montree_text_edit')
@@ -390,10 +392,10 @@ describe('montree_codemode QuickJS sandbox integration', () => {
         'montree_present',
         'montree_propose_mark',
         'montree_read',
-        'montree_render_ui',
         'montree_suggest_chapters',
         'montree_text_propose',
       ])
+      expect(names).not.toContain('montree_render_ui')
       expect(names).not.toContain('montree_generate_diagram')
       expect(names).not.toContain('montree_text_edit')
       expect(names).not.toContain('montree_ppt_edit')
@@ -468,16 +470,19 @@ describe('montree_codemode QuickJS sandbox integration', () => {
     })
   }, 20_000)
 
-  it('executes montree_render_ui directly at top level without touching renderer readSnapshot', async () => {
+  it('hides montree_render_ui from top-level tools/list, exposes inline catalog on montree_patch_ui, and keeps direct montree_render_ui calls compatible', async () => {
     const readSnapshot = vi.fn(async () => {
       throw new Error('should not call readSnapshot')
     })
     await withCodemodeServer('read-only', readSnapshot, async (client) => {
       const listed = await client.listTools()
-      const renderUiTool = listed.tools.find((t) => t.name === 'montree_render_ui')
-      expect(renderUiTool).toBeTruthy()
-      expect(renderUiTool?.description).toContain('children')
-      expect(renderUiTool?.description).toContain('Stepper')
+      expect(listed.tools.find((t) => t.name === 'montree_render_ui')).toBeUndefined()
+      const patchUiTool = listed.tools.find((t) => t.name === 'montree_patch_ui')
+      expect(patchUiTool).toBeTruthy()
+      expect(patchUiTool?.description).toContain('```gen-ui')
+      expect(patchUiTool?.description).toContain('children')
+      expect(patchUiTool?.description).toContain('Stepper')
+      expect(patchUiTool?.description).toContain('SvgVisual')
 
       const ok = await client.callTool({
         name: 'montree_render_ui',
@@ -550,5 +555,41 @@ describe('montree_codemode QuickJS sandbox integration', () => {
     const origProps = originalPresent.inputSchema.properties as Record<string, { enum?: string[] }>
     expect(origProps.kind?.enum).toContain('react-artifact')
     expect(origProps.source).toBeDefined()
+  })
+
+  it('narrows montree_present schema to sandbox-only for non-reader profiles when GenUI is ON, and keeps reading presets for reader/all profiles', () => {
+    for (const profile of ['text', 'table', 'pptx', 'docx'] as const) {
+      const { tools } = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', profile, true)
+      const presentTool = tools.find((t) => t.name === 'montree_present')
+      expect(presentTool).toBeTruthy()
+      const props = presentTool?.inputSchema?.properties as Record<string, { enum?: string[] }>
+      expect(props.kind?.enum).toEqual(['react-artifact', 'html-artifact'])
+      expect(Object.keys(props).sort()).toEqual([
+        'chrome',
+        'css',
+        'html',
+        'initialHeight',
+        'kind',
+        'source',
+        'summary',
+        'title',
+      ])
+      expect(props.preset).toBeUndefined()
+      expect(props.chapters).toBeUndefined()
+      expect(props.citations).toBeUndefined()
+      expect(props.questions).toBeUndefined()
+      expect(props.diagramType).toBeUndefined()
+    }
+
+    for (const profile of ['reader', 'all'] as const) {
+      const { tools } = createMontreeToolCatalog(ALL_FULL_TOOLS, 'read-only', profile, true)
+      const presentTool = tools.find((t) => t.name === 'montree_present')
+      const props = presentTool?.inputSchema?.properties as Record<string, { enum?: string[] }>
+      expect(props.kind?.enum).toEqual(['preset', 'chapter-comparison', 'html-artifact', 'react-artifact'])
+      expect(props.preset).toBeDefined()
+      expect(props.chapters).toBeDefined()
+      expect(props.source).toBeDefined()
+      expect(props.chrome).toBeDefined()
+    }
   })
 })
