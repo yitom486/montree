@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.14] - 2026-12-10
+
 - **Generative UI v2 全栈升级与正交路由瘦身（`@yitom/*@0.4.2` + 宿主 Phase 4）**：
   - 升级 `@yitom/*` 至 `0.4.2`：修复流式 JSONL 首行匿名嵌套容器静默吞后续元素的 Bug，以及高卡片落地被动撑高 `scrollHeight` 在回合尾包窗口误冻结分页窗导致助手回复被裁出的竞态；流式解析升级为字符串感知的大括号平衡多行 JSON 对象提取器并自动转义字符串内原始换行（长 `SvgVisual` 与嵌套 `Grid` 可自然换行书写）；新增安全白名单内联矢量图 `SvgVisual`（支持 `{{expr}}` XML 安全转义 0ms 驱动、内部 `#id` 隔离与主题变量自动兜底）；`Stepper`/`Accordion`/`SvgVisual` 与全自带边框子节点的 `Grid` 宫格去除 `minimal` 轻壳双层边框；`Checklist`（≥3 项）内建进度条；`Card` 新增编辑风 `eyebrow`/`tags`/`tone` 与零样板点击展开 `detail`；`ReactArtifactCard` 移除占高 32px 的「交互界面已就绪」行并支持 `card`/`minimal`/`bare` 三档外壳与 `64px` 矮高度首帧 `html[data-chrome]` 注入；
   - 宿主接线与工具面治本：在 `document-tools.ts` / `present-guide.ts` / `present-result-builder.ts` 透传并校验 `chrome`/`initialHeight`（`64..640`），`montree_render_ui` 改为直接挂载 `@yitom/contracts` 单源 `buildGenUiInlinePrompt`（含 1 行 `state` 类型速查、内联 `children` 拍平与两条 3–4 行黄金范例）；启用通用 GenUI 且开启分层目录时从顶层工具列表隐藏冗余的 `montree_generate_diagram`（保留直调兼容与关闭 GenUI 时的阅读模式入口）；彻底移除静态 Skill / `AGENTS.md` / `SKILL.md` / MCP 工具描述中的百分比配额噪音，改为按意图单一正交路由并聚焦核心交互原语；补齐 `SvgVisual`/`Card` 的纯净 Markdown 导出、明暗三套 `--chart-1..5` 主题色与 `html[data-chrome="bare"]` 透明无边距样式。
@@ -1029,7 +1033,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.13...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.14...HEAD
+[0.5.14]: https://github.com/yitom486/montree/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/yitom486/montree/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/yitom486/montree/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/yitom486/montree/compare/v0.5.10...v0.5.11
