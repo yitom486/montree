@@ -62,18 +62,25 @@ describe('montree_docx tools', () => {
 })
 
 describe('montree_render_ui & montree_patch_ui', () => {
-  it('montree_render_ui exposes 34-component catalog description (32 builtin + 2 host), routes new cards to inline gen-ui first, and supports single-root nested specs', async () => {
+  it('montree_render_ui exposes 35-component inline catalog description (33 builtin + 2 host) with state cheat sheet & golden examples, and montree_present exposes chrome/initialHeight', async () => {
     const readSnapshot = vi.fn(async () => '')
     const renderUiTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_render_ui')!
     expect(renderUiTool.description).toContain('```gen-ui')
-    expect(renderUiTool.description).toContain('75%–85%')
-    expect(renderUiTool.description).toContain('可用组件目录（共 34 种）')
+    expect(renderUiTool.description).not.toContain('75%–85%')
+    expect(renderUiTool.description).toContain('可用组件目录（共 35 种）')
+    expect(renderUiTool.description).toContain('交互控件 state 值类型速查')
+    expect(renderUiTool.description).toContain('黄金范例 1')
+    expect(renderUiTool.description).toContain('SvgVisual')
     expect(renderUiTool.description).toContain('ActionChips')
     const presentTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_present')!
-    const presentProps = presentTool.inputSchema.properties as Record<string, { enum?: string[] }>
+    const presentProps = presentTool.inputSchema.properties as Record<string, { enum?: string[]; minimum?: number; maximum?: number }>
     expect(presentProps.kind?.enum).toEqual(['preset', 'chapter-comparison', 'html-artifact', 'react-artifact'])
+    expect(presentProps.chrome?.enum).toEqual(['card', 'minimal', 'bare'])
+    expect(presentProps.initialHeight?.minimum).toBe(64)
+    expect(presentProps.initialHeight?.maximum).toBe(640)
     expect(presentProps.ui).toBeUndefined()
     expect(presentTool.description).not.toContain('component-ui')
+    expect(presentTool.description).not.toContain('75%–85%')
     expect(renderUiTool.description).toContain('Callout')
     expect(renderUiTool.description).toContain('FlipCard')
     expect(renderUiTool.description).toContain('Math')

@@ -385,7 +385,6 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       expect(names.sort()).toEqual([
         'montree_capture_viewport',
         MONTREE_CODEMODE_TOOL_NAME,
-        'montree_generate_diagram',
         'montree_get_selection',
         'montree_patch_ui',
         'montree_present',
@@ -395,6 +394,7 @@ describe('montree_codemode QuickJS sandbox integration', () => {
         'montree_suggest_chapters',
         'montree_text_propose',
       ])
+      expect(names).not.toContain('montree_generate_diagram')
       expect(names).not.toContain('montree_text_edit')
       expect(names).not.toContain('montree_ppt_edit')
       expect(names).not.toContain('montree_table_edit')
@@ -541,6 +541,8 @@ describe('montree_codemode QuickJS sandbox integration', () => {
       expect(props.source).toBeUndefined()
       expect(props.css).toBeUndefined()
       expect(props.html).toBeUndefined()
+      expect(props.chrome).toBeUndefined()
+      expect(props.initialHeight).toBeUndefined()
       expect(props.ui).toBeUndefined()
     }
     // Original DOCUMENT_TOOLS remains untouched

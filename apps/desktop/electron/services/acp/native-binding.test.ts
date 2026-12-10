@@ -214,14 +214,17 @@ describe('native-binding 原生规则绑定', () => {
       'montree_get_selection',
       'ActionChips',
       'minimal',
-      '75–85%',
+      'SvgVisual',
+      'one clear orthogonal path',
     ]
     expect(anchors.length).toBeGreaterThanOrEqual(8)
     expect(md.length).toBeLessThanOrEqual(8500)
     expect(md).not.toContain('25 components')
     expect(md).not.toContain('component-ui')
+    expect(md).not.toContain('75–85%')
     expect(ts).not.toContain('25 components')
     expect(ts).not.toContain('component-ui')
+    expect(ts).not.toContain('75–85%')
     for (const a of anchors) {
       expect(md, `AGENTS.md 缺锚点: ${a}`).toContain(a)
       expect(ts, `static-skill 缺锚点: ${a}`).toContain(a)

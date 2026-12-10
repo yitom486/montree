@@ -60,7 +60,11 @@ const REACT_ARTIFACT_BASE_CSS =
   '.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;min-width:0}' +
   '.divider{height:1px;background:var(--border);border:0;margin:8px 0}' +
   '.btn-primary{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}.btn-ghost{background:transparent;border-color:transparent;color:var(--muted-fg)}.btn-ghost:hover{background:var(--muted);color:var(--fg);border-color:transparent}' +
-  '.badge,.pill{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:999px;padding:2px 8px;font-size:11px;color:var(--muted-fg);background:var(--surface)}'
+  '.badge,.pill{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:999px;padding:2px 8px;font-size:11px;color:var(--muted-fg);background:var(--surface)}' +
+  '.eyebrow{font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-fg)}' +
+  '.subtle-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;min-width:0}' +
+  '.stat-bar{height:6px;border-radius:999px;background:var(--muted);overflow:hidden}.stat-bar>i{display:block;height:100%;border-radius:999px;background:var(--primary)}' +
+  'html[data-chrome="bare"] body{padding:4px 2px;background:transparent}'
 
 /** 纯包装层（可单测）：运行库 + 编译产物 + 渲染确认信号组装为单文档内联脚本体 */
 export function buildReactWrapper(parts: { runtime: string; compiled: string; css: string }): string {

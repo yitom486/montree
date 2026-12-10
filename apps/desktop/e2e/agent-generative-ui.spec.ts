@@ -1116,4 +1116,97 @@ test.describe('生成式 UI 生产链路 G4', () => {
       await app.close()
     }
   })
+
+  test('GenUI v2 回归：顺序匿名容器不吞元素、SvgVisual XSS 拦截与 0ms 联动、Card 展开及 ReactArtifact bare 轻壳矮高度', async () => {
+    test.setTimeout(90_000)
+    const app = await launchBuiltApp({ ...MOCK_ENV, E2E_DOCUMENT_TOOLS: '1' })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      const panel = await openPanel(window)
+      const floating = window.getByTestId('floating-ai-hud')
+      if (await floating.isVisible()) await floating.getByTitle('停靠到侧栏').click()
+      await expect(panel).toBeVisible()
+      const sessionId = await connect(window)
+      const endpoint = (await app.evaluate(
+        async () => (globalThis as any).__montreeE2eMcpEndpoint(),
+      )) as McpEndpoint
+
+      // 1) 正文内联 ```gen-ui：首行匿名嵌套容器 + 后续匿名 Slider / SvgVisual / Checklist，验证不吞元素、XSS 拦截、0ms 滑块驱动 SVG 与 Card.detail 展开
+      const inlineFence = [
+        '先看一段动态矢量图解与零样板交互：',
+        '',
+        '```gen-ui',
+        '{"meta":{"title":"GenUI v2 实测卡"}}',
+        '{"state":{"pct":50,"todo":["a"]},"computed":{"barW":"pct * 2"}}',
+        '{"type":"Grid","props":{"columns":2},"children":[{"type":"Card","props":{"eyebrow":"01 · 原则","title":"零样板概念卡","tags":["Editorial"],"detail":"点开可见隐藏说明"}},{"type":"Metric","props":{"label":"实时宽度","value":"{{barW}}px"}}]}',
+        '{"type":"Slider","props":{"id":"pct","label":"调节比例","min":20,"max":100,"unit":"%"}}',
+        '{"type":"SvgVisual","props":{"title":"动态条形","caption":"安全清洗矢量图","svg":"<svg viewBox=\'0 0 220 40\' onload=\'window.__svgXss=1\'><script>window.__svgXss=2</script><rect data-role=\'bar\' x=\'0\' y=\'8\' width=\'{{barW}}\' height=\'20\' rx=\'4\' fill=\'var(--chart-1)\'/><text x=\'8\' y=\'22\' fill=\'var(--primary-foreground)\' font-size=\'11\'>{{pct}}%</text></svg>"}}',
+        '{"type":"Checklist","props":{"id":"todo","items":[{"id":"a","label":"第一项"},{"id":"b","label":"第二项"},{"id":"c","label":"第三项"}]}}',
+        '```',
+      ].join('\n')
+
+      await prompt(window, sessionId, `echo-md:${inlineFence}`)
+      const card = panel.getByTestId('gen-ui-card').filter({ hasText: 'GenUI v2 实测卡' })
+      await expect(card).toBeVisible({ timeout: 15_000 })
+      // 匿名 Grid 之后的 Slider、SvgVisual、Checklist 全部保留
+      await expect(card.getByTestId('gen-ui-card-block')).toContainText('01 · 原则')
+      await expect(card.getByTestId('gen-ui-checklist-progress')).toBeVisible()
+      await expect(card.getByTestId('gen-ui-svg-canvas')).toBeVisible()
+
+      // Card detail 默认折叠、点击展开
+      await expect(card.getByTestId('gen-ui-card-detail')).toHaveCount(0)
+      await card.getByTestId('gen-ui-card-detail-toggle').click()
+      await expect(card.getByTestId('gen-ui-card-detail')).toContainText('点开可见隐藏说明')
+
+      // SvgVisual 拦截 <script> 与 onload，且初始宽度为 100
+      const svgHtmlBefore = await card.getByTestId('gen-ui-svg-canvas').innerHTML()
+      expect(svgHtmlBefore).toContain('width="100"')
+      expect(svgHtmlBefore).not.toContain('<script')
+      expect(svgHtmlBefore).not.toContain('onload')
+      expect(await window.evaluate(() => (window as any).__svgXss ?? null)).toBeNull()
+
+      // 拖动 Slider 0ms 更新 SVG 矩形宽度（80 * 2 = 160）
+      await card.locator('input[type="range"]').fill('80')
+      await expect.poll(async () => card.getByTestId('gen-ui-svg-canvas').innerHTML()).toContain('width="160"')
+
+      // 2) ReactArtifact bare 无壳模式 + initialHeight 88：无厚重标题栏、无“交互界面已就绪”、首帧 data-chrome="bare" 且可正常交互
+      const bareRes = await mcpCall(window, endpoint, 'montree_present', {
+        kind: 'react-artifact',
+        title: '无壳矮微件',
+        chrome: 'bare',
+        initialHeight: 88,
+        source: `
+          import { useState } from 'react'
+          export default function App() {
+            const [n, setN] = useState(0)
+            return (
+              <div className="row">
+                <span className="eyebrow">INLINE</span>
+                <button className="btn-primary" onClick={() => setN((v) => v + 1)}>轻点：{n}</button>
+              </div>
+            )
+          }
+        `,
+      })
+      expect(bareRes.result.isError ?? false).toBe(false)
+      await prompt(window, sessionId, `present-raw-echo:${JSON.stringify(bareRes.result)}`)
+
+      const bareCard = panel.locator('[data-testid="react-artifact-card"][data-chrome="bare"]')
+      await expect(bareCard).toHaveAttribute('data-build-status', 'ready', { timeout: 20_000 })
+      await expect(bareCard.getByTestId('react-artifact-header')).toHaveCount(0)
+      await expect(bareCard.getByText('交互界面已就绪')).toHaveCount(0)
+      const bareIframe = bareCard.locator('iframe[data-testid="react-inline-frame"]')
+      expect(await bareIframe.getAttribute('srcdoc')).toContain('<html data-chrome="bare">')
+      const bareBox = await bareIframe.boundingBox()
+      expect(bareBox?.height ?? 999).toBeLessThan(120)
+
+      const bareFrame = bareCard.frameLocator('iframe[data-testid="react-inline-frame"]')
+      await settleFrame(window, bareIframe)
+      await bareFrame.getByRole('button', { name: '轻点：0' }).click()
+      await expect(bareFrame.getByRole('button', { name: '轻点：1' })).toBeVisible({ timeout: 10_000 })
+    } finally {
+      await app.close()
+    }
+  })
 })

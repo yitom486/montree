@@ -553,3 +553,36 @@ describe('stripHostileHtmlHead', () => {
     expect(stripHostileHtmlHead('<meta name="viewport" content="width=1">ok')).toBe('ok')
   })
 })
+
+describe('artifact chrome & initialHeight forwarding', () => {
+  it('forwards and clamps chrome / initialHeight on html-artifact and distinguishes IDs by chrome', async () => {
+    const bareJson = await buildPresentResult({
+      kind: 'html-artifact',
+      title: '轻量 HTML 微件',
+      html: '<p>compact</p>',
+      chrome: 'bare',
+      initialHeight: 32,
+    })
+    const bare = parsePresentResult(bareJson)
+    expect(bare?.kind).toBe('html-artifact')
+    if (bare?.kind === 'html-artifact') {
+      expect(bare.chrome).toBe('bare')
+      expect(bare.initialHeight).toBe(64)
+    }
+
+    const cardJson = await buildPresentResult({
+      kind: 'html-artifact',
+      title: '轻量 HTML 微件',
+      html: '<p>compact</p>',
+      chrome: 'card',
+      initialHeight: 999,
+    })
+    const card = parsePresentResult(cardJson)
+    expect(card?.kind).toBe('html-artifact')
+    if (card?.kind === 'html-artifact') {
+      expect(card.chrome).toBe('card')
+      expect(card.initialHeight).toBe(640)
+      expect(card.id).not.toBe(bare?.id)
+    }
+  })
+})

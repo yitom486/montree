@@ -296,17 +296,21 @@ function buildArtifact(args: Record<string, unknown>, title: string): string {
   const cleaned = stripHostileHtmlHead(html)
   const summary = optionalSummary(args.summary)
   const bound = optionalArtifactFingerprint()
-  const result: MontreePresentResult = {
+  const chromeKey = typeof args.chrome === 'string' && args.chrome.trim() ? `|chrome:${args.chrome.trim()}` : ''
+  const result = parsePresentResult({
     schemaVersion: 1,
     kind: 'html-artifact',
-    id: presentResultId('html-artifact', `${bound.fingerprint ?? ''}${title}${cleaned}${args.inline === true ? '|inline' : ''}`),
+    id: presentResultId('html-artifact', `${bound.fingerprint ?? ''}${title}${cleaned}${args.inline === true ? '|inline' : ''}${chromeKey}`),
     title,
     ...(summary !== undefined ? { summary } : {}),
     ...(bound.fingerprint !== undefined ? { documentFingerprint: bound.fingerprint } : {}),
     ...(bound.label !== undefined ? { documentLabel: bound.label } : {}),
     html: cleaned,
     ...(args.inline === true ? { inline: true } : {}),
-  }
+    ...(args.chrome !== undefined ? { chrome: args.chrome } : {}),
+    ...(args.initialHeight !== undefined ? { initialHeight: args.initialHeight } : {}),
+  })
+  if (!result || result.kind !== 'html-artifact') fail('html-artifact 参数非法')
   return finalizePresentResult(result)
 }
 
@@ -420,9 +424,15 @@ export async function buildPresentResult(args: Record<string, unknown>): Promise
   if (kind === 'component-ui') return buildComponentUi(args, title)
   if (kind === 'react-artifact') {
     const bound = optionalArtifactFingerprint()
+    const chromeRaw = typeof args.chrome === 'string' && args.chrome.trim() ? args.chrome.trim() : undefined
+    const idParts = chromeRaw
+      ? [bound.fingerprint, title, args.source, args.css, chromeRaw]
+      : [bound.fingerprint, title, args.source, args.css]
     const result = parsePresentResult({ schemaVersion: 1, kind, title, source: args.source, css: args.css,
-      id: presentResultId(kind, JSON.stringify([bound.fingerprint, title, args.source, args.css])),
-      summary: optionalSummary(args.summary), documentFingerprint: bound.fingerprint, documentLabel: bound.label })
+      id: presentResultId(kind, JSON.stringify(idParts)),
+      summary: optionalSummary(args.summary), documentFingerprint: bound.fingerprint, documentLabel: bound.label,
+      ...(args.chrome !== undefined ? { chrome: args.chrome } : {}),
+      ...(args.initialHeight !== undefined ? { initialHeight: args.initialHeight } : {}) })
     if (!result || result.kind !== 'react-artifact') fail('React 源码须非空且 ≤96KiB，CSS ≤16KiB')
     const { compileReactArtifact } = await import('@/api/react-artifact-api')
     const compiled = await compileReactArtifact(result.source, result.css)

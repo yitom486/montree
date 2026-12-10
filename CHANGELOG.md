@@ -6,6 +6,9 @@
 
 ## [未发布]
 
+- **Generative UI v2 全栈升级与正交路由瘦身（`@yitom/*@0.4.1` + 宿主 Phase 4）**：
+  - 升级 `@yitom/*` 至 `0.4.1`：修复流式 JSONL 首行匿名嵌套容器静默吞后续元素的 Bug，以及高卡片落地被动撑高 `scrollHeight` 在回合尾包窗口误冻结分页窗导致助手回复被裁出的竞态；新增安全白名单内联矢量图 `SvgVisual`（支持 `{{expr}}` XML 安全转义 0ms 驱动、内部 `#id` 隔离与主题变量自动兜底）；`Stepper`/`Accordion`/`SvgVisual` 去除 `minimal` 轻壳双层边框；`Checklist`（≥3 项）内建进度条；`Card` 新增编辑风 `eyebrow`/`tags`/`tone` 与零样板点击展开 `detail`；`ReactArtifactCard` 移除占高 32px 的「交互界面已就绪」行并支持 `card`/`minimal`/`bare` 三档外壳与 `64px` 矮高度首帧 `html[data-chrome]` 注入；
+  - 宿主接线与工具面治本：在 `document-tools.ts` / `present-guide.ts` / `present-result-builder.ts` 透传并校验 `chrome`/`initialHeight`（`64..640`），`montree_render_ui` 改为直接挂载 `@yitom/contracts` 单源 `buildGenUiInlinePrompt`（含 1 行 `state` 类型速查、内联 `children` 拍平与两条 3–4 行黄金范例）；启用通用 GenUI 且开启分层目录时从顶层工具列表隐藏冗余的 `montree_generate_diagram`（保留直调兼容与关闭 GenUI 时的阅读模式入口）；彻底移除静态 Skill / `AGENTS.md` / `SKILL.md` / MCP 工具描述中的百分比配额噪音，改为按意图单一正交路由并聚焦核心交互原语；补齐 `SvgVisual`/`Card` 的纯净 Markdown 导出、明暗三套 `--chart-1..5` 主题色与 `html[data-chrome="bare"]` 透明无边距样式。
 - **修复后台空闲回收断连通知与会话错误区分，并优化 GenUI 交互组件选型引导**：
   - 修复多运行时保活池在 30 分钟空闲/LRU 自动回收时因提前设置 `context.closed` 吞掉 `disconnected` 状态通知、导致前端停留在假「已连接」态并在下次发消息时误报「该 Agent 会话不属于当前窗口」的问题；离线/回收后统一返回 `ACP_NOT_CONNECTED` 并显式透传 `runtimeId`，不再为空槽新建上下文；
   - 优化 `MONTREE_STATIC_SKILL`、`AGENTS.md` 与 `montree-render/SKILL.md` 的 GenUI 选型指引，明确反对单一静态 `Table`/`Compare` 套壳，补充扁平顺序 JSONL 的 `Segmented + visibleWhen` 多视角交互示范与按意图选组件映射。

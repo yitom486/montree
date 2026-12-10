@@ -155,6 +155,7 @@ Fast Path 进行中，若出现以下迹象，**立即停止继续试错**，向
 ## 计划
 
 - 准则与架构 → 本文件 + `.cursor/rules/`
+- **Generative UI v2 宿主侧优化方案（已随 `@yitom/*@0.4.1` 完成落地）** → [`docs/internal/gen-ui-v2-host-plan.md`](./docs/internal/gen-ui-v2-host-plan.md)（已完成 `@yitom/*@0.4.1` 升级、`SvgVisual`/`Card` Markdown 降级导出、`document-tools.ts` 接入 `buildGenUiInlinePrompt` 黄金范例与 `chrome`/`initialHeight` 透传、开启 GenUI 时隐藏顶层冗余 `montree_generate_diagram`、去百分比配额单一正交路由、明暗主题 `--chart-1..5` 与无壳 iframe CSS 及 E2E 回归；SDK 侧 Phases 1–3 单一真相源见 `montree-chat/docs/gen-ui-v2-plan.md`）
 - 可执行清单 → 本地 `.plan/*.md`（gitignore，勿提交）
 - 不擅自新建计划文件；优先追加现有路线图
 - 执行总序 → `.plan/00-roadmap.md`：UI 联动先行，落库紧随，库能力收尾；

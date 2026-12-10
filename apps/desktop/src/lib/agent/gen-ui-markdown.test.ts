@@ -261,4 +261,45 @@ describe('buildMarkdownFromGenUi', () => {
     expect(md).toContain('- **当前视角**: intuition')
     expect(md).not.toContain('举个例子')
   })
+
+  it('falls back SvgVisual to clean title/caption placeholder without raw svg tags and exports Card editorial metadata', () => {
+    const ui = makeGenUi({
+      title: '矢量与概念卡',
+      summary: undefined,
+      spec: {
+        root: 'root',
+        state: { pct: 60 },
+        elements: {
+          root: { type: 'Stack', children: ['vis', 'card'] },
+          vis: {
+            type: 'SvgVisual',
+            props: {
+              title: '当前占比 {{pct}}%',
+              caption: '仅导出文字说明不污染笔记',
+              svg: "<svg viewBox='0 0 100 40'><rect width='{{pct}}' height='40'/></svg>",
+            },
+          },
+          card: {
+            type: 'Card',
+            props: {
+              eyebrow: '01 · 原则',
+              title: '单一正交路径',
+              description: '避免多路内耗',
+              tags: ['流式', '零往返'],
+              detail: '常规图解统一走内联 gen-ui。',
+            },
+          },
+        },
+      },
+    })
+    const md = buildMarkdownFromGenUi(ui)
+    expect(md).toContain('## 当前占比 60%')
+    expect(md).toContain('[矢量图解：当前占比 60%]')
+    expect(md).toContain('*仅导出文字说明不污染笔记*')
+    expect(md).not.toContain('<svg')
+    expect(md).not.toContain('<rect')
+    expect(md).toContain('## 01 · 原则 · 单一正交路径')
+    expect(md).toContain('标签：`流式` `零往返`')
+    expect(md).toContain('常规图解统一走内联 gen-ui。')
+  })
 })

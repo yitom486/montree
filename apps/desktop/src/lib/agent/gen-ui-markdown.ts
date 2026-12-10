@@ -109,10 +109,21 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
 
       case 'Card': {
         const parts: string[] = []
+        const eyebrow = rStr(props.eyebrow, scope).trim()
         const title = rStr(props.title, scope).trim()
         const desc = rStr(props.description, scope).trim()
-        if (title) parts.push(heading(headingLevel, title))
+        const detail = rStr(props.detail, scope).trim()
+        const tags = Array.isArray(props.tags)
+          ? props.tags.map((item) => rStr(item, scope).trim()).filter(Boolean)
+          : []
+        if (title) {
+          parts.push(heading(headingLevel, eyebrow ? `${eyebrow} · ${title}` : title))
+        } else if (eyebrow) {
+          parts.push(`*${eyebrow}*`)
+        }
         if (desc) parts.push(desc)
+        if (tags.length > 0) parts.push(`标签：${tags.map((tag) => `\`${tag}\``).join(' ')}`)
+        if (detail) parts.push(detail)
         const childHeading = title ? headingLevel + 1 : headingLevel
         parts.push(...renderChildren(el.children, ctx, childHeading))
         return parts.join('\n\n')
@@ -494,6 +505,18 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
         const parts: string[] = []
         if (title) parts.push(heading(headingLevel, title))
         parts.push(`\`\`\`mermaid\n${cleanCode}\n\`\`\``)
+        if (caption) parts.push(`*${caption}*`)
+        return parts.join('\n\n')
+      }
+
+      case 'SvgVisual': {
+        const rawSvg = rStr(props.svg ?? props.code ?? props.markup ?? props.content, scope).trim()
+        const title = rStr(props.title, scope).trim()
+        const caption = rStr(props.caption, scope).trim()
+        if (!rawSvg && !title && !caption) return ''
+        const parts: string[] = []
+        if (title) parts.push(heading(headingLevel, title))
+        parts.push(title ? `[矢量图解：${title}]` : '[矢量图解]')
         if (caption) parts.push(`*${caption}*`)
         return parts.join('\n\n')
       }

@@ -64,6 +64,8 @@ const DOCX_WRITE_TOOLS = new Set([
 ])
 
 const GENERATIVE_UI_ONLY_TOOLS = new Set(['montree_render_ui', 'montree_patch_ui'])
+/** 启用通用生成式 UI 且走分层工具目录时，隐藏历史冗余的 Mermaid 图工具（直调 tools/call 与关闭 GenUI 时的阅读模式仍保持兼容）。 */
+const GENUI_ON_SUPERSEDED_TOP_LEVEL_TOOLS = new Set(['montree_generate_diagram'])
 const GENERATIVE_UI_PRESENT_KINDS = new Set(['react-artifact', 'html-artifact'])
 const READING_ONLY_PRESENT_DESCRIPTION = '在聊天中呈现阅读专属预设卡片或参数化图解（纯展示、不改文件）。支持：1) kind="preset"：书籍原文对照/导览/测验（chapter-comparison / citation-guide / reading-quiz）及参数化 SVG 图解（preset="diagram"，先按需读 montree_diagram_guide）；2) kind="chapter-comparison"（2–6 个已读章节多维度对比）。成功后可用独立 ```montree-present 围栏仅写返回 id 嵌入正文段落之间（未写围栏也会自动附着到本回合主回答）。'
 
@@ -79,7 +81,14 @@ export function isGenerativeUiBlockedCall(name: string, args?: Record<string, un
 
 function narrowPresentToolForReadingOnly(tool: InkdownMcpToolDefinition): InkdownMcpToolDefinition {
   const rawSchema = tool.inputSchema as { properties?: Record<string, unknown>; [key: string]: unknown }
-  const { source: _source, css: _css, html: _html, ...restProperties } = rawSchema.properties ?? {}
+  const {
+    source: _source,
+    css: _css,
+    html: _html,
+    chrome: _chrome,
+    initialHeight: _initialHeight,
+    ...restProperties
+  } = rawSchema.properties ?? {}
   return {
     ...tool,
     title: '呈现阅读预设卡片或图解',
@@ -263,7 +272,12 @@ export function createMontreeToolCatalog(
   }
   return {
     tools: [
-      ...activeDefs.filter(tool => !deferred.has(tool.name) && isTopLevelToolVisibleForProfile(tool.name, documentProfile)),
+      ...activeDefs.filter(
+        tool =>
+          !deferred.has(tool.name) &&
+          !(generativeUiEnabled && GENUI_ON_SUPERSEDED_TOP_LEVEL_TOOLS.has(tool.name)) &&
+          isTopLevelToolVisibleForProfile(tool.name, documentProfile),
+      ),
       codemode,
     ],
     codemode,

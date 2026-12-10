@@ -41,14 +41,14 @@ export interface MontreeMcpPromptDefinition {
 }
 
 const COMMON_PRESENT_RULES = [
-  '【montree_present 通用契约与选型边界】',
+  '【montree_present 通用契约与正交边界】',
   '- 只做聊天内展示声明，不写文件、不改文档；同一输入重放得到同一 id；参数非法或超限整单拒绝。',
-  '- 选型边界：日常 75%–85% 的可视化、对比、步骤、公式调参、图表与即时测验，请优先用正文内联 ```gen-ui JSONL 围栏（流式零往返，支持 34 种声明式组件）；仅在需要离线自定义交互/动画（react-artifact / html-artifact，约 10%–15%）或书内原文校验/跳转定位预设（preset，约 5%–10%）时调用 montree_present。',
+  '- 唯一首选路径：常规结构化展示、对比、步骤、公式调参、图表、Mermaid 图解、静态/参数联动矢量示意图（`SvgVisual`）与端侧自测，一律走正文内联 ```gen-ui JSONL 围栏（流式零往返，共 35 种声明式组件）；仅在需要自由 JS 动画/画布沙盘（`react-artifact` / `html-artifact`）或阅读器原文校验/跳转定位模板（`preset`）时调用 `montree_present`。',
   '- 成功返回后，可在同一回合正文中用独立围栏 ```montree-present 嵌入该结果：围栏正文只写返回的 id，每个结果仅引用一次；未引用的结果保持独立卡片；围栏语法仅限聊天，非 Markdown 正文格式。',
 ].join('\n')
 
 const PRESET_GUIDE = [
-  '## 1. kind="preset"（阅读器强绑定固定模板，约 5%–10%；关闭通用生成式 UI 时仍可用）',
+  '## 1. kind="preset"（阅读器强绑定固定模板；关闭通用生成式 UI 时仍可用）',
   '- `preset="diagram"`：先调用 `montree_diagram_guide` 读取目标图表规范，再传 `diagramType`（flowchart/sequence/architecture/mindmap/swimlane/timeline/fishbone/cycle/er）与 `nodes`/`edges` 纯参数（泳道图需 `lanes`，时间线可带 `when`，ER 需 `fields` 与两端基数），返回聊天内联可缩放 SVG。普通 Mermaid 图优先用内联 ```gen-ui 的 `Diagram` 或普通 ```mermaid。',
   '- `preset="chapter-comparison"`：多章对比（2–6 个已读章节），传 `chapters` 与 `items`（规范同 `kind="chapter-comparison"`），自动校验章节原文并提供跳转定位。',
   '- `preset="citation-guide"`：引文导览（1–6 个已读章节），传 `citations: [{ label, chapterKey, excerpt, note? }]`；会核对章节原文并提供正文定位与“继续分析”入口。',
@@ -63,17 +63,17 @@ const CHAPTER_COMPARISON_GUIDE = [
 ].join('\n')
 
 const HTML_ARTIFACT_GUIDE = [
-  '## 3. kind="html-artifact"（离线单文件 HTML/SVG/Canvas 小应用，非流式，约 10%–15% 与 react-artifact 共享）',
-  '- 适用边界：仅当 34 种声明式 GenUI 组件无法表达时使用（如自定义 Canvas/SVG 动画、自由画布、原生 HTML 交互演示）；常规图表、表单与对比请优先用内联 ```gen-ui。',
-  '- `html`：完整单文件 HTML 源码，UTF-8 编码不超过 96 KiB。',
+  '## 3. kind="html-artifact"（离线单文件 HTML/Canvas 兜底沙箱，非流式）',
+  '- 适用边界：仅当 35 种声明式 GenUI 组件（含 `SvgVisual`）无法表达时使用（如自定义 Canvas 动画、自由画布、原生 HTML 交互演示）；常规矢量示意与图表一律走内联 ```gen-ui。',
+  '- `html`：完整单文件 HTML 源码，UTF-8 编码不超过 96 KiB；可选 `chrome`（`"bare" | "minimal" | "card"`）与 `initialHeight`（`64–640` px）。',
   '- 严格离线隔离：不得包含外链脚本/样式/图片（CDN/远程 URL）、不得读取本地文件、不得依赖网络请求。',
 ].join('\n')
 
 const REACT_ARTIFACT_GUIDE = [
-  '## 4. kind="react-artifact"（单文件离线 React 交互组件，非流式，约 10%–15% 与 html-artifact 共享）',
-  '- 适用边界：仅当 34 种声明式 GenUI 组件无法表达时升级使用（如算法/物理连续动画模拟、拖拽/自由画布、多面板复杂联动沙盘）；能用声明式组件清晰表达的不要手写 React 源码。',
-  '- `source`：单文件 JSX/TSX，须 `export default` 一个函数组件，UTF-8 不超过 96 KiB；可选 `css`（纯 CSS ≤ 16 KiB）。',
-  '- 运行环境预置 `react`、`react/jsx-runtime`、`react-dom/client` 与 `lucide-react` 常用图标；内置跟随浅色/深色/护眼主题的 CSS 变量（`--bg`/`--fg`/`--surface`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--accent`/`--accent-fg`/`--success`/`--warning`/`--danger`/`--chart-1..5`）及窄屏自适应基础样式（`.stack`/`.row`/`.grid-2`/`.card`/`.kpi`/`.divider`/`.btn-primary`/`.btn-ghost`/`.badge`/`.pill`/`.table-wrap`）；无 CDN/网络、无文件系统/宿主直接 API；编译或缺少默认导出会返回带「修正提示」的错误信息供当轮自愈。',
+  '## 4. kind="react-artifact"（单文件离线 React 交互微件/沙盘，非流式）',
+  '- 适用边界：仅当 35 种声明式 GenUI 组件（含 `SvgVisual`）无法表达时升级使用（如算法/物理连续动画模拟、拖拽/自由画布、多面板复杂联动沙盘）；能用声明式组件清晰表达的不要手写 React 源码。',
+  '- `source`：单文件 JSX/TSX，须 `export default` 一个函数组件，UTF-8 不超过 96 KiB；可选 `css`（纯 CSS ≤ 16 KiB）、`chrome`（`"bare"` 无框无缝嵌正文 / `"minimal"` 单行轻壳+hover 动作 / `"card"` 完整卡片头，信息类小微件推荐 `"bare"` 或 `"minimal"`）与 `initialHeight`（`64–640` px，避免矮微件出现空白跳变）。',
+  '- 运行环境预置 `react`、`react/jsx-runtime`、`react-dom/client` 与 `lucide-react` 常用图标；内置跟随浅色/深色/护眼主题的 CSS 变量（`--bg`/`--fg`/`--surface`/`--card`/`--muted`/`--muted-fg`/`--border`/`--primary`/`--primary-fg`/`--accent`/`--accent-fg`/`--success`/`--warning`/`--danger`/`--chart-1..5`）、窄屏自适应与编辑风基础样式（`.stack`/`.row`/`.grid-2`/`.card`/`.subtle-card`/`.eyebrow`/`.stat-bar`/`.kpi`/`.divider`/`.btn-primary`/`.btn-ghost`/`.badge`/`.pill`/`.table-wrap`，且 `bare` 模式下自动透明背景与紧凑边距）；无 CDN/网络、无文件系统/宿主直接 API；编译或缺少默认导出会返回带「修正提示」的错误信息供当轮自愈。',
   '- 若需与宿主或当前会话交互，可在用户触发的事件处理器中调用 `window.montreeArtifact`：`requestAnalysis(text)`（预填待确认追问，≤ 1536 UTF-8 字节）、`hostAction(action, payload?)`（支持 `copy` / `toast` / `open-link` / `locate`({ excerpt, chapterKey?, chapterLabel?, flatIndex? }) / `insert-markdown`({ markdown }) / `save-card`({ title?, summary?, markdown, tags? })）、`callTool(toolName, args?)`（受控只读白名单：`montree_read` / `montree_get_selection` / `montree_list_marks` / `montree_inspect_content` / `montree_focused` / `montree_text_read` / `montree_table_read` / `montree_docx_read` / `montree_ppt_read`，拒绝任何写/终端工具）、`updateModelContext({ state?, summary? })`（上报轻量交互状态供后续回合可见）、`openLink(url)`（通过宿主打开外链）。',
 ].join('\n')
 
