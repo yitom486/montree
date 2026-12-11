@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.17] - 2026-12-11
+
 - **HTML 审阅与保存闭环、上下文水位 M 单位与防溢出、ACP v1 会话管理补全**：
   - **HTML 审阅与保存完整打通**：`EditorWorkspaceMain` 用 `<ProposalReviewLayout>` 包裹 `HtmlViewer`（补齐 AI 修改建议顶栏接受/拒绝与右侧审阅面板，收到新建议且在纯预览模式时自动切分屏对照）；`HtmlViewer` 工具栏新增显式「保存」按钮并在预览 iframe 桥接转发 `Ctrl/Cmd+S`；`useFileOperations` 将 `html` 纳入 `isSourceDocument`，补齐自动保存、草稿恢复与 `.html` 另存为；
   - **上下文水位彻底治理**：统一 `>= 1,000,000` tokens 的 `M` 单位格式化（不再显示 `1048.6k`）；未收到流式 `usage_update` 且 `PromptResponse.usage` 累计 `totalTokens` 超过窗口上限时不再写入假 `100%` 爆红水位；顶栏上下文提示只展示当前单次喂给模型的窗口占用（及费用），彻底避免多步累计值造成干扰；
@@ -1070,7 +1074,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.16...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.17...HEAD
+[0.5.17]: https://github.com/yitom486/montree/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/yitom486/montree/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/yitom486/montree/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/yitom486/montree/compare/v0.5.13...v0.5.14
