@@ -19,15 +19,25 @@ import type {
 import type { ChatScrollState } from './chat-slice'
 
 export interface AcpProviderNoticeState {
-  kind: 'quota' | 'retry' | 'warning' | 'info' | 'plan'
+  kind: 'quota' | 'retry' | 'warning' | 'info' | 'plan' | 'error'
   message: string
   resetsAt?: string
+  action?: { kind: 'continue'; label: string }
   receivedAt: number
+}
+
+export interface AcpCompactionState {
+  compactionId?: string
+  status: 'in_progress' | 'completed' | 'failed' | 'cancelled'
+  summaryText?: string
+  error?: string
+  updatedAt: number
 }
 
 export interface AcpSubagentState {
   agentId: string
-  state: 'running' | 'completed' | 'failed' | 'cancelled'
+  sessionId?: string
+  state: 'running' | 'completed' | 'failed' | 'cancelled' | 'requires_action'
   label?: string
   summary?: string
   error?: string
@@ -73,6 +83,7 @@ export interface AcpRuntimeSessionView {
   rewindSupported: boolean
   quotaSupported: boolean
   providerNotice: AcpProviderNoticeState | null
+  compactionState: AcpCompactionState | null
   activeSubagents: AcpSubagentState[]
   threadGoal: string | null
   sessionPromptMode: AcpPromptMode
@@ -101,6 +112,7 @@ export function createEmptyRuntimeSessionView(runtimeId: string): AcpRuntimeSess
     rewindSupported: false,
     quotaSupported: false,
     providerNotice: null,
+    compactionState: null,
     activeSubagents: [],
     threadGoal: null,
     sessionPromptMode: 'compatibility',
@@ -131,6 +143,7 @@ export function projectRuntimeView(
     rewindSupported: view.rewindSupported,
     quotaSupported: view.quotaSupported,
     providerNotice: view.providerNotice,
+    compactionState: view.compactionState,
     activeSubagents: view.activeSubagents,
     threadGoal: view.threadGoal,
     sessionPromptMode: view.sessionPromptMode,
@@ -181,8 +194,12 @@ export interface AcpUiStore {
   runtimeStates: Record<string, AcpRuntimeSessionView>
   /** 各线程并发运行态（不持久化）；顶层 `prompting` 为 `activeThreadId` 的实时投影 */
   promptingByThread: Record<string, boolean>
-  /** 各线程待审批工具权限（不持久化）；顶层 `pendingPermission` 为当前视图投影 */
+  /** 各线程待审批工具权限（当前选中项投影，保持向后兼容）；顶层 `pendingPermission` 为当前视图投影 */
   pendingPermissionsByThread: Record<string, AcpPendingPermission>
+  /** 各线程完整待审批工具权限队列（支持同线程并发多个审批请求排队，互不覆盖） */
+  pendingPermissionQueuesByThread: Record<string, AcpPendingPermission[]>
+  /** 各线程当前展示的审批请求队列索引 */
+  activePermissionIndexByThread: Record<string, number>
   /** 各 `(runtimeId, sessionId)` 已消费的最大主进程事件序号，用于防重与重放游标（不持久化） */
   lastSeenSeqBySession: Record<string, number>
   status: AcpConnectionStatus
@@ -210,6 +227,7 @@ export interface AcpUiStore {
   quotaSupported: boolean
   /** 瞬态运行时状态条信号（不持久化，断线/切运行时/新会话清空）。 */
   providerNotice: AcpProviderNoticeState | null
+  compactionState: AcpCompactionState | null
   activeSubagents: AcpSubagentState[]
   threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效） */
@@ -335,6 +353,8 @@ export interface AcpUiStore {
   ) => void
   setProviderNotice: (notice: AcpProviderNoticeState | null, runtimeId?: string) => void
   dismissProviderNotice: (runtimeId?: string) => void
+  setCompactionState: (compaction: AcpCompactionState | null, runtimeId?: string) => void
+  appendCompactionSummaryChunk: (text: string, compactionId?: string, runtimeId?: string) => void
   upsertSubagent: (entry: AcpSubagentState, runtimeId?: string) => void
   clearCompletedSubagents: (runtimeId?: string) => void
   setThreadGoal: (goal: string | null, runtimeId?: string) => void
@@ -346,7 +366,11 @@ export interface AcpUiStore {
     opts?: { persist?: boolean },
   ) => boolean
   commitSessionSeq: (runtimeId: string, sessionId: string, seq: number) => void
-  forkActiveThread: (forkedSessionId: string, configOptions?: AcpConfigOption[]) => string
+  forkActiveThread: (
+    forkedSessionId: string,
+    configOptions?: AcpConfigOption[],
+    upToMessageId?: string,
+  ) => string
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
@@ -358,6 +382,8 @@ export interface AcpUiStore {
     value: string | boolean,
   ) => void
   setPendingPermission: (pending: AcpPendingPermission | null, threadId?: string) => void
+  selectPendingPermissionIndex: (index: number, threadId?: string) => void
+  stepPendingPermission: (delta: -1 | 1, threadId?: string) => void
   /** 把 permission 请求里的 toolCall 写入时间线，保证审批卡能挂上工具气泡 */
   ingestPermissionRequest: (pending: AcpPendingPermission, threadId?: string) => void
   clearPendingPermission: (
@@ -507,6 +533,7 @@ export function getRuntimeSessionView(
     | 'rewindSupported'
     | 'quotaSupported'
     | 'providerNotice'
+    | 'compactionState'
     | 'activeSubagents'
     | 'threadGoal'
     | 'sessionPromptMode'
@@ -539,6 +566,7 @@ export function getRuntimeSessionView(
       rewindSupported: state.rewindSupported,
       quotaSupported: state.quotaSupported,
       providerNotice: state.providerNotice,
+      compactionState: state.compactionState,
       activeSubagents: state.activeSubagents,
       threadGoal: state.threadGoal,
       sessionPromptMode: state.sessionPromptMode,

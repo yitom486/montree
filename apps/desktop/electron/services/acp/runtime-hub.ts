@@ -4,8 +4,8 @@
  * 职责：
  * - 按 `(scopeId, runtimeId)` 维护并存的运行时槽位；
  * - 跟踪最近活跃时间，提供 LRU 数量上限与空闲超时回收；
- * - 硬不变量：处于运行中（running / connecting / awaiting_auth / awaiting_permission）的
- *   槽位绝不因 LRU 或空闲回收被驱逐。
+ * - 硬不变量：处于运行中（running / connecting / awaiting_auth / awaiting_permission）或
+ *   受保护（如当前窗口前台选中的活跃运行时）的槽位绝不因 LRU 或空闲回收被驱逐。
  */
 
 export const DEFAULT_MAX_LIVE_RUNTIMES = 5
@@ -28,6 +28,8 @@ export interface RuntimeHubOptions<THandle = unknown> {
   sweepIntervalMs?: number
   now?: () => number
   isBusy: (slot: RuntimeHubSlot<THandle>) => boolean
+  /** 可选保护谓词（如当前窗口前台选中的运行时）：返回 true 时不因自动闲置或 LRU 被回收。 */
+  isProtected?: (slot: RuntimeHubSlot<THandle>, reason: 'idle' | 'lru') => boolean
   onEvict: (slot: RuntimeHubSlot<THandle>, reason: RuntimeEvictReason) => Promise<void> | void
 }
 
@@ -36,6 +38,7 @@ export class AcpRuntimeHub<THandle = unknown> {
   readonly idleTtlMs: number
   private readonly now: () => number
   private readonly isBusy: (slot: RuntimeHubSlot<THandle>) => boolean
+  private readonly isProtected?: (slot: RuntimeHubSlot<THandle>, reason: 'idle' | 'lru') => boolean
   private readonly onEvict: (slot: RuntimeHubSlot<THandle>, reason: RuntimeEvictReason) => Promise<void> | void
   private readonly scopes = new Map<string, Map<string, RuntimeHubSlot<THandle>>>()
   private sweepTimer: ReturnType<typeof setInterval> | null = null
@@ -45,6 +48,7 @@ export class AcpRuntimeHub<THandle = unknown> {
     this.idleTtlMs = Math.max(1_000, Math.floor(options.idleTtlMs ?? DEFAULT_IDLE_TTL_MS))
     this.now = options.now ?? (() => Date.now())
     this.isBusy = options.isBusy
+    this.isProtected = options.isProtected
     this.onEvict = options.onEvict
 
     const intervalMs = options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS
@@ -123,7 +127,7 @@ export class AcpRuntimeHub<THandle = unknown> {
     if (!scope || scope.size <= this.maxLiveRuntimes) return []
 
     const candidates = [...scope.values()]
-      .filter((slot) => slot.runtimeId !== protectRuntimeId && !this.isBusy(slot))
+      .filter((slot) => slot.runtimeId !== protectRuntimeId && !this.isBusy(slot) && !this.isProtected?.(slot, 'lru'))
       .sort((a, b) => a.lastActiveAt - b.lastActiveAt)
 
     const excess = scope.size - this.maxLiveRuntimes
@@ -131,7 +135,7 @@ export class AcpRuntimeHub<THandle = unknown> {
     const evictedIds: string[] = []
     for (const target of targets) {
       if (scope.get(target.runtimeId) !== target) continue
-      if (this.isBusy(target)) continue
+      if (this.isBusy(target) || this.isProtected?.(target, 'lru')) continue
       scope.delete(target.runtimeId)
       evictedIds.push(target.runtimeId)
       try {
@@ -154,7 +158,7 @@ export class AcpRuntimeHub<THandle = unknown> {
     for (const [sid, scope] of scopeEntries) {
       for (const slot of [...scope.values()]) {
         if (slot.lastActiveAt > cutoff) continue
-        if (this.isBusy(slot)) continue
+        if (this.isBusy(slot) || this.isProtected?.(slot, 'idle')) continue
         if (scope.get(slot.runtimeId) !== slot) continue
         scope.delete(slot.runtimeId)
         evicted.push({ scopeId: sid, runtimeId: slot.runtimeId })

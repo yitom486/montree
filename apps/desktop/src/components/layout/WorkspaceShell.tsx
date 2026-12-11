@@ -17,6 +17,11 @@ import {
   isSecondaryDirectSupportedPath,
 } from '@/components/layout/main/SecondaryDocumentPane'
 import { fileApi } from '@/api/file-api'
+import { terminalApi } from '@/api/terminal-api'
+import {
+  formatAuthTerminalCommand,
+  subscribeOpenAuthTerminal,
+} from '@/lib/agent/agent-host-bus'
 import { isOk } from '@montree/contracts'
 import { joinPath } from '@/lib/workspace/file-tree-ops'
 import { toast } from 'sonner'
@@ -142,6 +147,30 @@ export function WorkspaceShell({
     runViewTransition('terminal-toggle', () => {
       setTerminalMounted(true)
       setTerminalVisible(value => !value)
+    })
+  }, [])
+
+  useEffect(() => {
+    return subscribeOpenAuthTerminal((request) => {
+      setTerminalMounted(true)
+      setTerminalVisible(true)
+      void (async () => {
+        try {
+          const created = await terminalApi.create({})
+          if (!isOk(created)) {
+            toast.error(`无法启动内置终端：${created.error.message}`)
+            return
+          }
+          const cmd = formatAuthTerminalCommand(request)
+          if (cmd) {
+            setTimeout(() => {
+              void terminalApi.write(created.value.id, `${cmd}\r`)
+            }, 350)
+          }
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : '无法启动内置认证终端')
+        }
+      })()
     })
   }, [])
   const handleOpenRemoteModal = onOpenRemote || (() => setInternalRemoteModalOpen(true))

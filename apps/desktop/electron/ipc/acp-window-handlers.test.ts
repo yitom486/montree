@@ -591,4 +591,44 @@ describe('window-owned ACP IPC', () => {
     expect(crossWindow.error.code).toBe('ACP_PROTOCOL_ERROR')
     expect(crossWindow.error.message).toContain('不属于当前窗口')
   })
+
+  it('protects active foreground runtime from idle sweep and starts background idle TTL on runtime switch', async () => {
+    const win = window()
+    mocks.connect.mockImplementation(async (payload: { runtimeId: string; resumeSessionId?: string }) => {
+      const sid = payload.resumeSessionId ?? `sid-${payload.runtimeId}`
+      acpState.runtimeId = payload.runtimeId
+      acpState.status = 'connected'
+      acpState.sessionId = sid
+      claimAcpSession(sid)
+      return ok({ phase: 'ready', runtimeId: payload.runtimeId, protocolVersion: 1, sessionId: sid })
+    })
+    mocks.disconnect.mockImplementation(async (reason?: string) => {
+      setStatus('disconnected', reason)
+      acpState.sessionId = null
+      acpState.runtimeId = null
+      return ok(undefined)
+    })
+
+    // 先连 codex-native（前台），再连 claude-sdk（前台切换为 claude-sdk，codex-native 切入后台）
+    expect((await invoke(win, IPC.ACP_CONNECT, { runtimeId: 'codex-native', resumeSessionId: 'sid-codex-fg' })).ok).toBe(true)
+    expect((await invoke(win, IPC.ACP_CONNECT, { runtimeId: 'claude-sdk', resumeSessionId: 'sid-claude-fg' })).ok).toBe(true)
+
+    const scopeId = `window-${win.id}`
+    const codexSlot = acpRuntimeHub.get(scopeId, 'codex-native')!
+    const claudeSlot = acpRuntimeHub.get(scopeId, 'claude-sdk')!
+    // 模拟两者都超过 30 分钟无交互：仅后台 codex-native 被回收，前台 claude-sdk 保持在线
+    codexSlot.lastActiveAt = Date.now() - 45 * 60 * 1000
+    claudeSlot.lastActiveAt = Date.now() - 45 * 60 * 1000
+
+    const swept = await acpRuntimeHub.sweepIdle(scopeId)
+    expect(swept).toEqual([{ scopeId, runtimeId: 'codex-native' }])
+    expect(acpRuntimeHub.get(scopeId, 'codex-native')).toBeUndefined()
+    expect(acpRuntimeHub.get(scopeId, 'claude-sdk')).toBeDefined()
+
+    // 切走前台到 antigravity-cli：原前台 claude-sdk 活跃时间应被刷新，不会立刻被扫掉
+    const beforeSwitch = Date.now()
+    expect((await invoke(win, ACP_V1_IPC.setActiveRuntime, 'antigravity-cli')).ok).toBe(true)
+    expect(claudeSlot.lastActiveAt).toBeGreaterThanOrEqual(beforeSwitch)
+    expect(await acpRuntimeHub.sweepIdle(scopeId)).toEqual([])
+  })
 })

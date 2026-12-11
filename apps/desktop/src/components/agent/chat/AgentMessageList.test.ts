@@ -7,6 +7,7 @@ import { AgentMessageList, formatUsageText } from './AgentMessageList'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { getOwnedUiContextPrompt, updateOwnedChatThreadMessages } from '@/lib/agent/chat-session-authority'
 import { getOwnedChatSessionStore, resetOwnedChatSessionStoreForTests } from '@/lib/agent/chat-session-owner'
+import { subscribeOpenWorkspaceLocation } from '@/lib/agent/agent-host-bus'
 import type { AcpChatMessage } from '@/stores/acp-chat-types'
 
 ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -61,11 +62,16 @@ describe('AgentMessageList 宿主接线', () => {
       activeThreadId: '',
       chatScrollByThread: {},
       pendingPermission: null,
+      pendingPermissionsByThread: {},
+      pendingPermissionQueuesByThread: {},
+      activePermissionIndexByThread: {},
     } as never)
   })
 
   async function renderList(props: {
     onChapterPlanSelect?: (payload: { entry: { id: string } }) => void
+    onPlanStepAction?: (action: string, entry: unknown, index: number) => void
+    onForkMessage?: (message: AcpChatMessage) => void
     onQuote?: (text: string) => void
     authHint?: string | null
     runtimeName?: string
@@ -82,6 +88,8 @@ describe('AgentMessageList 宿主接线', () => {
             authHint: props.authHint ?? null,
             runtimeName: props.runtimeName,
             onChapterPlanSelect: props.onChapterPlanSelect as never,
+            onPlanStepAction: props.onPlanStepAction as never,
+            onForkMessage: props.onForkMessage,
             onQuote: props.onQuote,
           }),
         ),
@@ -269,6 +277,81 @@ describe('AgentMessageList 宿主接线', () => {
     const actions = container.querySelector('[data-testid="gen-ui-persist-actions"]')
     expect(actions).not.toBeNull()
     expect(actions?.textContent).toContain('复制')
+  })
+
+  it('启用可交互 ChatPlanCard（单步运行动作）、多审批队列翻页与工作区文件定位跳转', async () => {
+    const onPlanStepAction = vi.fn()
+    const onForkMessage = vi.fn()
+    const onLocation = vi.fn()
+    const unsubLoc = subscribeOpenWorkspaceLocation(onLocation)
+    try {
+      seedThread('t-acp-rich', [
+        { id: 'u1', role: 'user', text: '开始执行计划', createdAt: 1 },
+        {
+          id: 'p1',
+          role: 'plan',
+          text: 'ACP 执行计划',
+          createdAt: 2,
+          planEntries: [{ id: 's1', content: '补齐单测', status: 'pending' }],
+        },
+        {
+          id: 'p2',
+          role: 'plan',
+          text: 'Markdown 计划',
+          createdAt: 3,
+          planTitle: '架构文档计划',
+          planMarkdown: '- 核对协议',
+          planFilePath: '/workspace/PLAN.md',
+        },
+      ] as AcpChatMessage[])
+
+      useAcpUiStore.getState().setPendingPermission(
+        { requestId: 201, toolCallId: 'ghost-a', summary: '审批一', options: [{ optionId: 'ok', name: '允许', kind: 'allow_once' }] },
+        't-acp-rich',
+      )
+      useAcpUiStore.getState().setPendingPermission(
+        { requestId: 202, toolCallId: 'ghost-b', summary: '审批二', options: [{ optionId: 'ok', name: '允许', kind: 'allow_once' }] },
+        't-acp-rich',
+      )
+
+      await renderList({ onPlanStepAction, onForkMessage })
+
+      // 1. 可交互 ChatPlanCard：点击运行步骤按钮回调宿主
+      const runBtn = container.querySelector<HTMLButtonElement>('[data-testid="chat-plan-action-run"]')
+      expect(runBtn).not.toBeNull()
+      await act(async () => {
+        runBtn!.click()
+      })
+      expect(onPlanStepAction).toHaveBeenCalledWith('run', expect.objectContaining({ id: 's1' }), 0)
+
+      // 2. PlanMarkdown 文件路径点击触发工作区定位事件总线
+      const fileBtn = container.querySelector<HTMLButtonElement>('[data-testid="chat-plan-file-link"]')
+      expect(fileBtn).not.toBeNull()
+      await act(async () => {
+        fileBtn!.click()
+      })
+      expect(onLocation).toHaveBeenCalledWith({ path: '/workspace/PLAN.md' })
+
+      // 3. 多审批队列分页 < 1/2 > 切到下一条待审批
+      expect(container.textContent).toContain('1/2')
+      const nextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="下一条待审批请求"]')
+      expect(nextBtn).not.toBeNull()
+      await act(async () => {
+        nextBtn!.click()
+      })
+      expect(container.textContent).toContain('2/2')
+      expect(container.textContent).toContain('审批二')
+
+      // 4. 用户气泡消息级分支回调接线
+      const forkBtn = container.querySelector<HTMLButtonElement>('button[aria-label="从此处分支对话"]')
+      expect(forkBtn).not.toBeNull()
+      await act(async () => {
+        forkBtn!.click()
+      })
+      expect(onForkMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' }))
+    } finally {
+      unsubLoc()
+    }
   })
 })
 

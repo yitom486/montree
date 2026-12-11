@@ -11,12 +11,75 @@ import { resolvePendingPermissionForView } from './chat-helpers'
 export interface PermissionSlice {
   pendingPermission: AcpPendingPermission | null
   pendingPermissionsByThread: Record<string, AcpPendingPermission>
+  pendingPermissionQueuesByThread: Record<string, AcpPendingPermission[]>
+  activePermissionIndexByThread: Record<string, number>
   setPendingPermission: (pending: AcpPendingPermission | null, threadId?: string) => void
+  selectPendingPermissionIndex: (index: number, threadId?: string) => void
+  stepPendingPermission: (delta: -1 | 1, threadId?: string) => void
   clearPendingPermission: (
     requestId?: number,
     opts?: { threadId?: string; runtimeId?: string },
   ) => void
   ingestPermissionRequest: (pending: AcpPendingPermission, threadId?: string) => void
+}
+
+/** 根据队列与索引表同步 `pendingPermissionsByThread` 与当前视图 `pendingPermission`。 */
+export function buildPermissionProjections(
+  queues: Record<string, AcpPendingPermission[]>,
+  indices: Record<string, number>,
+  threads: AcpUiStore['threads'],
+  activeThreadId: string,
+  selectedRuntimeId: string,
+  sessionId?: string | null,
+): {
+  pendingPermissionQueuesByThread: Record<string, AcpPendingPermission[]>
+  activePermissionIndexByThread: Record<string, number>
+  pendingPermissionsByThread: Record<string, AcpPendingPermission>
+  pendingPermission: AcpPendingPermission | null
+} {
+  const nextQueues: Record<string, AcpPendingPermission[]> = {}
+  const nextIndices: Record<string, number> = {}
+  const nextByThread: Record<string, AcpPendingPermission> = {}
+
+  for (const [tid, list] of Object.entries(queues)) {
+    if (!Array.isArray(list) || list.length === 0) continue
+    nextQueues[tid] = list
+    const rawIdx = indices[tid] ?? 0
+    const clampedIdx = Math.max(0, Math.min(rawIdx, list.length - 1))
+    nextIndices[tid] = clampedIdx
+    nextByThread[tid] = list[clampedIdx]!
+  }
+
+  return {
+    pendingPermissionQueuesByThread: nextQueues,
+    activePermissionIndexByThread: nextIndices,
+    pendingPermissionsByThread: nextByThread,
+    pendingPermission: resolvePendingPermissionForView(
+      nextByThread,
+      threads,
+      activeThreadId,
+      selectedRuntimeId,
+      sessionId,
+    ),
+  }
+}
+
+/** 兼容直接通过 `setState({ pendingPermissionsByThread })` 写测试夹具时的读取。 */
+function readCurrentQueues(
+  s: Pick<AcpUiStore, 'pendingPermissionQueuesByThread' | 'pendingPermissionsByThread'>,
+): Record<string, AcpPendingPermission[]> {
+  const queues: Record<string, AcpPendingPermission[]> = {}
+  for (const [tid, list] of Object.entries(s.pendingPermissionQueuesByThread ?? {})) {
+    if (Array.isArray(list) && list.length > 0) queues[tid] = [...list]
+  }
+  for (const [tid, perm] of Object.entries(s.pendingPermissionsByThread ?? {})) {
+    if (!queues[tid]?.length) {
+      queues[tid] = [perm]
+    } else if (!queues[tid]!.some((item) => item.requestId === perm.requestId)) {
+      queues[tid] = [perm, ...queues[tid]!]
+    }
+  }
+  return queues
 }
 
 function resolvePermissionTarget(
@@ -66,31 +129,76 @@ export const createPermissionSlice: StateCreator<
 > = (set, get) => ({
   pendingPermission: null,
   pendingPermissionsByThread: {},
+  pendingPermissionQueuesByThread: {},
+  activePermissionIndexByThread: {},
 
   setPendingPermission: (pending, threadId) =>
     set((s) => {
       const target = resolvePermissionTarget(s, pending, threadId)
-      const nextMap = { ...s.pendingPermissionsByThread }
+      const nextQueues = readCurrentQueues(s)
+      const nextIndices = { ...(s.activePermissionIndexByThread ?? {}) }
       if (pending) {
-        nextMap[target.threadId] = { ...pending, runtimeId: target.runtimeId }
+        const normalized: AcpPendingPermission = { ...pending, runtimeId: target.runtimeId }
+        const existing = nextQueues[target.threadId] ?? []
+        const replaceIdx = existing.findIndex((item) => item.requestId === normalized.requestId)
+        if (replaceIdx >= 0) {
+          nextQueues[target.threadId] = existing.map((item, i) =>
+            i === replaceIdx ? normalized : item,
+          )
+        } else {
+          nextQueues[target.threadId] = [...existing, normalized]
+          if (!(target.threadId in nextIndices)) {
+            nextIndices[target.threadId] = 0
+          }
+        }
       } else {
-        delete nextMap[target.threadId]
+        delete nextQueues[target.threadId]
+        delete nextIndices[target.threadId]
       }
-      return {
-        pendingPermissionsByThread: nextMap,
-        pendingPermission: resolvePendingPermissionForView(
-          nextMap,
-          s.threads,
-          s.activeThreadId,
-          s.selectedRuntimeId,
-          s.sessionId,
-        ),
-      }
+      return buildPermissionProjections(
+        nextQueues,
+        nextIndices,
+        s.threads,
+        s.activeThreadId,
+        s.selectedRuntimeId,
+        s.sessionId,
+      )
     }),
+
+  selectPendingPermissionIndex: (index, threadId) =>
+    set((s) => {
+      const tid = threadId ?? s.activeThreadId
+      const queues = readCurrentQueues(s)
+      const list = queues[tid]
+      if (!list || list.length === 0) return s
+      const clamped = Math.max(0, Math.min(Math.trunc(index), list.length - 1))
+      if (s.activePermissionIndexByThread[tid] === clamped && s.pendingPermissionsByThread[tid] === list[clamped]) {
+        return s
+      }
+      return buildPermissionProjections(
+        queues,
+        { ...s.activePermissionIndexByThread, [tid]: clamped },
+        s.threads,
+        s.activeThreadId,
+        s.selectedRuntimeId,
+        s.sessionId,
+      )
+    }),
+
+  stepPendingPermission: (delta, threadId) => {
+    const s = get()
+    const tid = threadId ?? s.activeThreadId
+    const list = readCurrentQueues(s)[tid]
+    if (!list || list.length <= 1) return
+    const current = s.activePermissionIndexByThread[tid] ?? 0
+    s.selectPendingPermissionIndex(current + delta, tid)
+  },
 
   clearPendingPermission: (requestId, opts) =>
     set((s) => {
-      const nextMap: Record<string, AcpPendingPermission> = {}
+      const currentQueues = readCurrentQueues(s)
+      const nextQueues: Record<string, AcpPendingPermission[]> = {}
+      const nextIndices = { ...(s.activePermissionIndexByThread ?? {}) }
       const filterRid = opts?.runtimeId ? canonicalRuntimeKey(opts.runtimeId) : undefined
       const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
       const threadRuntimeById = new Map(
@@ -98,30 +206,35 @@ export const createPermissionSlice: StateCreator<
       )
       let removedAny = false
 
-      for (const [tid, perm] of Object.entries(s.pendingPermissionsByThread)) {
-        const permRid = perm.runtimeId
-          ? canonicalRuntimeKey(perm.runtimeId)
-          : threadRuntimeById.get(tid)
-        if (filterRid) {
-          if (permRid === filterRid && (requestId == null || perm.requestId === requestId)) {
+      for (const [tid, list] of Object.entries(currentQueues)) {
+        const remaining: AcpPendingPermission[] = []
+        for (const perm of list) {
+          const permRid = perm.runtimeId
+            ? canonicalRuntimeKey(perm.runtimeId)
+            : threadRuntimeById.get(tid)
+          let shouldRemove = false
+          if (filterRid) {
+            shouldRemove =
+              permRid === filterRid && (requestId == null || perm.requestId === requestId)
+          } else if (opts?.threadId) {
+            shouldRemove =
+              tid === opts.threadId && (requestId == null || perm.requestId === requestId)
+          } else if (requestId != null) {
+            shouldRemove = perm.requestId === requestId
+          } else {
+            shouldRemove = tid === s.activeThreadId || permRid === selectedRid || !perm.runtimeId
+          }
+          if (shouldRemove) {
             removedAny = true
             continue
           }
-        } else if (opts?.threadId) {
-          if (tid === opts.threadId && (requestId == null || perm.requestId === requestId)) {
-            removedAny = true
-            continue
-          }
-        } else if (requestId != null) {
-          if (perm.requestId === requestId) {
-            removedAny = true
-            continue
-          }
-        } else if (tid === s.activeThreadId || permRid === selectedRid || !perm.runtimeId) {
-          removedAny = true
-          continue
+          remaining.push(perm)
         }
-        nextMap[tid] = perm
+        if (remaining.length > 0) {
+          nextQueues[tid] = remaining
+        } else {
+          delete nextIndices[tid]
+        }
       }
 
       if (!removedAny) {
@@ -142,16 +255,14 @@ export const createPermissionSlice: StateCreator<
         return { pendingPermission: null }
       }
 
-      return {
-        pendingPermissionsByThread: nextMap,
-        pendingPermission: resolvePendingPermissionForView(
-          nextMap,
-          s.threads,
-          s.activeThreadId,
-          s.selectedRuntimeId,
-          s.sessionId,
-        ),
-      }
+      return buildPermissionProjections(
+        nextQueues,
+        nextIndices,
+        s.threads,
+        s.activeThreadId,
+        s.selectedRuntimeId,
+        s.sessionId,
+      )
     }),
 
   ingestPermissionRequest: (pending, threadId) => {

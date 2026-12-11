@@ -126,4 +126,52 @@ describe('AcpRuntimeHub', () => {
     expect(hub.listAll()).toHaveLength(0)
     expect(onEvict).toHaveBeenCalledTimes(3)
   })
+
+  it('never evicts protected foreground runtime on idle sweep or LRU while still evicting idle background runtimes', async () => {
+    let now = 1_000
+    let activeRuntime = 'codex-native'
+    const evicted: Array<{ runtimeId: string; reason: string }> = []
+    const hub = new AcpRuntimeHub<FakeHandle>({
+      maxLiveRuntimes: 2,
+      idleTtlMs: 30 * 60 * 1000,
+      sweepIntervalMs: 0,
+      now: () => now,
+      isBusy: (slot) => slot.handle.busy,
+      isProtected: (slot) => slot.runtimeId === activeRuntime,
+      onEvict: async (slot, reason) => {
+        slot.handle.disposed = true
+        evicted.push({ runtimeId: slot.runtimeId, reason })
+      },
+    })
+
+    await hub.getOrCreate('win-1', 'codex-native', () => makeHandle('fg')).evicted
+    now += 100
+    await hub.getOrCreate('win-1', 'claude-native', () => makeHandle('bg')).evicted
+
+    // 远超 30 分钟空闲：受保护的前台 codex-native 必须继续存活，只有后台 claude-native 被空闲回收
+    now += 2 * 60 * 60 * 1000
+    const swept = await hub.sweepIdle()
+    expect(swept).toEqual([{ scopeId: 'win-1', runtimeId: 'claude-native' }])
+    expect(evicted).toEqual([{ runtimeId: 'claude-native', reason: 'idle' }])
+    expect(hub.get('win-1', 'codex-native')).toBeDefined()
+    expect(hub.get('win-1', 'claude-native')).toBeUndefined()
+
+    // 超出 LRU 上限时同样跳过受保护的前台槽位，仅驱逐非受保护后台槽位
+    now += 100
+    await hub.getOrCreate('win-1', 'gemini-cli', () => makeHandle('bg2')).evicted
+    now += 100
+    await hub.getOrCreate('win-1', 'antigravity-cli', () => makeHandle('bg3')).evicted
+    expect(hub.get('win-1', 'codex-native')).toBeDefined()
+    expect(hub.get('win-1', 'gemini-cli')).toBeUndefined()
+    expect(hub.get('win-1', 'antigravity-cli')).toBeDefined()
+
+    // 切换前台到 antigravity-cli 后，原前台 codex-native 进入后台并可被空闲回收
+    activeRuntime = 'antigravity-cli'
+    hub.touch('win-1', 'codex-native')
+    now += 31 * 60 * 1000
+    const sweptAfterSwitch = await hub.sweepIdle()
+    expect(sweptAfterSwitch).toEqual([{ scopeId: 'win-1', runtimeId: 'codex-native' }])
+    expect(hub.get('win-1', 'antigravity-cli')).toBeDefined()
+    await hub.dispose()
+  })
 })

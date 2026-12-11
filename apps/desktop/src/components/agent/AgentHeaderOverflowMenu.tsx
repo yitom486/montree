@@ -48,7 +48,9 @@ export interface AgentHeaderOverflowMenuProps {
   logoutSupported?: boolean
   onLogout?: () => void
   compactionSupported?: boolean
+  compactionInstructionsSupported?: boolean
   onCompact?: () => void
+  onCompactWithInstructions?: () => void
   forkSupported?: boolean
   onFork?: () => void
   rewindSupported?: boolean
@@ -77,7 +79,9 @@ export function AgentHeaderOverflowMenu({
   logoutSupported = false,
   onLogout,
   compactionSupported = false,
+  compactionInstructionsSupported = false,
   onCompact,
+  onCompactWithInstructions,
   forkSupported = false,
   onFork,
   rewindSupported = false,
@@ -112,6 +116,12 @@ export function AgentHeaderOverflowMenu({
           <DropdownMenuItem disabled={actionDisabled} onClick={onCompact}>
             <Archive className="size-4" />
             压缩上下文
+          </DropdownMenuItem>
+        ) : null}
+        {compactionSupported && compactionInstructionsSupported && onCompactWithInstructions ? (
+          <DropdownMenuItem disabled={actionDisabled} onSelect={onCompactWithInstructions}>
+            <Archive className="size-4" />
+            按指令压缩上下文…
           </DropdownMenuItem>
         ) : null}
         {forkSupported && onFork ? (

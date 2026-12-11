@@ -6,10 +6,12 @@ import {
   currentRunStatus,
   type ChatCardHostBridge,
   type ChatMessageListHandle,
+  type ChatPlanStepAction,
   type ChatScrollSnapshot,
   type GenerativeSubmitPayload,
   type InlineGenUiRenderProps,
 } from '@yitom/chat-ui'
+import type { AcpPlanEntry } from '@yitom/chat-core'
 import { createMontreeCardHostBridge } from '@/lib/agent/card-host-bridge'
 import {
   ChapterMarkPlanCard,
@@ -27,15 +29,18 @@ import type { AcpChatMessage } from '@/stores/acp-chat-types'
 import {
   useAcpActiveMessages,
   useAcpPendingPermission,
+  useAcpPendingPermissionQueue,
   useAcpUiStore,
 } from '@/stores/acp-ui-store'
+import { useGenUiCanvasStore } from '@/stores/gen-ui-canvas-store'
+import { requestOpenWorkspaceLocation } from '@/lib/agent/agent-host-bus'
+import { AgentEmbeddedTerminal } from '@/components/agent/tools/AgentEmbeddedTerminal'
 import { useReaderNavigationStore } from '@/stores/reader-navigation-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { openWebUrlInAppBrowser } from '@/stores/web-doc-store'
 import { ToolBusinessResult } from '@/components/agent/tools/ToolBusinessResult'
 import { MontreeInlineGenUiCard } from '@/components/agent/tools/MontreeInlineGenUiCard'
 import { MermaidBlock } from '@/components/markdown/MermaidBlock'
-import { AgentPlanCard } from '@/components/agent/tools/AgentPlanCard'
 import { AgentMark } from '@/components/agent/AgentMark'
 import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
 import { AgentElicitationPanel } from './AgentElicitationPanel'
@@ -77,6 +82,10 @@ interface AgentMessageListProps {
   onGenerativeSubmit?: (payload: GenerativeSubmitPayload) => void
   onEditMessage?: (text: string) => void
   onQuote?: (text: string) => void
+  onPlanStepAction?: (action: ChatPlanStepAction, entry: AcpPlanEntry, index: number) => void
+  onOpenSubagentSession?: (sessionId: string) => void
+  onForkMessage?: (message: AcpChatMessage) => void
+  onRewindMessage?: (message: AcpChatMessage) => void
 }
 
 /**
@@ -101,10 +110,17 @@ const ThreadMessageList = memo(function ThreadMessageList({
   onGenerativeSubmit,
   onEditMessage,
   onQuote,
+  onPlanStepAction,
+  onOpenSubagentSession,
+  onForkMessage,
+  onRewindMessage,
 }: AgentMessageListProps) {
   const messages = useAcpActiveMessages()
   const displayMessages = useMemo(() => formatDisplayChatMessages(messages), [messages])
   const pendingPermission = useAcpPendingPermission()
+  const permissionQueueState = useAcpPendingPermissionQueue()
+  const selectedRuntimeId = useAcpUiStore((s) => s.selectedRuntimeId)
+  const stepPendingPermission = useAcpUiStore((s) => s.stepPendingPermission)
   const resolveMarkProposal = useAcpUiStore((s) => s.resolveMarkProposal)
   // 「采用并保存」：按提议摘录写库，note 为用户在卡片里改过的文本；成功后包内再落定 adopted
   const adoptMarkProposal = useCallback(async (proposal: ProposedMark, note: string) => {
@@ -224,9 +240,80 @@ const ThreadMessageList = memo(function ThreadMessageList({
     [navFlatIndex],
   )
 
+  const isPromotedMessage = useCallback(
+    (msg: AcpChatMessage, allMessages: AcpChatMessage[]) =>
+      isPromotedReaderMessage(msg, allMessages) ||
+      (msg.role === 'plan' && Boolean(msg.planMarkdown?.trim())),
+    [],
+  )
+
   const renderInlineGenUi = useCallback(
     (props: InlineGenUiRenderProps) => <MontreeInlineGenUiCard {...props} />,
     [],
+  )
+
+  const handleOpenLocation = useCallback((location: { path: string; line?: number }) => {
+    if (!requestOpenWorkspaceLocation(location)) {
+      toast.message(`无法定位文件：${location.path}`)
+    }
+  }, [])
+
+  const renderEmbeddedTerminal = useCallback(
+    (terminalId: string, toolMessage: AcpChatMessage) => (
+      <AgentEmbeddedTerminal
+        terminalId={terminalId}
+        runtimeId={selectedRuntimeId}
+        running={toolMessage.toolStatus === 'in_progress' || toolMessage.toolStatus === 'pending'}
+      />
+    ),
+    [selectedRuntimeId],
+  )
+
+  const scrollToMessageId = useCallback(
+    (messageId: string) => {
+      const root = messagesRef.current
+      if (!root) return
+      const target = root.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+    },
+    [messagesRef],
+  )
+
+  const handlePlanSelectTool = useCallback(
+    (toolMessage: AcpChatMessage) => {
+      scrollToMessageId(toolMessage.id)
+    },
+    [scrollToMessageId],
+  )
+
+  const handlePlanSelectArtifact = useCallback(
+    (artifactMessage: AcpChatMessage) => {
+      if (artifactMessage.presentResult?.kind === 'gen-ui') {
+        useGenUiCanvasStore.getState().openCard({
+          cardId: artifactMessage.presentResult.id,
+          result: artifactMessage.presentResult,
+          threadId: threadIdRef.current,
+        })
+        return
+      }
+      scrollToMessageId(artifactMessage.id)
+    },
+    [scrollToMessageId],
+  )
+
+  const permissionQueue = useMemo(
+    () =>
+      permissionQueueState.total > 1
+        ? {
+            index: permissionQueueState.index,
+            total: permissionQueueState.total,
+            onPrev: () => stepPendingPermission(-1, threadIdRef.current),
+            onNext: () => stepPendingPermission(1, threadIdRef.current),
+          }
+        : undefined,
+    [permissionQueueState.index, permissionQueueState.total, stepPendingPermission],
   )
 
   const renderMessageExtras = useCallback(
@@ -306,7 +393,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
         onPermissionRespond={(optionId) => {
           if (pendingPermission) respondPermissionRequest(pendingPermission, optionId)
         }}
-        isPromotedMessage={isPromotedReaderMessage}
+        isPromotedMessage={isPromotedMessage}
         renderToolOverride={renderToolOverride}
         renderToolFailureGuide={renderToolFailureGuide}
         renderMessageExtras={renderMessageExtras}
@@ -327,10 +414,19 @@ const ThreadMessageList = memo(function ThreadMessageList({
           />
         )}
         renderInlineGenUi={renderInlineGenUi}
-        renderPlanCard={(message) => <AgentPlanCard message={message} />}
+        promotePlan
+        onPlanStepAction={onPlanStepAction}
+        onPlanSelectTool={handlePlanSelectTool}
+        onPlanSelectArtifact={handlePlanSelectArtifact}
+        onOpenLocation={handleOpenLocation}
+        renderEmbeddedTerminal={renderEmbeddedTerminal}
+        onOpenSubagentSession={onOpenSubagentSession}
+        permissionQueue={permissionQueue}
         cardHostBridge={cardHostBridge}
         onGenerativeSubmit={onGenerativeSubmit}
         onEditMessage={onEditMessage}
+        onForkMessage={onForkMessage}
+        onRewindMessage={onRewindMessage}
         theme={theme}
       />
     </AgentContextMenu>

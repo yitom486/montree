@@ -136,4 +136,52 @@ describe('acp-composer', () => {
     ])
     expect(fileNameFromPath('D:\\ws\\docs\\a.md')).toBe('a.md')
   })
+
+  it('builds audio blocks when audio capability is enabled and resource blocks when embeddedContext is enabled', () => {
+    expect(mimeFromFileName('voice.mp3')).toBe('audio/mpeg')
+    expect(mimeFromFileName('clip.wav')).toBe('audio/wav')
+
+    const audioBlocks = buildAcpPromptBlocks({
+      text: '请转写',
+      attachments: [
+        {
+          id: 'aud-1',
+          kind: 'file',
+          name: 'voice.mp3',
+          mimeType: 'audio/mpeg',
+          base64: 'SUQz',
+          absolutePath: 'D:/ws/voice.mp3',
+        },
+      ],
+      promptCapabilities: { audio: true },
+    })
+    expect(audioBlocks).toEqual([
+      { type: 'text', text: '请转写' },
+      { type: 'audio', data: 'SUQz', mimeType: 'audio/mpeg' },
+    ])
+
+    const embeddedBlocks = buildAcpPromptBlocks({
+      text: '审阅',
+      attachments: [
+        fileAtt({
+          id: 'emb-1',
+          name: 'spec.md',
+          absolutePath: 'D:/ws/spec.md',
+          embeddedText: '# 规格\n正文',
+        }),
+      ],
+      promptCapabilities: { embeddedContext: true },
+    })
+    expect(embeddedBlocks).toEqual([
+      { type: 'text', text: '审阅' },
+      {
+        type: 'resource',
+        resource: {
+          uri: 'file:///D:/ws/spec.md',
+          text: '# 规格\n正文',
+          mimeType: 'text/markdown',
+        },
+      },
+    ])
+  })
 })

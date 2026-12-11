@@ -144,7 +144,7 @@ export function AgentQuotaBadge({
           <p
             className={cn(
               'mt-2 rounded-md px-2 py-1 text-[10.5px] leading-relaxed',
-              quota.status === 'unavailable'
+              quota.status === 'unavailable' || quota.status === 'ok'
                 ? 'bg-muted text-muted-foreground'
                 : 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
             )}

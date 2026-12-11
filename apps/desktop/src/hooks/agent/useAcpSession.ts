@@ -49,6 +49,7 @@ import {
   isAcpTurnIdentityCurrent,
   isAcpTurnRouteCurrent,
   isAcpTurnTargetCurrent,
+  runWithAcpTurnReconnect,
 } from '@/lib/agent/acp-turn-controller'
 import { appApi } from '@/api/app-api'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
@@ -280,6 +281,7 @@ export function useAcpSession(workspaceRoot?: string) {
       prefix: string,
       explicitRuntimeId?: string,
       targetThreadId?: string,
+      silent = false,
     ) => {
       const rid = canonicalRuntimeKey(
         explicitRuntimeId ?? result.runtimeId ?? useAcpUiStore.getState().selectedRuntimeId,
@@ -322,7 +324,9 @@ export function useAcpSession(workspaceRoot?: string) {
       } catch {
         // 目录写入失败不阻断连接
       }
-      appendSystemMessage(formatAcpConnectedMessage(result, prefix), targetThreadId)
+      if (!silent) {
+        appendSystemMessage(formatAcpConnectedMessage(result, prefix), targetThreadId)
+      }
 
       const applied = await applyStoredConfigPreferences(result.sessionId, rid, options)
       let latest = applied
@@ -575,6 +579,7 @@ export function useAcpSession(workspaceRoot?: string) {
       const state = useAcpUiStore.getState()
       for (const thread of state.threads) {
         if (canonicalRuntimeKey(thread.runtimeId) !== targetRid) continue
+        getAcpTurnController(thread.id).invalidateSend()
         flushBufferedChunks(thread.id)
         if (state.promptingByThread[thread.id] || thread.id === state.activeThreadId) {
           finishStreaming(thread.id)
@@ -624,6 +629,7 @@ export function useAcpSession(workspaceRoot?: string) {
     flushBufferedChunks()
     const latest = useAcpUiStore.getState()
     for (const tid of Object.keys(latest.promptingByThread)) {
+      getAcpTurnController(tid).invalidateSend()
       finishStreaming(tid)
     }
     finishStreaming()
@@ -679,6 +685,7 @@ export function useAcpSession(workspaceRoot?: string) {
    */
   const syncAgentSessionToActiveThread = useCallback(async (
     forceReconnect = false,
+    options?: { silent?: boolean },
   ): Promise<boolean> => {
     const route = captureAcpTurnIdentity()
     const cwd = workspaceRoot?.trim() || undefined
@@ -722,16 +729,18 @@ export function useAcpSession(workspaceRoot?: string) {
       setStatus('connecting', undefined, undefined, liveRuntimeId)
     }
     setAuthError(null)
-    appendSystemMessage(
-      resumeSessionId
-        ? wasOnline
-          ? `正在切换到历史会话 ${resumeSessionId.slice(0, 8)}…`
-          : `正在连接并恢复历史会话 ${resumeSessionId.slice(0, 8)}…`
-        : wasOnline
-          ? '正在为当前对话创建新的 Agent 会话…'
-          : `正在连接 ${resolveAcpRuntimeDisplayName(liveRuntimeId)}${cwd ? '' : '（网页会话）'}…`,
-      targetThreadId,
-    )
+    if (!options?.silent) {
+      appendSystemMessage(
+        resumeSessionId
+          ? wasOnline
+            ? `正在切换到历史会话 ${resumeSessionId.slice(0, 8)}…`
+            : `正在连接并恢复历史会话 ${resumeSessionId.slice(0, 8)}…`
+          : wasOnline
+            ? '正在为当前对话创建新的 Agent 会话…'
+            : `正在连接 ${resolveAcpRuntimeDisplayName(liveRuntimeId)}${cwd ? '' : '（网页会话）'}…`,
+        targetThreadId,
+      )
+    }
 
     if (wasOnline && forceReconnect) {
       const disconnected = await acpApi.disconnect({ runtimeId: liveRuntimeId })
@@ -797,7 +806,7 @@ export function useAcpSession(workspaceRoot?: string) {
         ? '已为当前对话新建会话'
         : '已连接'
 
-    await finalizeConnected(result.value, prefix, liveRuntimeId, targetThreadId)
+    await finalizeConnected(result.value, prefix, liveRuntimeId, targetThreadId, options?.silent)
     acpDevLog('sync done', {
       runtimeId: liveRuntimeId,
       sessionId: result.value.sessionId,
@@ -966,30 +975,60 @@ export function useAcpSession(workspaceRoot?: string) {
               .getState()
               .threads.find((t) => t.id === tid)
               ?.messages.map((m) => m.id) ?? []
-          target.includeBootstrap = shouldSendSessionBootstrap(target.sessionId)
-          if (target.includeBootstrap) {
-            markSessionBootstrapPending(target.sessionId)
-          }
-          const prefix = buildMontreePromptPrefix(tid, {
-            includeBootstrap: target.includeBootstrap,
-            mode: getRuntimeSessionView(useAcpUiStore.getState(), rid).sessionPromptMode,
-            generativeUiEnabled: activeGenerativeUiEnabled(),
-          })
-          try {
-            const result = await acpApi.prompt({
-              runtimeId: rid,
-              sessionId: target.sessionId,
-              prompt: [...prefix, ...payload.prompt],
-            })
-            if (isOk(result) && target.includeBootstrap) {
-              markSessionBootstrapSent(target.sessionId)
-            }
-            return result
-          } finally {
+          const runAttempt = async (sessionId: string, reusedPrefix?: AcpContentBlock[]) => {
+            target.sessionId = sessionId
+            target.includeBootstrap = reusedPrefix ? target.includeBootstrap : shouldSendSessionBootstrap(sessionId)
             if (target.includeBootstrap) {
-              clearSessionBootstrapPending(target.sessionId)
+              markSessionBootstrapPending(sessionId)
+            }
+            const prefix =
+              reusedPrefix ??
+              buildMontreePromptPrefix(tid, {
+                includeBootstrap: target.includeBootstrap,
+                mode: getRuntimeSessionView(useAcpUiStore.getState(), rid).sessionPromptMode,
+                generativeUiEnabled: activeGenerativeUiEnabled(),
+              })
+            try {
+              const res = await acpApi.prompt({
+                runtimeId: rid,
+                sessionId,
+                prompt: [...prefix, ...payload.prompt],
+              })
+              if (isOk(res) && target.includeBootstrap) {
+                markSessionBootstrapSent(sessionId)
+              }
+              return { res, prefix }
+            } finally {
+              if (target.includeBootstrap) {
+                clearSessionBootstrapPending(sessionId)
+              }
             }
           }
+
+          const firstSessionId = target.sessionId
+          const first = await runAttempt(firstSessionId)
+          if (
+            !isOk(first.res) &&
+            first.res.error.code === 'ACP_NOT_CONNECTED' &&
+            isAcpTurnRouteCurrent(target.identity)
+          ) {
+            acpDevLog('sendPrompt: ACP_NOT_CONNECTED, attempting one-shot auto-reconnect')
+            const reconnected = await runWithAcpTurnReconnect(tid, async () => {
+              setStatus('disconnected', undefined, undefined, rid)
+              useAcpUiStore.getState().setSession(null, undefined, rid)
+              return syncAgentSessionToActiveThread(true, { silent: true })
+            })
+            const nextSessionId = getRuntimeSessionView(useAcpUiStore.getState(), rid).sessionId
+            if (reconnected && nextSessionId && isAcpTurnRouteCurrent(target.identity)) {
+              target.identity = captureAcpTurnIdentity(tid)
+              const retry = await runAttempt(
+                nextSessionId,
+                nextSessionId === firstSessionId ? first.prefix : undefined,
+              )
+              return retry.res
+            }
+          }
+          return first.res
         },
         onResult: (target, result) => {
           const tid = target.identity.threadId
@@ -1002,14 +1041,55 @@ export function useAcpSession(workspaceRoot?: string) {
           if (!isOk(result)) {
             if (result.error.code === 'ACP_NOT_CONNECTED') {
               const rid = target.identity.runtimeId
-              setStatus('disconnected', undefined, undefined, rid)
+              const curStatus = getRuntimeSessionView(useAcpUiStore.getState(), rid).status
+              if (curStatus !== 'awaiting_auth' && curStatus !== 'error') {
+                setStatus('disconnected', undefined, undefined, rid)
+              }
               useAcpUiStore.getState().setSession(null, undefined, rid)
             }
             reportAppError(result.error)
             useAcpUiStore.getState().rollbackFailedTurn(target.keepIds, tid)
             appendSystemMessage('发送失败：' + result.error.message, tid)
           } else if (result.value.stopReason && result.value.stopReason !== 'end_turn') {
-            appendSystemMessage('回合结束：' + result.value.stopReason, tid)
+            const reason = result.value.stopReason
+            const rid = target.identity.runtimeId
+            if (reason === 'max_tokens') {
+              appendSystemMessage('回答因达到最大输出长度而截断，可点击上方「继续生成」接续。', tid)
+              useAcpUiStore.getState().setProviderNotice(
+                {
+                  kind: 'warning',
+                  message: '本轮输出达到 token 上限已截断',
+                  action: { kind: 'continue', label: '继续生成' },
+                  receivedAt: Date.now(),
+                },
+                rid,
+              )
+            } else if (reason === 'max_turn_requests') {
+              appendSystemMessage('本轮已达到单次最大工具调用步数上限，可点击「继续生成」接续执行。', tid)
+              useAcpUiStore.getState().setProviderNotice(
+                {
+                  kind: 'warning',
+                  message: '已达到本轮最大连续步骤上限',
+                  action: { kind: 'continue', label: '继续生成' },
+                  receivedAt: Date.now(),
+                },
+                rid,
+              )
+            } else if (reason === 'refusal') {
+              appendSystemMessage('Agent 拒绝了该请求（安全或策略限制）。', tid)
+              useAcpUiStore.getState().setProviderNotice(
+                {
+                  kind: 'warning',
+                  message: 'Agent 因安全或策略限制拒绝了该请求',
+                  receivedAt: Date.now(),
+                },
+                rid,
+              )
+            } else if (reason === 'cancelled') {
+              appendSystemMessage('回合已取消', tid)
+            } else {
+              appendSystemMessage('回合结束：' + reason, tid)
+            }
           }
         },
         onError: (target, error) => {
@@ -1159,39 +1239,95 @@ export function useAcpSession(workspaceRoot?: string) {
     [appendSystemMessage],
   )
 
-  const forkSession = useCallback(async (): Promise<boolean> => {
-    const state = useAcpUiStore.getState()
-    const sid = state.sessionId
-    const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
-    if (!sid || state.status !== 'connected' || state.prompting) return false
-    const result = await acpApi.forkSession({ sessionId: sid, cwd: workspaceRoot, runtimeId })
-    if (!isOk(result)) {
-      toast.error(result.error.message)
-      return false
-    }
-    state.forkActiveThread(result.value.sessionId, result.value.configOptions)
-    appendSystemMessage('已从当前会话创建分支对话')
-    toast.success('已创建分支对话')
-    return true
-  }, [appendSystemMessage, workspaceRoot])
+  const forkSession = useCallback(
+    async (options?: { upToMessageId?: string }): Promise<boolean> => {
+      const state = useAcpUiStore.getState()
+      const sid = state.sessionId
+      const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
+      if (!sid || state.status !== 'connected' || state.prompting) return false
+      const upToMessageId = options?.upToMessageId
+      const result = await acpApi.forkSession({
+        sessionId: sid,
+        cwd: workspaceRoot,
+        runtimeId,
+        ...(upToMessageId ? { upToMessageId } : {}),
+      })
+      if (!isOk(result)) {
+        toast.error(result.error.message)
+        return false
+      }
+      state.forkActiveThread(result.value.sessionId, result.value.configOptions, upToMessageId)
+      appendSystemMessage(upToMessageId ? '已从所选消息创建分支对话' : '已从当前会话创建分支对话')
+      toast.success('已创建分支对话')
+      return true
+    },
+    [appendSystemMessage, workspaceRoot],
+  )
 
   const rewindSession = useCallback(
-    async (numTurns = 1): Promise<boolean> => {
+    async (
+      options: number | { numTurns?: number; userMessageId?: string } = 1,
+    ): Promise<boolean> => {
       const state = useAcpUiStore.getState()
       const sid = state.sessionId
       const threadId = state.activeThreadId
       const runtimeId = canonicalRuntimeKey(state.selectedRuntimeId)
       if (!sid || state.status !== 'connected' || state.prompting) return false
-      const result = await acpApi.rewindSession({ sessionId: sid, numTurns, runtimeId })
+      const numTurns = typeof options === 'number' ? options : options.numTurns
+      const userMessageId = typeof options === 'number' ? undefined : options.userMessageId
+      const result = await acpApi.rewindSession({
+        sessionId: sid,
+        runtimeId,
+        ...(numTurns !== undefined ? { numTurns } : {}),
+        ...(userMessageId ? { userMessageId } : {}),
+      })
       if (!isOk(result)) {
         toast.error(result.error.message)
         return false
       }
-      appendSystemMessage('已回退上一轮会话与文件改动', threadId)
-      toast.success('已回退上一轮')
+      appendSystemMessage(
+        userMessageId || (numTurns && numTurns > 1)
+          ? `已回退 ${numTurns ?? 1} 轮会话与文件改动`
+          : '已回退上一轮会话与文件改动',
+        threadId,
+      )
+      toast.success('已完成会话回退')
       return true
     },
     [appendSystemMessage],
+  )
+
+  const openSubagentSession = useCallback(
+    async (subagentSessionId: string, label?: string): Promise<boolean> => {
+      const sid = subagentSessionId.trim()
+      if (!sid) return false
+      const state = useAcpUiStore.getState()
+      const rid = canonicalRuntimeKey(state.selectedRuntimeId)
+      const existing = state.threads.find(
+        (t) => threadAgentSessionForRuntime(t, rid) === sid,
+      )
+      if (existing) {
+        state.switchThread(existing.id)
+      } else {
+        const threadId = state.createThread(workspaceRoot, rid)
+        useAcpUiStore.setState((s) => ({
+          threads: s.threads.map((t) =>
+            t.id === threadId
+              ? {
+                  ...t,
+                  title: label?.trim() ? `子代理 · ${label.trim()}` : `子代理 ${sid.slice(0, 8)}`,
+                  agentSessionIds: {
+                    ...(t.agentSessionIds ?? {}),
+                    [rid]: sid,
+                  },
+                }
+              : t,
+          ),
+        }))
+      }
+      return syncAgentSessionToActiveThread()
+    },
+    [syncAgentSessionToActiveThread, workspaceRoot],
   )
 
   const activeThreadId = useAcpUiStore((s) => s.activeThreadId)
@@ -1257,6 +1393,7 @@ export function useAcpSession(workspaceRoot?: string) {
     compactSession,
     forkSession,
     rewindSession,
+    openSubagentSession,
     cancel,
     setModel,
     setSessionMode,

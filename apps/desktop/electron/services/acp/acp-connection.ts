@@ -1123,13 +1123,20 @@ async function connectAcpAttempt(
       {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {
+          auth: { terminal: true },
           fs: {
             readTextFile: true,
             writeTextFile: true,
           },
           terminal: true,
           elicitation: { form: {}, url: {} },
-          session: { configOptions: { boolean: {} } },
+          plan: {},
+          subagents: {},
+          session: {
+            configOptions: { boolean: {} },
+            notices: {},
+            compaction: {},
+          },
           _meta: {
             parameterizedModelPicker: true,
             ...(acpState.dialect?.clientMetadata ?? {}),

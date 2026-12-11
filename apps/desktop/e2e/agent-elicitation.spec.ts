@@ -49,7 +49,6 @@ test('标准 ACP 表单经过真实主进程/preload/UI 回传，支持窄屏、
     await page.keyboard.press('Enter')
     await questions.getByRole('checkbox', { name: '文档', exact: true }).click()
     await questions.getByRole('checkbox', { name: '测试', exact: true }).click()
-    await questions.getByRole('button', { name: '确认选择', exact: true }).click()
     await questions.getByLabel('补充说明', { exact: true }).fill('保留历史')
     await questions.getByLabel('副本数量', { exact: true }).fill('2')
     await questions.getByRole('button', { name: '提交回答', exact: true }).click()

@@ -158,6 +158,8 @@ export const useAcpUiStore = create<AcpUiStore>()(
           runtimeStates: {},
           promptingByThread: {},
           pendingPermissionsByThread: {},
+          pendingPermissionQueuesByThread: {},
+          activePermissionIndexByThread: {},
           lastSeenSeqBySession: readPersistedSessionSeqMap(appApi.getWindowScopeId()),
           prompting: false,
           composerFocusNonce: 0,
@@ -240,6 +242,17 @@ const EMPTY_MESSAGES: AcpChatMessage[] = []
 
 export function useAcpPendingPermission() {
   return useAcpUiStore((s) => s.pendingPermission)
+}
+
+export function useAcpPendingPermissionQueue() {
+  return useAcpUiStore(
+    useShallow((s) => {
+      const queue = s.pendingPermissionQueuesByThread[s.activeThreadId]
+      const total = queue?.length ?? (s.pendingPermissionsByThread[s.activeThreadId] ? 1 : 0)
+      const index = Math.max(0, Math.min(s.activePermissionIndexByThread[s.activeThreadId] ?? 0, Math.max(0, total - 1)))
+      return { index, total }
+    }),
+  )
 }
 
 /**

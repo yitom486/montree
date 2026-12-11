@@ -20,6 +20,7 @@ export interface TurnIdentity {
 let routeGeneration = 0
 let sessionGeneration = 0
 const threadSessionGenerations = new Map<string, number>()
+const reconnectingThreads = new Map<string, number>()
 const controllers = new Map<string, ReturnType<typeof createChatTurnController>>()
 
 function controllerKey(scope: string, threadId: string): string {
@@ -27,6 +28,7 @@ function controllerKey(scope: string, threadId: string): string {
 }
 
 function bumpThreadSessionGeneration(threadId: string): void {
+  if ((reconnectingThreads.get(threadId) ?? 0) > 0) return
   const nextGen = (threadSessionGenerations.get(threadId) ?? 0) + 1
   threadSessionGenerations.set(threadId, nextGen)
   const suffix = `:${threadId}`
@@ -34,6 +36,25 @@ function bumpThreadSessionGeneration(threadId: string): void {
     if (key.endsWith(suffix)) {
       controller.invalidateSendIfStale()
     }
+  }
+}
+
+/**
+ * 在当前回合内部执行受控的透明重连（如发送遇到 ACP_NOT_CONNECTED 时）：
+ * 期间暂缓该线程的会话代际递增与发送锁释放，防止重连过程中的
+ * disconnected → connecting → connected 状态切换把当前回合误判为失效。
+ */
+export async function runWithAcpTurnReconnect<T>(
+  threadId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  reconnectingThreads.set(threadId, (reconnectingThreads.get(threadId) ?? 0) + 1)
+  try {
+    return await fn()
+  } finally {
+    const next = (reconnectingThreads.get(threadId) ?? 1) - 1
+    if (next <= 0) reconnectingThreads.delete(threadId)
+    else reconnectingThreads.set(threadId, next)
   }
 }
 

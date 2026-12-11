@@ -14,6 +14,9 @@ export function respondPermissionRequest(
   const state = useAcpUiStore.getState()
   const current =
     (state.pendingPermission?.requestId === pending.requestId ? state.pendingPermission : null) ??
+    Object.values(state.pendingPermissionQueuesByThread ?? {})
+      .flat()
+      .find((item) => item.requestId === pending.requestId) ??
     Object.values(state.pendingPermissionsByThread).find(
       (item) => item.requestId === pending.requestId,
     ) ??

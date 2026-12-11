@@ -28,12 +28,14 @@ import {
   getRuntimeSessionView,
   projectRuntimeView,
   sessionSeqKey,
+  type AcpCompactionState,
   type AcpPendingPermission,
   type AcpProviderNoticeState,
   type AcpRuntimeSessionView,
   type AcpSubagentState,
   type AcpUiStore,
 } from './acp-types'
+import { buildPermissionProjections } from './permission-slice'
 import {
   collectRunningThreadIds,
   createEmptyThread,
@@ -92,6 +94,7 @@ export interface SessionSlice {
   rewindSupported: boolean
   quotaSupported: boolean
   providerNotice: AcpProviderNoticeState | null
+  compactionState: AcpCompactionState | null
   activeSubagents: AcpSubagentState[]
   threadGoal: string | null
   /** Montree MCP 工具编排模式（持久化；下次连接/重连生效）。 */
@@ -155,6 +158,8 @@ export interface SessionSlice {
   ) => void
   setProviderNotice: (notice: AcpProviderNoticeState | null, runtimeId?: string) => void
   dismissProviderNotice: (runtimeId?: string) => void
+  setCompactionState: (compaction: AcpCompactionState | null, runtimeId?: string) => void
+  appendCompactionSummaryChunk: (text: string, compactionId?: string, runtimeId?: string) => void
   upsertSubagent: (entry: AcpSubagentState, runtimeId?: string) => void
   clearCompletedSubagents: (runtimeId?: string) => void
   setThreadGoal: (goal: string | null, runtimeId?: string) => void
@@ -217,6 +222,7 @@ export const createSessionSlice: StateCreator<
   rewindSupported: false,
   quotaSupported: false,
   providerNotice: null,
+  compactionState: null,
   activeSubagents: [],
   threadGoal: null,
   mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
@@ -385,7 +391,16 @@ export const createSessionSlice: StateCreator<
         nextPromptingByThread[tid] = true
       }
 
-      const nextPendingByThread: Record<string, AcpPendingPermission> = {}
+      const nextQueues: Record<string, AcpPendingPermission[]> = {}
+      for (const [tid, list] of Object.entries(s.pendingPermissionQueuesByThread ?? {})) {
+        const remaining = list.filter((perm) => {
+          const permRid = perm.runtimeId
+            ? canonicalRuntimeKey(perm.runtimeId)
+            : threadRuntimeById.get(tid)
+          return !(permRid === rid || (!explicitRuntime && (!perm.runtimeId || tid === s.activeThreadId)))
+        })
+        if (remaining.length > 0) nextQueues[tid] = remaining
+      }
       for (const [tid, perm] of Object.entries(s.pendingPermissionsByThread)) {
         const permRid = perm.runtimeId
           ? canonicalRuntimeKey(perm.runtimeId)
@@ -393,7 +408,9 @@ export const createSessionSlice: StateCreator<
         if (permRid === rid || (!explicitRuntime && (!perm.runtimeId || tid === s.activeThreadId))) {
           continue
         }
-        nextPendingByThread[tid] = perm
+        if (!nextQueues[tid]?.some((item) => item.requestId === perm.requestId)) {
+          nextQueues[tid] = [...(nextQueues[tid] ?? []), perm]
+        }
       }
 
       let nextModelCatalog = s.modelCatalogByRuntime
@@ -409,11 +426,11 @@ export const createSessionSlice: StateCreator<
       return {
         runtimeStates,
         promptingByThread: nextPromptingByThread,
-        pendingPermissionsByThread: nextPendingByThread,
         modelCatalogByRuntime: nextModelCatalog,
         prompting: Boolean(nextPromptingByThread[s.activeThreadId]),
-        pendingPermission: resolvePendingPermissionForView(
-          nextPendingByThread,
+        ...buildPermissionProjections(
+          nextQueues,
+          s.activePermissionIndexByThread,
           s.threads,
           s.activeThreadId,
           selectedRid,
@@ -536,6 +553,25 @@ export const createSessionSlice: StateCreator<
     set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, providerNotice: notice }))),
   dismissProviderNotice: (runtimeId) =>
     set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, providerNotice: null }))),
+  setCompactionState: (compaction, runtimeId) =>
+    set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, compactionState: compaction }))),
+  appendCompactionSummaryChunk: (text, compactionId, runtimeId) =>
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => {
+        const cur = prev.compactionState
+        const sameId = !compactionId || !cur?.compactionId || cur.compactionId === compactionId
+        const nextText = (sameId ? (cur?.summaryText ?? '') : '') + text
+        return {
+          ...prev,
+          compactionState: {
+            compactionId: compactionId ?? cur?.compactionId,
+            status: cur?.status ?? 'in_progress',
+            summaryText: nextText.slice(-4000),
+            updatedAt: Date.now(),
+          },
+        }
+      }),
+    ),
   upsertSubagent: (entry, runtimeId) =>
     set((s) =>
       updateRuntimeSlice(s, runtimeId, (prev) => {
@@ -547,6 +583,7 @@ export const createSessionSlice: StateCreator<
             ...existing,
             ...entry,
             label: entry.label ?? existing.label,
+            sessionId: entry.sessionId ?? existing.sessionId,
           }
         } else {
           next.push(entry)
@@ -561,7 +598,9 @@ export const createSessionSlice: StateCreator<
     set((s) =>
       updateRuntimeSlice(s, runtimeId, (prev) => ({
         ...prev,
-        activeSubagents: prev.activeSubagents.filter((item) => item.state === 'running'),
+        activeSubagents: prev.activeSubagents.filter(
+          (item) => item.state === 'running' || item.state === 'requires_action',
+        ),
       })),
     ),
   setThreadGoal: (goal, runtimeId) =>
@@ -572,8 +611,14 @@ export const createSessionSlice: StateCreator<
       const nextRuntimeStates: Record<string, AcpRuntimeSessionView> = { ...s.runtimeStates }
       const nextModelCatalog: Record<string, string[]> = { ...s.modelCatalogByRuntime }
       const nextPromptingByThread: Record<string, boolean> = { ...s.promptingByThread }
-      const nextPendingByThread: Record<string, AcpPendingPermission> = {
-        ...s.pendingPermissionsByThread,
+      const nextPermissionQueues: Record<string, AcpPendingPermission[]> = {}
+      for (const [tid, list] of Object.entries(s.pendingPermissionQueuesByThread ?? {})) {
+        if (list.length > 0) nextPermissionQueues[tid] = [...list]
+      }
+      for (const [tid, perm] of Object.entries(s.pendingPermissionsByThread)) {
+        if (!nextPermissionQueues[tid]?.some((item) => item.requestId === perm.requestId)) {
+          nextPermissionQueues[tid] = [...(nextPermissionQueues[tid] ?? []), perm]
+        }
       }
       const selectedRid = canonicalRuntimeKey(s.selectedRuntimeId)
 
@@ -631,7 +676,7 @@ export const createSessionSlice: StateCreator<
           }
         }
 
-        // 恢复主进程仍挂起的工具审批
+        // 恢复主进程仍挂起的工具审批（按队列保留，同线程多条互不覆盖）
         for (const perm of snap.pendingPermissions ?? []) {
           const found = perm.sessionId
             ? findThreadForSession(s.threads, perm.sessionId, rid, s.activeThreadId)
@@ -640,7 +685,7 @@ export const createSessionSlice: StateCreator<
             found?.thread.id ??
             (rid === selectedRid ? s.activeThreadId : runtimeThreads[0]?.id)
           if (!tid) continue
-          nextPendingByThread[tid] = {
+          const hydrated: AcpPendingPermission = {
             requestId: perm.requestId,
             runtimeId: rid,
             sessionId: perm.sessionId,
@@ -649,6 +694,12 @@ export const createSessionSlice: StateCreator<
             options: parsePermissionOptions(perm.options),
             toolCall: perm.toolCall,
           }
+          const existing = nextPermissionQueues[tid] ?? []
+          const idx = existing.findIndex((item) => item.requestId === hydrated.requestId)
+          nextPermissionQueues[tid] =
+            idx >= 0
+              ? existing.map((item, i) => (i === idx ? hydrated : item))
+              : [...existing, hydrated]
         }
       }
 
@@ -657,10 +708,10 @@ export const createSessionSlice: StateCreator<
         runtimeStates: nextRuntimeStates,
         modelCatalogByRuntime: nextModelCatalog,
         promptingByThread: nextPromptingByThread,
-        pendingPermissionsByThread: nextPendingByThread,
         prompting: Boolean(nextPromptingByThread[s.activeThreadId]),
-        pendingPermission: resolvePendingPermissionForView(
-          nextPendingByThread,
+        ...buildPermissionProjections(
+          nextPermissionQueues,
+          s.activePermissionIndexByThread,
           s.threads,
           s.activeThreadId,
           selectedRid,

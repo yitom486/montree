@@ -1,6 +1,6 @@
 # src/components/agent
 
-`chat/AgentElicitationPanel.tsx` 在侧栏/浮动聊天的消息列表与输入框之间显示真实 ACP 提问：复用官方 registry 安装的 assistant-ui OptionList 和 shadcn Card/Checkbox/Input/Label/Button，覆盖单选、多选、自定义文字、数值和布尔字段；校验后提交，也可拒绝或取消。队列、跨视图幂等提交与回执由宿主持有，已结束请求不会再次显示为可操作表单。
+`chat/AgentElicitationPanel.tsx` 在侧栏/浮动聊天的消息列表与输入框之间显示真实 ACP 提问：覆盖直选单选/多选（免二段锁定确认）、自定义文字、数值、布尔字段与 URL 外部授权确认；校验后提交，也可拒绝或取消。多运行时跨线程持久排队、跨视图幂等提交与回执由宿主持有，切换线程或 Agent 不会误取消待答提问。
 
 ACP Agent 面板（壳自研；消息渲染可复用 Markdown/Mermaid 块）。已按渲染链分子目录（2026-09 重构）。
 
@@ -73,7 +73,8 @@ BeUI 来源为 `https://beui.dev/r/` 下 message-bubble、streaming-response、a
 | `ContentAuditCard` | 深度内容审计探针卡（命中条目来源标识 / 原文取证高亮 / 一键正文穿透定位） |
 | `ChapterSuggestionCard` | 智能导读与续读推荐卡（章节关联度分数 / 推荐理由 / 一键切章研读） |
 | `AgentDiffPreview` | diff 预览 |
-| `AgentPlanCard` | 计划条目卡 |
+| `AgentPlanCard` | 计划条目卡（旧兼容保留；聊天列表默认改走 `@yitom/chat-ui` 可交互 `ChatPlanCard`） |
+| `AgentEmbeddedTerminal` | ACP `ToolCallContent(type="terminal")` 内嵌实时终端输出视图（按窗口轮询 `acp:v1:read-terminal-output`、退出码徽标、复制与运行中终止） |
 
 ## propose/ 批注提议
 

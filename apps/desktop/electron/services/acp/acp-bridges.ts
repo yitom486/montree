@@ -65,11 +65,22 @@ export function parseAuthMethods(raw: unknown): AcpAuthMethod[] {
     if (!item || typeof item !== 'object') continue
     const row = item as Record<string, unknown>
     if (typeof row.id !== 'string' || !row.id) continue
+    const args = Array.isArray(row.args)
+      ? row.args.filter((value): value is string => typeof value === 'string')
+      : undefined
+    const env: Record<string, string> = {}
+    if (row.env && typeof row.env === 'object' && !Array.isArray(row.env)) {
+      for (const [k, v] of Object.entries(row.env as Record<string, unknown>)) {
+        if (typeof v === 'string') env[k] = v
+      }
+    }
     parsed.push({
       id: row.id,
       name: typeof row.name === 'string' ? row.name : row.id,
       description: typeof row.description === 'string' ? row.description : undefined,
       type: typeof row.type === 'string' ? row.type : undefined,
+      ...(args && args.length > 0 ? { args } : {}),
+      ...(Object.keys(env).length > 0 ? { env } : {}),
     })
   }
   return parsed

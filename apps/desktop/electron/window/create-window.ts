@@ -125,14 +125,27 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
     }
   })
 
-  window.on('ready-to-show', () => {
+  let revealed = false
+  let revealFallbackTimer: ReturnType<typeof setTimeout> | undefined
+  const clearRevealFallback = () => {
+    if (revealFallbackTimer) {
+      clearTimeout(revealFallbackTimer)
+      revealFallbackTimer = undefined
+    }
+  }
+  const revealWindow = () => {
+    clearRevealFallback()
+    if (revealed || window.isDestroyed()) return
+    revealed = true
     // 保留 Application Menu 的 editMenu 角色（Ctrl+C/V）；仅隐藏菜单栏
     window.setMenuBarVisibility(false)
     window.show()
     if (options.fresh) {
       window.focus()
     }
-  })
+  }
+
+  window.once('ready-to-show', revealWindow)
 
   window.webContents.on('render-process-gone', (_event, details) => {
     console.error('[render-process-gone]', details.reason, details.exitCode)
@@ -164,6 +177,14 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
 
   window.webContents.on('did-finish-load', () => {
     session.rendererHealth = 'ok'
+    // Electron 44 在部分 Linux Wayland/XWayland 环境下对含 ESM <script type="module"> 的隐藏窗口可能不触发 ready-to-show；
+    // did-finish-load 后短暂兜底显窗，保留 ready-to-show 防白屏的同时避免窗口永久隐身与 rAF 停摆。
+    if (!revealed && !revealFallbackTimer) {
+      revealFallbackTimer = setTimeout(() => {
+        revealFallbackTimer = undefined
+        revealWindow()
+      }, 300)
+    }
   })
 
   window.webContents.on('responsive', () => {
@@ -195,6 +216,7 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
   })
 
   window.on('closed', () => {
+    clearRevealFallback()
     disposeDevIconWatcher()
     session.closeController.clearPendingCloseTimeout()
     unregisterWindowSession(window)

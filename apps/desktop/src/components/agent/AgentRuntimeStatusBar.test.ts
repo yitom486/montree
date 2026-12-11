@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { AgentRuntimeStatusBar } from './AgentRuntimeStatusBar'
 
@@ -15,6 +15,7 @@ describe('AgentRuntimeStatusBar', () => {
     localStorage.clear()
     useAcpUiStore.setState({
       threadGoal: null,
+      compactionState: null,
       activeSubagents: [],
       providerNotice: null,
     })
@@ -69,5 +70,65 @@ describe('AgentRuntimeStatusBar', () => {
     })
     expect(useAcpUiStore.getState().providerNotice).toBeNull()
     expect(host.textContent).not.toContain('当前 5 小时窗口额度剩余 8%')
+  })
+
+  it('渲染实时压缩进度、requires_action 可跳转子代理与截断继续按钮', async () => {
+    const onOpenSubagentSession = vi.fn()
+    const onContinueTurn = vi.fn()
+    useAcpUiStore.setState({
+      compactionState: {
+        compactionId: 'cmp-1',
+        status: 'in_progress',
+        summaryText: '正在提炼前 20 轮架构决策',
+        updatedAt: Date.now(),
+      },
+      activeSubagents: [
+        {
+          agentId: 'sub-req',
+          sessionId: 'sub-session-99',
+          state: 'requires_action',
+          label: '安全审计',
+          summary: '等待确认',
+          updatedAt: Date.now(),
+        },
+      ],
+      providerNotice: {
+        kind: 'warning',
+        message: '本轮输出达到 token 上限已截断',
+        action: { kind: 'continue', label: '继续生成' },
+        receivedAt: Date.now(),
+      },
+    })
+
+    await act(async () => {
+      root.render(
+        createElement(AgentRuntimeStatusBar, {
+          onOpenSubagentSession,
+          onContinueTurn,
+        }),
+      )
+    })
+
+    expect(host.querySelector('[data-testid="agent-compaction-status"]')?.textContent).toContain('正在压缩上下文')
+    expect(host.textContent).toContain('正在提炼前 20 轮架构决策')
+    expect(host.textContent).toContain('待处理')
+
+    const subBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent?.includes('安全审计'),
+    )
+    expect(subBtn).toBeDefined()
+    await act(async () => {
+      subBtn!.click()
+    })
+    expect(onOpenSubagentSession).toHaveBeenCalledWith('sub-session-99', '安全审计')
+
+    const contBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent === '继续生成',
+    )
+    expect(contBtn).toBeDefined()
+    await act(async () => {
+      contBtn!.click()
+    })
+    expect(onContinueTurn).toHaveBeenCalledTimes(1)
   })
 })

@@ -77,6 +77,8 @@ export const ACP_V1_IPC = {
   setMcpDocumentProfile: 'acp:v1:set-mcp-document-profile',
   setGenerativeUiEnabled: 'acp:v1:set-generative-ui-enabled',
   recoverPresentOutputs: 'acp:v1:recover-present-outputs',
+  readTerminalOutput: 'acp:v1:read-terminal-output',
+  killTerminal: 'acp:v1:kill-terminal',
   snapshotCancel: 'acp:v1:snapshot-cancel',
   snapshotProgress: 'acp:v1:snapshot-progress',
 } as const
@@ -238,6 +240,15 @@ export interface AcpRecoveredPresentOutput {
   text: string
 }
 
+export interface AcpTerminalOutputSnapshot {
+  output: string
+  truncated: boolean
+  exitStatus?: {
+    exitCode?: number | null
+    signal?: string | null
+  }
+}
+
 export type AcpDurableRunState = 'idle' | 'running' | 'awaiting_permission' | 'error'
 
 export interface AcpDurableSessionEvent {
@@ -336,6 +347,8 @@ export interface AcpV1API {
   setMcpDocumentProfile: (profile: MontreeMcpDocumentProfile) => Promise<Result<{ notified: number }, AppError>>
   setGenerativeUiEnabled: (enabled: boolean) => Promise<Result<{ notified: number }, AppError>>
   recoverPresentOutputs: (items: AcpRecoverPresentOutputItem[]) => Promise<Result<AcpRecoveredPresentOutput[], AppError>>
+  readTerminalOutput: (payload: { terminalId: string; runtimeId?: string }) => Promise<Result<AcpTerminalOutputSnapshot, AppError>>
+  killTerminal: (payload: { terminalId: string; runtimeId?: string }) => Promise<Result<void, AppError>>
   onSnapshotCancel: (callback: (event: AcpSnapshotCancelEvent) => void) => () => void
   reportSnapshotProgress: (payload: AcpSnapshotProgressPayload) => void
 }

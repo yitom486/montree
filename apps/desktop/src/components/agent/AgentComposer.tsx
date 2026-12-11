@@ -7,6 +7,8 @@ import { fileApi } from '@/api/file-api'
 import { getDroppedFilePath } from '@/api/file-drop-api'
 import { extractClipboardImage } from '@/lib/editor/codemirror-paste-image'
 import {
+  ACP_MAX_AUDIO_BYTES,
+  ACP_MAX_EMBEDDED_TEXT_BYTES,
   ACP_MAX_IMAGE_BYTES,
   toFileUri,
   attachmentToMessageMeta,
@@ -14,6 +16,8 @@ import {
   buildAcpPromptBlocks,
   dataTransferHasWorkspacePaths,
   fileNameFromPath,
+  isAudioMimeType,
+  isEmbeddableTextMimeType,
   isImageMimeType,
   isPathInsideWorkspace,
   mimeFromFileName,
@@ -259,8 +263,30 @@ export function AgentComposer({
     [focusComposerEnd],
   )
 
+  const maybeReadEmbeddedText = useCallback(
+    async (absolutePath: string, mimeType: string, sizeHint?: number): Promise<string | undefined> => {
+      if (promptCapabilities.embeddedContext !== true || !isEmbeddableTextMimeType(mimeType)) {
+        return undefined
+      }
+      if (typeof sizeHint === 'number' && sizeHint > ACP_MAX_EMBEDDED_TEXT_BYTES) {
+        return undefined
+      }
+      try {
+        const res = await fileApi.readFile(absolutePath)
+        if (!isOk(res)) return undefined
+        if (new TextEncoder().encode(res.value.content).byteLength > ACP_MAX_EMBEDDED_TEXT_BYTES) {
+          return undefined
+        }
+        return res.value.content
+      } catch {
+        return undefined
+      }
+    },
+    [promptCapabilities.embeddedContext],
+  )
+
   const ingestWorkspacePaths = useCallback(
-    (paths: string[]) => {
+    async (paths: string[]) => {
       if (!workspaceRoot?.trim()) {
         toast.error('请先打开工作区后再附加文件')
         return
@@ -274,17 +300,19 @@ export function AgentComposer({
         }
         const name = fileNameFromPath(absolutePath)
         const mime = mimeFromFileName(name)
+        const embeddedText = await maybeReadEmbeddedText(absolutePath, mime)
         next.push({
           id: newAttachmentId(),
           kind: isImageMimeType(mime) ? 'image' : 'file',
           name,
           mimeType: mime,
           absolutePath,
+          ...(embeddedText !== undefined ? { embeddedText } : {}),
         })
       }
       addAttachments(next)
     },
-    [addAttachments, workspaceRoot],
+    [addAttachments, maybeReadEmbeddedText, workspaceRoot],
   )
 
   const ingestImageBlob = useCallback(
@@ -376,6 +404,28 @@ export function AgentComposer({
           continue
         }
 
+        if (isAudioMimeType(mime) && promptCapabilities.audio === true) {
+          if (file.size > ACP_MAX_AUDIO_BYTES) {
+            toast.error(`${file.name} 过大（音频上限 16MB）`)
+            continue
+          }
+          const base64 = await blobToBase64(file)
+          addAttachments([
+            {
+              id: newAttachmentId(),
+              kind: 'file',
+              name: file.name,
+              mimeType: mime,
+              ...(path && workspaceRoot?.trim() && isPathInsideWorkspace(path, workspaceRoot)
+                ? { absolutePath: path }
+                : {}),
+              size: file.size,
+              base64,
+            },
+          ])
+          continue
+        }
+
         if (!path) {
           toast.error(`无法获取 ${file.name} 的本地路径`)
           continue
@@ -389,6 +439,7 @@ export function AgentComposer({
           continue
         }
 
+        const embeddedText = await maybeReadEmbeddedText(path, mime, file.size)
         addAttachments([
           {
             id: newAttachmentId(),
@@ -397,11 +448,19 @@ export function AgentComposer({
             mimeType: mime,
             absolutePath: path,
             size: file.size,
+            ...(embeddedText !== undefined ? { embeddedText } : {}),
           },
         ])
       }
     },
-    [addAttachments, ingestImageBlob, promptCapabilities.image, workspaceRoot],
+    [
+      addAttachments,
+      ingestImageBlob,
+      maybeReadEmbeddedText,
+      promptCapabilities.audio,
+      promptCapabilities.image,
+      workspaceRoot,
+    ],
   )
 
 

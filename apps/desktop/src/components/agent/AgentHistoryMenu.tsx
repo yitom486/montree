@@ -20,6 +20,7 @@ import {
 } from '@/stores/acp-ui-store'
 import { isOk } from '@montree/contracts'
 import type { AcpSessionListItem } from '../../../contracts/acp'
+import { useElicitationStore } from '@/stores/acp/elicitation-store'
 
 function formatThreadTime(ts: number): string {
   const d = new Date(ts)
@@ -50,6 +51,7 @@ export function AgentHistoryMenu({
   const activeThreadId = useAcpUiStore((s) => s.activeThreadId)
   const promptingByThread = useAcpUiStore((s) => s.promptingByThread)
   const pendingPermissionsByThread = useAcpUiStore((s) => s.pendingPermissionsByThread)
+  const pendingElicitations = useElicitationStore((s) => s.pending)
   const status = useAcpUiStore((s) => s.status)
   const listSessionsSupported = useAcpUiStore((s) => s.listSessionsSupported)
   const deleteSessionSupported = useAcpUiStore((s) => s.deleteSessionSupported)
@@ -58,7 +60,9 @@ export function AgentHistoryMenu({
   const deleteThread = useAcpUiStore((s) => s.deleteThread)
 
   const [remoteSessions, setRemoteSessions] = useState<AcpSessionListItem[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loadingRemote, setLoadingRemote] = useState(false)
+  const [loadingMoreRemote, setLoadingMoreRemote] = useState(false)
 
   // 按 runtime 与工作区双维隔离：保证只列出当前工作区名下的对话历史
   const runtimeThreads = selectThreadsForWorkspaceAndRuntime(
@@ -79,6 +83,7 @@ export function AgentHistoryMenu({
   const refreshRemoteSessions = useCallback(async () => {
     if (status !== 'connected' || !listSessionsSupported || typeof acpApi.listSessions !== 'function') {
       setRemoteSessions([])
+      setNextCursor(null)
       return
     }
     setLoadingRemote(true)
@@ -86,11 +91,38 @@ export function AgentHistoryMenu({
       const result = await acpApi.listSessions({ cwd: workspaceRoot })
       if (isOk(result)) {
         setRemoteSessions(result.value.sessions)
+        setNextCursor(result.value.nextCursor?.trim() || null)
       }
     } finally {
       setLoadingRemote(false)
     }
   }, [listSessionsSupported, status, workspaceRoot])
+
+  const loadMoreRemoteSessions = useCallback(async () => {
+    if (
+      !nextCursor ||
+      loadingMoreRemote ||
+      status !== 'connected' ||
+      !listSessionsSupported ||
+      typeof acpApi.listSessions !== 'function'
+    ) {
+      return
+    }
+    setLoadingMoreRemote(true)
+    try {
+      const result = await acpApi.listSessions({ cwd: workspaceRoot, cursor: nextCursor })
+      if (isOk(result)) {
+        setRemoteSessions((prev) => {
+          const seen = new Set(prev.map((item) => item.sessionId))
+          const appended = result.value.sessions.filter((item) => !seen.has(item.sessionId))
+          return [...prev, ...appended]
+        })
+        setNextCursor(result.value.nextCursor?.trim() || null)
+      }
+    } finally {
+      setLoadingMoreRemote(false)
+    }
+  }, [listSessionsSupported, loadingMoreRemote, nextCursor, status, workspaceRoot])
 
   return (
     <DropdownMenu
@@ -133,6 +165,7 @@ export function AgentHistoryMenu({
           {runtimeThreads.map((thread) => {
             const threadRunning = Boolean(promptingByThread[thread.id])
             const threadPendingApproval = Boolean(pendingPermissionsByThread[thread.id])
+            const threadPendingElicitation = pendingElicitations.some((item) => item.threadId === thread.id)
             return (
               <ThreadRow
                 key={thread.id}
@@ -140,6 +173,7 @@ export function AgentHistoryMenu({
                 active={thread.id === activeThreadId}
                 running={threadRunning}
                 pendingApproval={threadPendingApproval}
+                pendingElicitation={threadPendingElicitation}
                 onSelect={() => {
                   switchThread(thread.id)
                   onAfterSwitchThread?.()
@@ -219,6 +253,19 @@ export function AgentHistoryMenu({
                   ) : null}
                 </div>
               ))}
+              {nextCursor ? (
+                <button
+                  type="button"
+                  disabled={loadingMoreRemote}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void loadMoreRemoteSessions()
+                  }}
+                  className="mt-1 w-full cursor-pointer rounded-md border border-border/50 px-2 py-1 text-center text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                >
+                  {loadingMoreRemote ? '正在加载更多…' : '加载更多远端会话'}
+                </button>
+              ) : null}
             </div>
           </>
         ) : null}
@@ -236,6 +283,7 @@ function ThreadRow({
   active,
   running,
   pendingApproval,
+  pendingElicitation,
   onSelect,
   onDelete,
 }: {
@@ -243,6 +291,7 @@ function ThreadRow({
   active: boolean
   running: boolean
   pendingApproval: boolean
+  pendingElicitation: boolean
   onSelect: () => void
   onDelete: () => void
 }) {
@@ -267,6 +316,10 @@ function ThreadRow({
           {pendingApproval ? (
             <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
               待审批
+            </span>
+          ) : pendingElicitation ? (
+            <span className="shrink-0 rounded bg-violet-500/15 px-1 py-0.5 text-[9px] font-medium text-violet-700 dark:text-violet-400">
+              待回答
             </span>
           ) : running ? (
             <span className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-medium text-sky-700 dark:text-sky-400">

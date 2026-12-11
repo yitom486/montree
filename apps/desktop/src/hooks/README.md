@@ -89,7 +89,7 @@
 | `useAcpSession` / `.test.ts` | ACP 连接/认证/产品提示与配置；发送/取消通过包 `createChatTurnController` 编排，窗口内实例共享单 flight，并按线程/运行时/会话代际丢弃迟到结果；含并发、失败重试与切换竞态回归 |
 | `useAcpRuntimeDiscovery` | 探测本机 CLI/SDK 可用性，结合兼容偏好构建动态分组运行时目录，并在未显式选定且空会话时优先采用「ChatGPT 原生」（`codex-native`） |
 | `useAcpPermissionIngest` / `.test.ts` | App 根订阅权限请求 → 宿主审批槽与包权威 feed，工具仅写一次；断开/出错清未决；覆盖订阅清理与单次归约 |
-| `useAcpElicitationIngest` / `.test.ts` | App 根接收表单提问并绑定线程/运行时/会话；同步领取回答避免重复提交，切线程、取消、清空、断连及卸载收尾，保留临时回答回执 |
+| `useAcpElicitationIngest` / `.test.ts` | App 根接收表单/URL 提问并按 `(runtimeId, sessionId)` 精确路由绑定归属线程；切换线程或 Agent 运行时保持待答队列持久不误取消，同步领取回答避免重复提交，仅在归属运行时断连/报错或该线程取消/清空/删除及卸载时收尾，保留临时回答回执 |
 | `useMontreeSnapshotHost` | App 根应答主进程快照请求（MCP 工具 / `fs/read .montree/agent/*`） |
 | `useDocumentReader` | 新格式统一正文/单元读取、搜索、图片与 DOM 选区；表格/PPT 使用结构化选区 |
 | `useAcpStreamHost` | App 根 ACP 流式推送宿主（生命周期跟应用走，不跟面板挂载走；双面板曾致复读） |

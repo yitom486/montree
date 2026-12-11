@@ -36,9 +36,18 @@ import { AgentRuntimeStatusBar } from '@/components/agent/AgentRuntimeStatusBar'
 import { CompactConfigMenu } from '@/components/agent/CompactConfigMenu'
 import { AgentMessageList } from '@/components/agent/chat/AgentMessageList'
 import type { ChapterMarkPlanSelectPayload } from '@/components/agent/propose/ChapterMarkPlanCard'
-import type { GenerativeSubmitPayload } from '@yitom/chat-ui'
-import { isStaleGenerativeSubmit } from '@yitom/chat-core'
+import type { ChatPlanStepAction, GenerativeSubmitPayload } from '@yitom/chat-ui'
+import { isStaleGenerativeSubmit, type AcpPlanEntry } from '@yitom/chat-core'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Textarea } from '@/components/ui/textarea'
 import { appendSelectionChatMarker } from '@/lib/agent/context/selection-chat-marker'
 import { splitConfigOptions, rankPrimary } from '@/lib/agent/acp-config-menu'
 import {
@@ -69,7 +78,8 @@ import { useHighlightTheme } from '@/hooks/preview/useHighlightTheme'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useShallow } from 'zustand/react/shallow'
-import { canonicalRuntimeKey, useAcpChatShell, useAcpUiStore } from '@/stores/acp-ui-store'
+import { canonicalRuntimeKey, useAcpChatShell, useAcpUiStore, type AcpChatMessage } from '@/stores/acp-ui-store'
+import { useElicitationStore } from '@/stores/acp/elicitation-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { acpApi } from '@/api/acp-api'
@@ -125,9 +135,12 @@ export const AgentPanel = memo(function AgentPanel({
   const logoutSupported = useAcpUiStore((s) => s.logoutSupported)
   const steeringMode = useAcpUiStore((s) => s.steeringMode)
   const compactionSupported = useAcpUiStore((s) => s.compactionSupported)
+  const compactionInstructionsSupported = useAcpUiStore((s) => s.compactionInstructionsSupported)
   const forkMode = useAcpUiStore((s) => s.forkMode)
   const rewindSupported = useAcpUiStore((s) => s.rewindSupported)
   const quotaSupported = useAcpUiStore((s) => s.quotaSupported)
+  const threadUsage = useAcpUiStore((s) => s.threads.find((t) => t.id === s.activeThreadId)?.usage)
+  const pendingElicitations = useElicitationStore((s) => s.pending)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
   const generativeUiEnabled = useAcpUiStore((s) => s.generativeUiEnabled)
@@ -146,6 +159,7 @@ export const AgentPanel = memo(function AgentPanel({
     compactSession,
     forkSession,
     rewindSession,
+    openSubagentSession,
     cancel,
     setModel,
     setSessionMode,
@@ -159,6 +173,8 @@ export const AgentPanel = memo(function AgentPanel({
   } = useAcpSession(workspaceRoot)
   const [draft, setDraft] = useState('')
   const [resourceKind, setResourceKind] = useState<'mcp' | 'skills' | null>(null)
+  const [compactDialogOpen, setCompactDialogOpen] = useState(false)
+  const [compactInstructions, setCompactInstructions] = useState('')
   const [runtimeMenuOpen, setRuntimeMenuOpen] = useState(false)
   const [quotaRefreshing, setQuotaRefreshing] = useState(false)
   const queryClient = useQueryClient()
@@ -333,6 +349,16 @@ export const AgentPanel = memo(function AgentPanel({
       entry.pendingApprovalCount += 1
       indicators[rid] = entry
     }
+    for (const elicitation of pendingElicitations) {
+      const rid = canonicalRuntimeKey(elicitation.runtimeId)
+      const entry = indicators[rid] ?? {
+        status: 'connected' as const,
+        runningCount: 0,
+        pendingApprovalCount: 0,
+      }
+      entry.pendingApprovalCount += 1
+      indicators[rid] = entry
+    }
 
     let connectedCount = 0
     const bgItems: Array<{
@@ -370,7 +396,70 @@ export const AgentPanel = memo(function AgentPanel({
       connectedRuntimeCount: connectedCount,
       backgroundActivity: bgItems,
     }
-  }, [catalog.all, liveRuntimeSummary, view.selectedRuntimeId, view.status])
+  }, [catalog.all, liveRuntimeSummary, pendingElicitations, view.selectedRuntimeId, view.status])
+
+  const selectedDiscoveryCommand = useMemo(() => {
+    const rid = canonicalRuntimeKey(view.selectedRuntimeId)
+    return discovery?.runtimes.find((item) => canonicalRuntimeKey(item.id) === rid)?.commandPath
+  }, [discovery, view.selectedRuntimeId])
+
+  const contextUsageView = useMemo(() => {
+    if (!threadUsage || !Number.isFinite(threadUsage.size) || threadUsage.size <= 0) return null
+    const pct = Math.min(100, Math.max(0, Math.round((threadUsage.used / threadUsage.size) * 100)))
+    const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`)
+    const costText =
+      threadUsage.cost && Number.isFinite(threadUsage.cost.amount) && threadUsage.cost.amount > 0
+        ? ` · ${threadUsage.cost.currency === 'USD' ? '$' : `${threadUsage.cost.currency} `}${threadUsage.cost.amount.toFixed(threadUsage.cost.amount < 0.01 ? 4 : 2)}`
+        : ''
+    return {
+      pct,
+      warning: pct >= 80,
+      tooltip: `上下文占用 ${pct}%（${fmt(threadUsage.used)} / ${fmt(threadUsage.size)} tokens${costText}）${pct >= 80 && compactionSupported ? ' · 点击压缩上下文' : ''}`,
+    }
+  }, [compactionSupported, threadUsage])
+
+  const handlePlanStepAction = useCallback(
+    (action: ChatPlanStepAction, entry: AcpPlanEntry, index: number) => {
+      if (view.prompting) return
+      const stepNo = index + 1
+      const verb = action === 'retry' ? '重试' : action === 'skip' ? '跳过' : '执行'
+      const text = `请${verb}计划中的第 ${stepNo} 步：「${entry.content}」${entry.id ? ` (id=${entry.id})` : ''}。`
+      void sendPrompt({
+        text: `${verb}计划步骤 #${stepNo}：${entry.content}`,
+        prompt: [{ type: 'text', text }],
+      })
+    },
+    [sendPrompt, view.prompting],
+  )
+
+  const handleForkMessage = useCallback(
+    (message: AcpChatMessage) => {
+      if (view.status !== 'connected' || forkMode === false || view.prompting) return
+      void forkSession({ upToMessageId: message.id })
+    },
+    [forkMode, forkSession, view.prompting, view.status],
+  )
+
+  const handleRewindMessage = useCallback(
+    (message: AcpChatMessage) => {
+      if (view.status !== 'connected' || !rewindSupported || view.prompting) return
+      const state = useAcpUiStore.getState()
+      const thread = state.threads.find((t) => t.id === state.activeThreadId)
+      const userMessages = (thread?.messages ?? []).filter((m) => m.role === 'user')
+      const idx = userMessages.findIndex((m) => m.id === message.id)
+      const numTurns = idx >= 0 ? Math.max(1, userMessages.length - idx) : 1
+      void rewindSession({ numTurns, userMessageId: message.id })
+    },
+    [rewindSession, rewindSupported, view.prompting, view.status],
+  )
+
+  const handleContinueTurn = useCallback(() => {
+    if (view.prompting) return
+    void sendPrompt({
+      text: '继续生成',
+      prompt: [{ type: 'text', text: '请紧接上一轮被截断的位置继续完成剩余内容，不要重复已输出部分。' }],
+    })
+  }, [sendPrompt, view.prompting])
 
   const quotaQueryKey = queryKeys.acpQuota(
     view.selectedRuntimeId,
@@ -725,6 +814,28 @@ export const AgentPanel = memo(function AgentPanel({
               onRefresh={() => void refreshQuota()}
             />
 
+            {contextUsageView ? (
+              <button
+                type="button"
+                data-testid="agent-context-usage-badge"
+                title={contextUsageView.tooltip}
+                disabled={!(view.status === 'connected' && compactionSupported && !view.prompting)}
+                onClick={() => {
+                  if (view.status === 'connected' && compactionSupported && !view.prompting) {
+                    void compactSession()
+                  }
+                }}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums transition-colors disabled:cursor-default',
+                  contextUsageView.warning
+                    ? 'cursor-pointer bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-400'
+                    : 'bg-muted/70 text-muted-foreground',
+                )}
+              >
+                <span>{contextUsageView.pct}%</span>
+              </button>
+            ) : null}
+
             {view.status === 'connected' ? (
               <button
                 type="button"
@@ -878,7 +989,12 @@ export const AgentPanel = memo(function AgentPanel({
             logoutSupported={view.status === 'connected' && logoutSupported}
             onLogout={() => void logout()}
             compactionSupported={view.status === 'connected' && compactionSupported}
+            compactionInstructionsSupported={view.status === 'connected' && compactionInstructionsSupported}
             onCompact={() => void compactSession()}
+            onCompactWithInstructions={() => {
+              setCompactInstructions('')
+              setCompactDialogOpen(true)
+            }}
             forkSupported={view.status === 'connected' && forkMode !== false}
             onFork={() => void forkSession()}
             rewindSupported={view.status === 'connected' && rewindSupported}
@@ -971,7 +1087,10 @@ export const AgentPanel = memo(function AgentPanel({
         </div>
       </div>
 
-      <AgentRuntimeStatusBar />
+      <AgentRuntimeStatusBar
+        onOpenSubagentSession={(sid, label) => void openSubagentSession(sid, label)}
+        onContinueTurn={handleContinueTurn}
+      />
 
       <AgentMessageList
         bottomRef={bottomRef}
@@ -981,6 +1100,10 @@ export const AgentPanel = memo(function AgentPanel({
         onChapterPlanSelect={handleChapterPlanSelect}
         onGenerativeSubmit={handleGenerativeSubmit}
         onEditMessage={(text) => setDraft(text)}
+        onPlanStepAction={handlePlanStepAction}
+        onOpenSubagentSession={(sid) => void openSubagentSession(sid)}
+        onForkMessage={view.status === 'connected' && forkMode !== false ? handleForkMessage : undefined}
+        onRewindMessage={view.status === 'connected' && rewindSupported ? handleRewindMessage : undefined}
         onQuote={(text) => {
           setDraft((previous) => `${previous.trimEnd()}${previous.trim() ? '\n\n' : ''}> ${text.split('\n').join('\n> ')}\n\n`)
           useAcpUiStore.getState().requestComposerFocus()
@@ -1327,9 +1450,43 @@ export const AgentPanel = memo(function AgentPanel({
         error={authError}
         runtimeName={runtimeName}
         runtimeId={view.selectedRuntimeId}
+        runtimeCommand={selectedDiscoveryCommand}
         onSelect={(methodId) => void completeAuth(methodId)}
         onCancel={() => void cancelAuth()}
       />
+
+      <Dialog open={compactDialogOpen} onOpenChange={setCompactDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>按自定义指令压缩上下文</DialogTitle>
+            <DialogDescription>
+              输入希望保留的重点信息（留空则使用 Agent 默认压缩策略）。
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            rows={3}
+            placeholder="例如：保留架构取舍结论、接口契约与未完成待办，压缩中间排查日志…"
+            value={compactInstructions}
+            onChange={(e) => setCompactInstructions(e.target.value)}
+          />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setCompactDialogOpen(false)}>
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={view.prompting}
+              onClick={() => {
+                const instructions = compactInstructions.trim() || undefined
+                setCompactDialogOpen(false)
+                void compactSession(instructions)
+              }}
+            >
+              开始压缩
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AgentProviderDialog
         open={providerDialogOpen}

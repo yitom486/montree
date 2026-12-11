@@ -571,6 +571,8 @@ const acpV1API: AcpV1API = {
   setMcpDocumentProfile: profile => ipcRenderer.invoke(ACP_V1_IPC.setMcpDocumentProfile, profile),
   setGenerativeUiEnabled: enabled => ipcRenderer.invoke(ACP_V1_IPC.setGenerativeUiEnabled, enabled),
   recoverPresentOutputs: items => ipcRenderer.invoke(ACP_V1_IPC.recoverPresentOutputs, items),
+  readTerminalOutput: payload => ipcRenderer.invoke(ACP_V1_IPC.readTerminalOutput, payload),
+  killTerminal: payload => ipcRenderer.invoke(ACP_V1_IPC.killTerminal, payload),
   onSnapshotCancel: callback => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AcpSnapshotCancelEvent) => callback(payload)
     ipcRenderer.on(ACP_V1_IPC.snapshotCancel, handler)

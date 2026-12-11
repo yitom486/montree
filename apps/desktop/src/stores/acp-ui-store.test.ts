@@ -1270,4 +1270,102 @@ describe('C1 协议适配分发（同一事件只应用一次、各状态不串�
     expect(forkedThread.messages.some((m) => m.text.includes('原始问题'))).toBe(true)
     expect(forkedThread.messages.some((m) => m.text.includes('原始答复'))).toBe(true)
   })
+
+  it('同线程并发多审批请求排队互不覆盖，支持翻页与逐条审批自动前进', () => {
+    const store = useAcpUiStore.getState()
+    const tid = store.activeThreadId
+    store.setPendingPermission(
+      { requestId: 101, summary: '审批 A', options: [{ optionId: 'a', name: '允许 A', kind: 'allow_once' }] },
+      tid,
+    )
+    store.setPendingPermission(
+      { requestId: 102, summary: '审批 B', options: [{ optionId: 'b', name: '允许 B', kind: 'allow_once' }] },
+      tid,
+    )
+
+    let state = useAcpUiStore.getState()
+    expect(state.pendingPermissionQueuesByThread[tid]).toHaveLength(2)
+    expect(state.pendingPermission?.requestId).toBe(101)
+
+    state.stepPendingPermission(1, tid)
+    state = useAcpUiStore.getState()
+    expect(state.pendingPermission?.requestId).toBe(102)
+
+    state.clearPendingPermission(102)
+    state = useAcpUiStore.getState()
+    expect(state.pendingPermissionQueuesByThread[tid]).toHaveLength(1)
+    expect(state.pendingPermission?.requestId).toBe(101)
+
+    state.clearPendingPermission(101)
+    state = useAcpUiStore.getState()
+    expect(state.pendingPermission).toBeNull()
+    expect(state.pendingPermissionQueuesByThread[tid]).toBeUndefined()
+  })
+
+  it('消费 ACP v1 标准 session_info / notice / compaction / subagent / PlanMarkdown 与消息级 fork', () => {
+    const store = useAcpUiStore.getState()
+    const tid = store.activeThreadId
+
+    store.applySessionUpdate({
+      sessionUpdate: 'session_info_update',
+      title: 'ACP 全协议验证',
+      updatedAt: '2026-12-11T05:00:00Z',
+    })
+    expect(useAcpUiStore.getState().threads.find((t) => t.id === tid)?.title).toBe('ACP 全协议验证')
+
+    store.applySessionUpdate({
+      sessionUpdate: 'notice',
+      severity: 'error',
+      title: '鉴权失效',
+      description: '请重新登录',
+    })
+    expect(useAcpUiStore.getState().providerNotice).toMatchObject({
+      kind: 'error',
+      message: '鉴权失效：请重新登录',
+    })
+
+    store.applySessionUpdate({
+      sessionUpdate: 'compaction_update',
+      compactionId: 'cmp-1',
+      status: 'in_progress',
+    })
+    store.applySessionUpdate({
+      sessionUpdate: 'compaction_summary_chunk',
+      compactionId: 'cmp-1',
+      content: { type: 'text', text: '摘要段 1；' },
+    })
+    store.applySessionUpdate({
+      sessionUpdate: 'compaction_summary_chunk',
+      compactionId: 'cmp-1',
+      content: { type: 'text', text: '摘要段 2' },
+    })
+    expect(useAcpUiStore.getState().compactionState).toMatchObject({
+      compactionId: 'cmp-1',
+      status: 'in_progress',
+      summaryText: '摘要段 1；摘要段 2',
+    })
+
+    store.applySessionUpdate({
+      sessionUpdate: 'subagent_update',
+      sessionId: 'sub-9',
+      title: '测试执行器',
+      description: '等待工具确认',
+      state: { state: 'requires_action' },
+    })
+    expect(useAcpUiStore.getState().activeSubagents[0]).toMatchObject({
+      agentId: 'sub-9',
+      sessionId: 'sub-9',
+      label: '测试执行器',
+      state: 'requires_action',
+    })
+
+    store.appendUserMessage('第一问')
+    const currentMessages = useAcpUiStore.getState().threads.find((t) => t.id === tid)!.messages
+    const firstUserId = currentMessages.find((m) => m.text === '第一问')!.id
+    store.appendUserMessage('第二问')
+    const forkedId = store.forkActiveThread('fork-mid-1', undefined, firstUserId)
+    const forked = useAcpUiStore.getState().threads.find((t) => t.id === forkedId)!
+    expect(forked.messages.some((m) => m.text === '第一问')).toBe(true)
+    expect(forked.messages.some((m) => m.text === '第二问')).toBe(false)
+  })
 })

@@ -35,6 +35,7 @@ export type ElicitationContent = Record<string, string | number | boolean | stri
 export type ElicitationResponse = { action: 'accept'; content?: ElicitationContent } | { action: 'decline' | 'cancel' }
 export interface ElicitationRequestBase {
   id: string
+  runtimeId?: string
   sessionId?: string
   toolCallId?: string
   parentRequestId?: string | number

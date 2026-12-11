@@ -11,21 +11,39 @@ export const MONTREE_WORKSPACE_PATHS_MIME = 'application/x-montree-workspace-pat
 /** 单张图片上限（发送前） */
 export const ACP_MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
+/** 单条音频附件上限（发送前） */
+export const ACP_MAX_AUDIO_BYTES = 16 * 1024 * 1024
+
+/** 内嵌文本资源上限（`promptCapabilities.embeddedContext === true` 时） */
+export const ACP_MAX_EMBEDDED_TEXT_BYTES = 64 * 1024
+
+const AUDIO_MIME_BY_EXTENSION: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.flac': 'audio/flac',
+  '.webm': 'audio/webm',
+  '.aac': 'audio/aac',
+}
+
 export type { ComposerAttachmentKind }
 
-/** 输入区 chip；不把 base64 写入持久化历史 */
+/** 输入区 chip；不把 base64 或内嵌全文写入持久化历史 */
 export interface ComposerAttachment {
   id: string
   kind: ComposerAttachmentKind
   name: string
   mimeType: string
-  /** 工作区绝对路径（resource_link / 无 image 能力时） */
+  /** 工作区绝对路径（resource_link / resource / 无多模态能力时） */
   absolutePath?: string
   size?: number
   /** 仅内存预览（blob: URL），发送后 revoke */
   previewUrl?: string
-  /** 有 image 能力时用于 ContentBlock.image；不入 persist */
+  /** 有 image / audio 能力时用于 ContentBlock.image / ContentBlock.audio；不入 persist */
   base64?: string
+  /** 有 embeddedContext 能力时用于 ContentBlock.resource；不入 persist */
+  embeddedText?: string
 }
 
 /** 用户气泡里展示的附件摘要（可持久化） */
@@ -67,6 +85,7 @@ export function mimeFromFileName(fileName: string): string {
     ? `.${fileName.split('.').pop()!.toLowerCase()}`
     : ''
   if (IMAGE_MIME_BY_EXTENSION[ext]) return IMAGE_MIME_BY_EXTENSION[ext]!
+  if (AUDIO_MIME_BY_EXTENSION[ext]) return AUDIO_MIME_BY_EXTENSION[ext]!
   if (ext === '.md' || ext === '.markdown') return 'text/markdown'
   if (ext === '.json') return 'application/json'
   if (ext === '.ts' || ext === '.tsx') return 'text/typescript'
@@ -82,6 +101,19 @@ export function mimeFromFileName(fileName: string): string {
 
 export function isImageMimeType(mimeType: string): boolean {
   return mimeType.startsWith('image/') && Boolean(IMAGE_EXTENSION_BY_MIME[mimeType])
+}
+
+export function isAudioMimeType(mimeType: string): boolean {
+  return mimeType.startsWith('audio/')
+}
+
+export function isEmbeddableTextMimeType(mimeType: string): boolean {
+  return (
+    mimeType.startsWith('text/') ||
+    mimeType === 'application/json' ||
+    mimeType === 'application/xml' ||
+    mimeType === 'application/yaml'
+  )
 }
 
 export function newAttachmentId(): string {
@@ -153,6 +185,8 @@ export function buildAcpPromptBlocks(options: {
   }
 
   const canImage = options.promptCapabilities?.image === true
+  const canAudio = options.promptCapabilities?.audio === true
+  const canEmbeddedContext = options.promptCapabilities?.embeddedContext === true
 
   for (const att of options.attachments) {
     if (att.kind === 'image' && canImage && att.base64) {
@@ -165,7 +199,28 @@ export function buildAcpPromptBlocks(options: {
       continue
     }
 
+    if (canAudio && isAudioMimeType(att.mimeType) && att.base64) {
+      blocks.push({
+        type: 'audio',
+        data: att.base64,
+        mimeType: att.mimeType,
+      })
+      continue
+    }
+
     if (!att.absolutePath) {
+      continue
+    }
+
+    if (canEmbeddedContext && typeof att.embeddedText === 'string') {
+      blocks.push({
+        type: 'resource',
+        resource: {
+          uri: toFileUri(att.absolutePath),
+          text: att.embeddedText,
+          mimeType: att.mimeType,
+        },
+      })
       continue
     }
 

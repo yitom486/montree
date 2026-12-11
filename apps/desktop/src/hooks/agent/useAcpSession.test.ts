@@ -380,4 +380,59 @@ describe('useAcpSession shared turn controller', () => {
     expect(useAcpUiStore.getState().promptingByThread[agyThreadId]).toBeUndefined()
     expect(useAcpUiStore.getState().prompting).toBe(false)
   })
+
+  it('auto-reconnects and retries once transparently when prompt returns ACP_NOT_CONNECTED', async () => {
+    vi.mocked(acpApi.prompt)
+      .mockResolvedValueOnce(err({ code: 'ACP_NOT_CONNECTED', message: '尚未连接 Agent' }))
+      .mockResolvedValueOnce(ok({ stopReason: 'end_turn' }))
+    vi.mocked(acpApi.connect).mockResolvedValueOnce(
+      ok({ phase: 'ready', runtimeId: 'codex-acp', protocolVersion: 1, sessionId: 'session-reconnected' }),
+    )
+
+    await act(async () => {
+      await session.sendPrompt(payload)
+    })
+
+    expect(acpApi.connect).toHaveBeenCalledTimes(1)
+    expect(acpApi.prompt).toHaveBeenCalledTimes(2)
+    expect(acpApi.prompt).toHaveBeenNthCalledWith(1, {
+      runtimeId: 'codex-acp',
+      sessionId: 'session-a',
+      prompt: payload.prompt,
+    })
+    expect(acpApi.prompt).toHaveBeenNthCalledWith(2, {
+      runtimeId: 'codex-acp',
+      sessionId: 'session-reconnected',
+      prompt: payload.prompt,
+    })
+    const state = useAcpUiStore.getState()
+    expect(state.prompting).toBe(false)
+    expect(state.status).toBe('connected')
+    expect(state.sessionId).toBe('session-reconnected')
+    const messages = state.threads.find((t) => t.id === state.activeThreadId)!.messages
+    expect(messages.filter((m) => m.role === 'user')).toHaveLength(1)
+    expect(messages.some((m) => m.text.includes('发送失败'))).toBe(false)
+    expect(messages.some((m) => m.text.includes('正在连接'))).toBe(false)
+  })
+
+  it('settles cleanly without looping when ACP_NOT_CONNECTED reconnect fails', async () => {
+    vi.mocked(acpApi.prompt).mockResolvedValueOnce(
+      err({ code: 'ACP_NOT_CONNECTED', message: '尚未连接 Agent' }),
+    )
+    vi.mocked(acpApi.connect).mockResolvedValueOnce(
+      err({ code: 'ACP_PROTOCOL_ERROR', message: '进程启动失败' }),
+    )
+
+    await act(async () => {
+      await session.sendPrompt(payload)
+    })
+
+    expect(acpApi.connect).toHaveBeenCalledTimes(1)
+    expect(acpApi.prompt).toHaveBeenCalledTimes(1)
+    const state = useAcpUiStore.getState()
+    expect(state.prompting).toBe(false)
+    expect(state.sessionId).toBeNull()
+    const messages = state.threads.find((t) => t.id === state.activeThreadId)!.messages
+    expect(messages.some((m) => m.text.includes('发送失败：尚未连接 Agent'))).toBe(true)
+  })
 })

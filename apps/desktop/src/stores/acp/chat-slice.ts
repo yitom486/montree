@@ -51,6 +51,7 @@ import {
   resolvePendingPermissionForView,
   titleFromMessages,
 } from './chat-helpers'
+import { buildPermissionProjections } from './permission-slice'
 
 function parseIncomingConfigOptions(raw: unknown): AcpConfigOption[] {
   if (!Array.isArray(raw)) return []
@@ -142,7 +143,11 @@ export interface ChatSlice {
   resolveMarkProposal: (proposalId: string, status: Exclude<MarkProposalStatus, 'pending'>) => void
   selectChapterMarkPlan: (entryId: string) => void
   createThread: (workspaceRoot?: string | null, runtimeId?: string) => string
-  forkActiveThread: (forkedSessionId: string, configOptions?: AcpConfigOption[]) => string
+  forkActiveThread: (
+    forkedSessionId: string,
+    configOptions?: AcpConfigOption[],
+    upToMessageId?: string,
+  ) => string
   setThreadCodeMode: (threadId: string, enabled: boolean) => void
   switchThread: (threadId: string) => void
   switchWorkspace: (workspaceRoot?: string) => string
@@ -306,6 +311,7 @@ export const createChatSlice: StateCreator<
       const nextView = {
         ...prevView,
         providerNotice: null,
+        compactionState: null,
         activeSubagents: [],
         threadGoal: null,
       }
@@ -315,6 +321,7 @@ export const createChatSlice: StateCreator<
         turnSettled: false,
         runtimeStates: { ...s.runtimeStates, [selectedRid]: nextView },
         providerNotice: null,
+        compactionState: null,
         activeSubagents: [],
         threadGoal: null,
         ...patchActiveThread(s, (t) => {
@@ -651,8 +658,16 @@ export const createChatSlice: StateCreator<
       delete chatScrollByThread[threadId]
       const nextPromptingByThread = { ...s.promptingByThread }
       delete nextPromptingByThread[threadId]
-      const nextPendingByThread = { ...s.pendingPermissionsByThread }
-      delete nextPendingByThread[threadId]
+      const nextPermissionQueues = { ...(s.pendingPermissionQueuesByThread ?? {}) }
+      delete nextPermissionQueues[threadId]
+      const nextPermissionIndices = { ...(s.activePermissionIndexByThread ?? {}) }
+      delete nextPermissionIndices[threadId]
+      for (const [tid, perm] of Object.entries(s.pendingPermissionsByThread)) {
+        if (tid === threadId) continue
+        if (!nextPermissionQueues[tid]?.some((item) => item.requestId === perm.requestId)) {
+          nextPermissionQueues[tid] = [...(nextPermissionQueues[tid] ?? []), perm]
+        }
+      }
       const currentRuntimeId = canonicalRuntimeKey(s.selectedRuntimeId)
       const runtimeThreads = threads.filter(
         (t) => canonicalRuntimeKey(t.runtimeId) === currentRuntimeId,
@@ -665,10 +680,10 @@ export const createChatSlice: StateCreator<
           threads,
           activeThreadId: fresh.id,
           promptingByThread: nextPromptingByThread,
-          pendingPermissionsByThread: nextPendingByThread,
           prompting: false,
-          pendingPermission: resolvePendingPermissionForView(
-            nextPendingByThread,
+          ...buildPermissionProjections(
+            nextPermissionQueues,
+            nextPermissionIndices,
             threads,
             fresh.id,
             currentRuntimeId,
@@ -683,10 +698,10 @@ export const createChatSlice: StateCreator<
         threads,
         activeThreadId,
         promptingByThread: nextPromptingByThread,
-        pendingPermissionsByThread: nextPendingByThread,
         prompting: Boolean(nextPromptingByThread[activeThreadId]),
-        pendingPermission: resolvePendingPermissionForView(
-          nextPendingByThread,
+        ...buildPermissionProjections(
+          nextPermissionQueues,
+          nextPermissionIndices,
           threads,
           activeThreadId,
           currentRuntimeId,
@@ -724,13 +739,18 @@ export const createChatSlice: StateCreator<
     reconcileOwnedChatThreadMetadata(pkg, get())
   },
 
-  forkActiveThread: (forkedSessionId, configOptions) => {
+  forkActiveThread: (forkedSessionId, configOptions, upToMessageId) => {
     const pkg = getOwnedChatSessionStore()
     const s = get()
     const active = s.threads.find((t) => t.id === s.activeThreadId)
     const now = Date.now()
     const baseTitle = active?.title?.trim() || '新对话'
-    const baseMessages = (active?.messages ?? []).map((msg) => ({
+    const rawMessages = active?.messages ?? []
+    const cutIdx = upToMessageId
+      ? rawMessages.findIndex((msg) => msg.id === upToMessageId)
+      : -1
+    const slicedMessages = cutIdx >= 0 ? rawMessages.slice(0, cutIdx + 1) : rawMessages
+    const baseMessages = slicedMessages.map((msg) => ({
       ...msg,
       streaming: false,
     }))
@@ -755,6 +775,7 @@ export const createChatSlice: StateCreator<
         sessionId: forkedSessionId,
         ...(configOptions && configOptions.length > 0 ? { configOptions } : {}),
         providerNotice: null,
+        compactionState: null,
         activeSubagents: [],
         threadGoal: null,
       }
@@ -849,31 +870,6 @@ export const createChatSlice: StateCreator<
       }
       return
     }
-    if (kind === 'subagent_update') {
-      const agentId = typeof update.agentId === 'string' ? update.agentId.trim() : ''
-      if (agentId) {
-        const rawState = typeof update.state === 'string' ? update.state : 'running'
-        const state =
-          rawState === 'running' || rawState === 'completed' || rawState === 'failed' || rawState === 'cancelled'
-            ? rawState
-            : 'running'
-        const label = typeof update.label === 'string' && update.label.trim() ? update.label.trim() : undefined
-        const summary = typeof update.summary === 'string' && update.summary.trim() ? update.summary.trim() : undefined
-        const error = typeof update.error === 'string' && update.error.trim() ? update.error.trim() : undefined
-        get().upsertSubagent(
-          {
-            agentId,
-            state,
-            ...(label ? { label } : {}),
-            ...(summary ? { summary } : {}),
-            ...(error ? { error } : {}),
-            updatedAt: Date.now(),
-          },
-          targetRuntimeId,
-        )
-      }
-      return
-    }
     if (kind === 'thread_goal') {
       if (update.state === 'cleared') {
         get().setThreadGoal(null, targetRuntimeId)
@@ -959,11 +955,82 @@ export const createChatSlice: StateCreator<
         )
         return
       }
+      case 'session-info': {
+        const nextTitle = typeof intent.title === 'string' ? intent.title.trim() : ''
+        const parsedUpdatedAt =
+          typeof intent.updatedAt === 'string' && Number.isFinite(Date.parse(intent.updatedAt))
+            ? Date.parse(intent.updatedAt)
+            : undefined
+        if (!nextTitle && parsedUpdatedAt === undefined) return
+        set((s) =>
+          patchThreadById(s, targetThreadId, (t) => ({
+            ...t,
+            ...(nextTitle ? { title: nextTitle } : {}),
+            ...(parsedUpdatedAt !== undefined ? { updatedAt: Math.max(t.updatedAt, parsedUpdatedAt) } : {}),
+          })),
+        )
+        return
+      }
+      case 'notice': {
+        const { notice } = intent
+        const text = notice.description ? `${notice.title}：${notice.description}` : notice.title
+        get().setProviderNotice(
+          {
+            kind: notice.severity === 'error' ? 'error' : notice.severity === 'warning' ? 'warning' : 'info',
+            message: text,
+            receivedAt: Date.now(),
+          },
+          targetRuntimeId,
+        )
+        return
+      }
+      case 'compaction': {
+        const { compaction } = intent
+        get().setCompactionState(
+          {
+            ...(compaction.compactionId ? { compactionId: compaction.compactionId } : {}),
+            status: compaction.status,
+            ...(compaction.summaryText ? { summaryText: compaction.summaryText } : {}),
+            ...(compaction.error ? { error: compaction.error } : {}),
+            updatedAt: Date.now(),
+          },
+          targetRuntimeId,
+        )
+        return
+      }
+      case 'compaction-summary': {
+        get().appendCompactionSummaryChunk(intent.text, intent.compactionId, targetRuntimeId)
+        return
+      }
+      case 'subagent': {
+        const { subagent } = intent
+        get().upsertSubagent(
+          {
+            agentId: subagent.agentId,
+            ...(subagent.sessionId ? { sessionId: subagent.sessionId } : {}),
+            state: subagent.state,
+            ...(subagent.label ? { label: subagent.label } : {}),
+            ...(subagent.summary ? { summary: subagent.summary } : {}),
+            ...(subagent.error ? { error: subagent.error } : {}),
+            updatedAt: Date.now(),
+          },
+          targetRuntimeId,
+        )
+        return
+      }
       case 'plan': {
-        const { entries, active } = intent
+        const { entries, active, planId, title, markdown, filePath } = intent
         set((s) =>
           patchThreadById(s, targetThreadId, (t) => {
-            const feed = dispatchOwnedChatEvent(t, { type: 'plan', entries, active })
+            const feed = dispatchOwnedChatEvent(t, {
+              type: 'plan',
+              entries,
+              active,
+              ...(planId ? { planId } : {}),
+              ...(title ? { title } : {}),
+              ...(markdown ? { markdown } : {}),
+              ...(filePath ? { filePath } : {}),
+            })
             return { ...t, messages: feed.messages, updatedAt: Date.now() }
           }),
         )
@@ -1028,10 +1095,13 @@ export const createChatSlice: StateCreator<
       }
 
       case 'plan-remove': {
-        // 计划删除：经包归约器 plan-remove 删单例卡（与包 ingest 同语义）。
+        // 计划删除：经包归约器 plan-remove 按 planId 或单例删卡（与包 ingest 同语义）。
         set((s) =>
           patchThreadById(s, targetThreadId, (t) => {
-            const feed = dispatchOwnedChatEvent(t, { type: 'plan-remove' })
+            const feed = dispatchOwnedChatEvent(t, {
+              type: 'plan-remove',
+              ...(intent.planId ? { planId: intent.planId } : {}),
+            })
             if (feed.messages === t.messages) return t
             return { ...t, messages: feed.messages, updatedAt: Date.now() }
           }),
@@ -1040,7 +1110,7 @@ export const createChatSlice: StateCreator<
       }
 
       case 'text': {
-        const { role, text } = intent
+        const { role, text, richBlocks } = intent
         const resolvedTid = targetThreadId ?? get().activeThreadId
         // cursor load 回放清洗（第二道网）：仅 user-chunk 分支洗脚手架。
         // 悬垂（defer）时暂缓渲染、缓存原文等下一 chunk；洗空（drop）即丢弃该消息。
@@ -1090,19 +1160,27 @@ export const createChatSlice: StateCreator<
             // 冻结后会另起一条；此处先拦截，保证单气泡 + 不点亮流式。
             // 恢复定居（freezeSettledStreaming，不碰 turnSettled）不在此列：
             // 后续合法消息仍走包路径继续流式（见 stream-host 回归测试）。
-            if ((role === 'agent' || role === 'thought') && effectiveText && threadTurnSettled) {
+            if ((role === 'agent' || role === 'thought') && (effectiveText || richBlocks?.length) && threadTurnSettled) {
               const last = t.messages[t.messages.length - 1]
               if (last && last.role === role && !last.streaming) {
                 const messages = [...t.messages]
                 messages[messages.length - 1] = {
                   ...last,
                   text: last.text + effectiveText,
+                  ...(richBlocks?.length
+                    ? { richBlocks: [...(last.richBlocks ?? []), ...richBlocks] }
+                    : {}),
                   updatedAt: Date.now(),
                 }
                 return { ...t, messages, updatedAt: Date.now() }
               }
             }
-            const feed = dispatchOwnedChatEvent(t, { type: 'text-chunk', role, text: effectiveText })
+            const feed = dispatchOwnedChatEvent(t, {
+              type: 'text-chunk',
+              role,
+              text: effectiveText,
+              ...(richBlocks?.length ? { richBlocks } : {}),
+            })
             return { ...t, messages: feed.messages, updatedAt: Date.now() }
           }),
         }))

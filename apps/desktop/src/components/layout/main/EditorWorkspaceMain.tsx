@@ -118,6 +118,7 @@ const TypstWorkspace = lazy(() =>
 
 export interface EditorWorkspaceMainHandle {
   navigateToUnit: (index: number, excerpt?: string) => Promise<boolean>
+  scrollToLine: (line: number) => void
   selectHeading: (heading: MarkdownHeading) => void
   openFind: () => void
   openReplace: () => void
@@ -367,6 +368,9 @@ export const EditorWorkspaceMain = forwardRef<
           }
         }
         return true
+      },
+      scrollToLine: (line) => {
+        editorRef.current?.scrollToLine(Math.max(1, Math.trunc(line)))
       },
       selectHeading: handleSelectHeading,
       openFind: () => setFindReplace({ open: true, mode: 'find' }),

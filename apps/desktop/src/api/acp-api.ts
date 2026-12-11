@@ -18,6 +18,7 @@ import type {
   AcpSnapshotCancelEvent,
   AcpSnapshotProgressPayload,
   AcpSteeringMode,
+  AcpTerminalOutputSnapshot,
   AcpV1Capabilities,
   MontreeMcpCodeMode,
   MontreeMcpDocumentProfile,
@@ -487,6 +488,26 @@ export const acpApi = {
       return ok([])
     }
     return window.montreeAcpV1.recoverPresentOutputs(items)
+  },
+
+  async readTerminalOutput(payload: {
+    terminalId: string
+    runtimeId?: string
+  }): Promise<Result<AcpTerminalOutputSnapshot, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.readTerminalOutput !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP 终端输出接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.readTerminalOutput(payload)
+  },
+
+  async killTerminal(payload: {
+    terminalId: string
+    runtimeId?: string
+  }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.killTerminal !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP 终端终止接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.killTerminal(payload)
   },
 
   onSnapshotCancel(callback: (event: AcpSnapshotCancelEvent) => void): () => void {

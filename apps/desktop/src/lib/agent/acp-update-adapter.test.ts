@@ -66,11 +66,10 @@ describe('classifyAcpUpdate 协议识别', () => {
     })
   })
 
-  it('已知但无 feed 表达的成员明确丢弃', () => {
+  it('已知但无有效载荷的协议成员丢弃，压缩摘要走独立意图不进正文', () => {
     for (const kind of [
       STD_SESSION_UPDATE_KIND.notice,
       STD_SESSION_UPDATE_KIND.compaction,
-      STD_SESSION_UPDATE_KIND.compactionSummary,
       STD_SESSION_UPDATE_KIND.subagent,
       STD_SESSION_UPDATE_KIND.currentMode,
       STD_SESSION_UPDATE_KIND.sessionInfo,
@@ -80,6 +79,12 @@ describe('classifyAcpUpdate 协议识别', () => {
         classifyAcpUpdate({ sessionUpdate: kind, content: { type: 'text', text: '不该进历史' } }),
       ).toEqual({ type: 'ignored', reason: 'no-feed-event' })
     }
+    expect(
+      classifyAcpUpdate({
+        sessionUpdate: STD_SESSION_UPDATE_KIND.compactionSummary,
+        content: { type: 'text', text: '不该进历史' },
+      }),
+    ).toEqual({ type: 'compaction-summary', text: '不该进历史' })
   })
 
   it('模型配置两种写法都不进 feed', () => {

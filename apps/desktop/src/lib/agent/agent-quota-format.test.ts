@@ -93,6 +93,34 @@ describe('agent-quota-format', () => {
     expect(resolveQuotaBadgeSummary(quota, NOW)).toBeNull()
   })
 
+  it('renders status=ok usage-only messages neutrally instead of false alert pills', () => {
+    const okStats: AcpAgentQuota = {
+      runtimeId: 'opencode',
+      status: 'ok',
+      message: '累计已用量: 120.5K Tokens · 估算费用: $1.20',
+      updatedAt: NOW,
+    }
+    expect(resolveQuotaBadgeSummary(okStats, NOW)).toEqual({
+      pillText: '用量',
+      isAlert: false,
+      severity: 'normal',
+      windows: [],
+    })
+
+    const unauthorized: AcpAgentQuota = {
+      runtimeId: 'opencode',
+      status: 'unauthorized',
+      message: 'OpenCode 认证失效 (HTTP 401)，请重新登录',
+      updatedAt: NOW,
+    }
+    expect(resolveQuotaBadgeSummary(unauthorized, NOW)).toEqual({
+      pillText: '配额异常',
+      isAlert: true,
+      severity: 'warning',
+      windows: [],
+    })
+  })
+
   it('formats OpenCode Go 3-window quota (5h, weekly, monthly) and multi-pool Antigravity windows', () => {
     const goQuota: AcpAgentQuota = {
       runtimeId: 'opencode',

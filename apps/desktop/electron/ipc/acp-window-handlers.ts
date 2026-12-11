@@ -154,13 +154,19 @@ async function teardownContextResources(
 }
 
 /**
- * 进程级多运行时持久化连接池（每窗口最多 5 个并存运行时，空闲 30 分钟自动回收；
- * 运行中或待审批的运行时绝不自动回收）。
+ * 进程级多运行时持久化连接池（每窗口最多 5 个并存运行时；
+ * 当前窗口前台选中的活跃运行时与运行中/待审批运行时永不因空闲或 LRU 被自动回收，
+ * 仅切入后台的闲置运行时在 30 分钟后自动释放）。
  */
 export const acpRuntimeHub = new AcpRuntimeHub<AcpContext>({
   maxLiveRuntimes: DEFAULT_MAX_LIVE_RUNTIMES,
   idleTtlMs: DEFAULT_IDLE_TTL_MS,
   isBusy: (slot) => isAcpContextBusy(slot.handle),
+  isProtected: (slot) => {
+    const match = /^window-(\d+)$/.exec(slot.scopeId)
+    if (!match) return false
+    return activeRuntimeByWindow.get(Number(match[1])) === slot.runtimeId
+  },
   onEvict: async (slot, reason) => {
     if (reason === 'manual') return
     const message =
@@ -287,7 +293,17 @@ function registerContextBridges(
     if (!sender.isDestroyed() && !context.closed) sender.send(channel, payload)
   }
   if (!translationRuntime) {
-    setElicitationBridge(event => send(ACP_ELICITATION_IPC.event, event))
+    setElicitationBridge(event => {
+      const runtimeId = acpState.runtimeId ?? context.runtimeId
+      if (event.kind === 'request' && runtimeId && !event.request.runtimeId) {
+        send(ACP_ELICITATION_IPC.event, {
+          kind: 'request',
+          request: { ...event.request, runtimeId },
+        })
+        return
+      }
+      send(ACP_ELICITATION_IPC.event, event)
+    })
   }
   onAcpSessionUpdate((event) => {
     if (!translationRuntime && context.runtimeId) {
@@ -473,6 +489,16 @@ function findWindowChatContextForSession(windowId: number, sessionId: string | u
   return undefined
 }
 
+function setWindowActiveRuntime(senderId: number, runtimeId: string): void {
+  const prev = activeRuntimeByWindow.get(senderId)
+  if (prev && prev !== runtimeId) {
+    // 切离原前台运行时时刷新其活跃时间，让后台闲置 30 分钟倒计时从切入后台起算
+    acpRuntimeHub.touch(windowScopeId(senderId), prev)
+  }
+  activeRuntimeByWindow.set(senderId, runtimeId)
+  acpRuntimeHub.touch(windowScopeId(senderId), runtimeId)
+}
+
 function resolveWindowChatContext(
   sender: WebContents,
   opts?: { runtimeId?: string; sessionId?: string; markActive?: boolean; createIfMissing?: boolean },
@@ -480,7 +506,7 @@ function resolveWindowChatContext(
   const createIfMissing = opts?.createIfMissing !== false
   const explicitRuntime = normalizeChatRuntimeId(opts?.runtimeId)
   if (explicitRuntime) {
-    if (opts?.markActive) activeRuntimeByWindow.set(sender.id, explicitRuntime)
+    if (opts?.markActive) setWindowActiveRuntime(sender.id, explicitRuntime)
     if (createIfMissing) {
       return getOrCreateWindowRuntimeContext(sender, explicitRuntime)
     }
@@ -808,8 +834,7 @@ export function registerAcpWindowHandlers(): void {
   ipcMain.handle(ACP_V1_IPC.setActiveRuntime, (event, runtimeId: string) => {
     const normalized = normalizeChatRuntimeId(runtimeId)
     if (normalized) {
-      activeRuntimeByWindow.set(event.sender.id, normalized)
-      acpRuntimeHub.touch(windowScopeId(event.sender.id), normalized)
+      setWindowActiveRuntime(event.sender.id, normalized)
     }
     return ok(undefined)
   })
@@ -950,6 +975,60 @@ export function registerAcpWindowHandlers(): void {
     }
     return ok([...recovered.entries()].map(([toolCallId, text]) => ({ toolCallId, text })))
   })
+  ipcMain.handle(
+    ACP_V1_IPC.readTerminalOutput,
+    (event, payload: { terminalId: string; runtimeId?: string }) => {
+      const terminalId = typeof payload?.terminalId === 'string' ? payload.terminalId.trim() : ''
+      if (!terminalId) {
+        return err({ code: 'INVALID_ARGUMENT', message: 'readTerminalOutput 需要有效的 terminalId' })
+      }
+      const contexts = listWindowAcpContexts(event.sender.id, 'chat')
+      const preferredRid = normalizeChatRuntimeId(payload?.runtimeId)
+      const ordered = preferredRid
+        ? [
+            ...contexts.filter((ctx) => ctx.runtimeId === preferredRid),
+            ...contexts.filter((ctx) => ctx.runtimeId !== preferredRid),
+          ]
+        : contexts
+      for (const ctx of ordered) {
+        try {
+          const snapshot = runInAcpContext(ctx, () => acpState.terminalManager.getOutput(terminalId))
+          return ok(snapshot)
+        } catch {
+          // Try next live runtime context in the same window.
+        }
+      }
+      return err({ code: 'NOT_FOUND', message: '终端输出已释放或不存在' })
+    },
+  )
+  ipcMain.handle(
+    ACP_V1_IPC.killTerminal,
+    (event, payload: { terminalId: string; runtimeId?: string }) => {
+      const terminalId = typeof payload?.terminalId === 'string' ? payload.terminalId.trim() : ''
+      if (!terminalId) {
+        return err({ code: 'INVALID_ARGUMENT', message: 'killTerminal 需要有效的 terminalId' })
+      }
+      const contexts = listWindowAcpContexts(event.sender.id, 'chat')
+      const preferredRid = normalizeChatRuntimeId(payload?.runtimeId)
+      const ordered = preferredRid
+        ? [
+            ...contexts.filter((ctx) => ctx.runtimeId === preferredRid),
+            ...contexts.filter((ctx) => ctx.runtimeId !== preferredRid),
+          ]
+        : contexts
+      for (const ctx of ordered) {
+        try {
+          runInAcpContext(ctx, () => {
+            acpState.terminalManager.kill(terminalId)
+          })
+          return ok(undefined)
+        } catch {
+          // Try next live runtime context in the same window.
+        }
+      }
+      return err({ code: 'NOT_FOUND', message: '终端已释放或不存在' })
+    },
+  )
 
   const translation = <T>(event: IpcMainInvokeEvent, runtimeId: string, action: () => T) => {
     if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) {

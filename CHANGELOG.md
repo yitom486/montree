@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+- **ACP v1 协议与聊天交互卡片全面补齐（`@yitom/*@0.5.0` + 宿主端闭环接线）**：
+  - **可交互计划卡与 Markdown 计划**：`AgentMessageList` 移除只读 `AgentPlanCard` 覆盖，全面启用 `@yitom/chat-ui` 可交互 `ChatPlanCard`（支持单步运行/重试/跳过触发、关联工具与产物跳转、多计划 `planId` 及 ACP v1 `PlanMarkdown` 与可点击计划文件路径）。
+  - **多运行时持久提问队列与直选表单体验**：`useAcpElicitationIngest` 改为按 `(runtimeId, sessionId)` 精确路由至归属线程，切换线程或 Agent 运行时不再误取消待回答提问，断连清理严格限定在对应 `runtimeId`，并在顶栏后台徽标与历史会话列表提示「待回答」；`AgentElicitationPanel` 表单单选/多选升级为一步直选控件（保留 WCAG AA 对比度与键盘回车选择，去除二次「确认选择/重新选择」摩擦）。
+  - **并发多审批排队**：`permission-slice` 新增按线程分桶的待审批队列（`pendingPermissionQueuesByThread` / `activePermissionIndexByThread`），同线程并发多个权限请求互不覆盖，`AgentPermissionCard` 支持 `< 1/N >` 分页切换与切请求防重解锁。
+  - **内嵌活终端、可点击文件定位与终端登录认证（`AuthMethodTerminal`）**：新增窗口级 `acp:v1:read-terminal-output` / `acp:v1:kill-terminal` IPC 与 `AgentEmbeddedTerminal` 实时终端输出视图；`toolLocations`（`path:line`）与 `PlanMarkdown.filePath` 点击直接打开工作区文件并滚动定位到目标行；`initialize` 完整声明 `auth.terminal` / `plan` / `subagents` / `session.notices` / `session.compaction` 能力，`AgentAuthDialog` 支持 `type="terminal"` 认证方式一键拉起内置交互终端执行登录命令。
+  - **ACP 标准状态更新、上下文占用告警、消息级分叉/回退、多模态输入与历史分页**：完整消费 `session_info_update`（同步标题与时间）、`notice`、`compaction_update` / `compaction_summary_chunk`（实时压缩状态条）、ACP v1 `subagent_update`（支持 `requires_action` 态与一键跳转子代理会话）及 `ChatRichBlocks`（图片/音频/资源链接/内嵌资源）；顶栏常驻上下文占用百分比与费用提示（≥80% 高亮并支持一键压缩，支持按自定义指令压缩）；`StopReason`（`max_tokens`/`max_turn_requests`/`refusal`）展示友好中文提示与一键「继续生成」；用户气泡支持消息级「从此分支」与「回退至此轮」；历史菜单支持远端会话 `nextCursor`「加载更多」；输入框支持 `audio/*`（`promptCapabilities.audio`）与小文本内嵌资源（`promptCapabilities.embeddedContext`）；同消息多张内联 `gen-ui` 支持 `sharedScope` 0ms 跨卡状态联动。
+  - **前台活跃运行时保活防误回收、配额徽章修复与 Linux 显窗兜底**：升级 `@yitom/*` 至 `0.5.0`，多运行时保活池保护当前窗口前台选中运行时不被 30 分钟空闲/LRU 自动回收；修复 `status === 'ok'` 纯用量统计配额徽章误报黄色异常告警的问题；主窗口在 `did-finish-load` 后增加 300ms 兜底显窗，避免 Electron 44 在部分 Linux Wayland/XWayland 环境下因未触发 `ready-to-show` 导致窗口隐身与渲染帧停摆。
+
 ---
 
 ## [0.5.15] - 2026-12-10

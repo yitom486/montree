@@ -30,6 +30,9 @@ import { useAcpPermissionIngest } from '@/hooks/agent/useAcpPermissionIngest'
 import { useAcpElicitationIngest } from '@/hooks/agent/useAcpElicitationIngest'
 import { useMontreeSnapshotHost } from '@/hooks/agent/useMontreeSnapshotHost'
 import { useAcpStreamHost } from '@/hooks/agent/useAcpStreamHost'
+import { subscribeOpenWorkspaceLocation } from '@/lib/agent/agent-host-bus'
+import { isPathInsideWorkspace } from '@/lib/agent/acp-composer'
+import { useGenUiCanvasStore } from '@/stores/gen-ui-canvas-store'
 import { pickLatestRecoverableDraft } from '@/lib/editor/draft-utils'
 import { resolveStartupRestoreTarget } from '@/lib/workspace/workspace-session'
 import { reportAppError, reportUnknownError } from '@/lib/workspace/report-error'
@@ -554,6 +557,55 @@ function App() {
     },
     [openRecentFile],
   )
+
+  const pendingLineJumpRef = useRef<{ path: string; line: number } | null>(null)
+  useEffect(() => {
+    const pending = pendingLineJumpRef.current
+    if (!pending || !filePath) return
+    const normA = pending.path.replace(/\\/g, '/').toLowerCase()
+    const normB = filePath.replace(/\\/g, '/').toLowerCase()
+    if (normA !== normB) return
+    pendingLineJumpRef.current = null
+    requestAnimationFrame(() => {
+      editorMainRef.current?.scrollToLine(pending.line)
+    })
+  }, [filePath, content])
+
+  useEffect(() => {
+    return subscribeOpenWorkspaceLocation(({ path: rawPath, line }) => {
+      const trimmed = rawPath.trim()
+      if (!trimmed) return
+      let resolved = trimmed
+      if (/^file:\/\//i.test(resolved)) {
+        try {
+          const url = new URL(resolved)
+          resolved = decodeURIComponent(url.pathname)
+          if (/^\/[a-zA-Z]:\//.test(resolved)) resolved = resolved.slice(1)
+        } catch {
+          return
+        }
+      }
+      const isAbsolute = /^([a-zA-Z]:[\\/]|\/|\\\\)/.test(resolved)
+      if (!isAbsolute && workspaceRoot) {
+        const sep = workspaceRoot.includes('\\') ? '\\' : '/'
+        resolved = `${workspaceRoot.replace(/[/\\]+$/, '')}${sep}${resolved.replace(/^[/\\]+/, '').replace(/\//g, sep)}`
+      }
+      if (workspaceRoot && !isPathInsideWorkspace(resolved, workspaceRoot)) {
+        toast.message(`该文件位于当前工作区外：${resolved}`)
+        return
+      }
+      useGenUiCanvasStore.getState().closeCard()
+      useReaderHudUiStore.getState().setIsLibraryOpen(false)
+      if (line != null && Number.isFinite(line) && line >= 1) {
+        if (filePath && filePath.replace(/\\/g, '/').toLowerCase() === resolved.replace(/\\/g, '/').toLowerCase()) {
+          editorMainRef.current?.scrollToLine(line)
+          return
+        }
+        pendingLineJumpRef.current = { path: resolved, line }
+      }
+      void openFileFromTree(resolved)
+    })
+  }, [filePath, openFileFromTree, workspaceRoot])
 
   useEffect(() => {
     const unsubOpen = resourceSlotsApi.onOpenFileRequest((request) => {
