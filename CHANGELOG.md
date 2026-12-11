@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.16] - 2026-12-11
+
 - **ACP v1 协议与聊天交互卡片全面补齐（`@yitom/*@0.5.0` + 宿主端闭环接线）**：
   - **可交互计划卡与 Markdown 计划**：`AgentMessageList` 移除只读 `AgentPlanCard` 覆盖，全面启用 `@yitom/chat-ui` 可交互 `ChatPlanCard`（支持单步运行/重试/跳过触发、关联工具与产物跳转、多计划 `planId` 及 ACP v1 `PlanMarkdown` 与可点击计划文件路径）。
   - **多运行时持久提问队列与直选表单体验**：`useAcpElicitationIngest` 改为按 `(runtimeId, sessionId)` 精确路由至归属线程，切换线程或 Agent 运行时不再误取消待回答提问，断连清理严格限定在对应 `runtimeId`，并在顶栏后台徽标与历史会话列表提示「待回答」；`AgentElicitationPanel` 表单单选/多选升级为一步直选控件（保留 WCAG AA 对比度与键盘回车选择，去除二次「确认选择/重新选择」摩擦）。
@@ -1055,7 +1059,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.15...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.16...HEAD
+[0.5.16]: https://github.com/yitom486/montree/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/yitom486/montree/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/yitom486/montree/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/yitom486/montree/compare/v0.5.12...v0.5.13
