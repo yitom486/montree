@@ -97,7 +97,8 @@ vi.mock('./sdk-client', () => ({
 
 import { authenticateAcp, connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp, setAcpGenerativeUiEnabled, setAntigravityTrustMontreeWrites } from './acp-connection'
 import { setAcpPermissionBridge } from './acp-bridges'
-import { createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode } from './acp-session-ops'
+import { compactAcpSession, createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode } from './acp-session-ops'
+import { emitSessionUpdate } from './acp-bridges'
 import { releaseAcpSession } from './acp-state'
 
 function processHandle(label: string): SpawnedAcpProcess {
@@ -772,6 +773,66 @@ describe('ACP reconnect', () => {
     expect(mocks.sessionRequest).not.toHaveBeenCalledWith('authenticate', expect.anything())
     await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
     releaseAcpSession('term-auth-session')
+  })
+
+  it('antigravity-cli 未声明 session/steer 与 session/compact RPC 时：收窄 steeringMode=queue 并经 availableCommands 走 /compact 触发压缩', async () => {
+    mocks.initialize.mockResolvedValue({
+      protocolVersion: 1,
+      agentCapabilities: {
+        loadSession: true,
+        sessionCapabilities: { resume: {}, close: {}, load: {}, list: {} },
+      },
+      authMethods: [],
+    })
+    mocks.restore.mockResolvedValue({
+      sessionId: 'agy-compact-session',
+      restoreMethod: 'new',
+      sessionRestored: false,
+      restoreAttempts: [],
+      configOptions: [],
+    })
+    mocks.sessionRequest.mockImplementation(async (method: string) => {
+      if (method === 'session/prompt') {
+        return { stopReason: 'end_turn' }
+      }
+      if (method === 'session/compact') {
+        throw Object.assign(new Error('Method not found: session/compact'), { code: -32601 })
+      }
+      return { sessionId: 'secondary', configOptions: [] }
+    })
+
+    const res = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'antigravity-cli' }))
+    expect(res.ok).toBe(true)
+    if (res.ok && res.value.phase === 'ready') {
+      expect(res.value.steeringMode).toBe('queue')
+    }
+
+    runInAcpContext(scope, () => {
+      emitSessionUpdate({
+        sessionId: 'agy-compact-session',
+        update: {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [{ name: 'compact', description: 'Compact conversation' }],
+        },
+      })
+    })
+    mocks.sessionRequest.mockClear()
+
+    const compactRes = await runInAcpContext(scope, () =>
+      compactAcpSession({ sessionId: 'agy-compact-session' }),
+    )
+    expect(compactRes.ok).toBe(true)
+    expect(mocks.sessionRequest).not.toHaveBeenCalledWith('session/compact', expect.anything())
+    expect(mocks.sessionRequest).toHaveBeenCalledWith(
+      'session/prompt',
+      expect.objectContaining({
+        sessionId: 'agy-compact-session',
+        prompt: expect.arrayContaining([expect.objectContaining({ type: 'text', text: '/compact' })]),
+      }),
+    )
+
+    await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
+    releaseAcpSession('agy-compact-session')
   })
 
 })

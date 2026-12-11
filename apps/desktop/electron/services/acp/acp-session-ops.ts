@@ -35,6 +35,7 @@ import {
   acpState,
   claimAcpSession,
   disarmSuppressSettle,
+  getAcpCompactCommand,
   getAcpSessionJournal,
   releaseAcpSession,
   releaseAcpSessionTerminals,
@@ -512,6 +513,60 @@ export async function steerAcpSession(payload: {
   }
 }
 
+function formatCompactTokens(tokens: number): string {
+  return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : `${Math.round(tokens)}`
+}
+
+async function runSlashCompaction(
+  sessionId: string,
+  slashCommand: string,
+  instructions?: string,
+): Promise<Result<void, AppError>> {
+  const compactionId = `slash-compact-${Date.now()}`
+  const beforeUsed = acpState.lastStreamContextUsageBySession.get(sessionId)?.used
+  const commandText = instructions ? `${slashCommand} ${instructions}` : slashCommand
+  emitSessionUpdate({
+    sessionId,
+    update: {
+      sessionUpdate: 'compaction_update',
+      compactionId,
+      status: 'in_progress',
+    },
+  })
+  const promptRes = await promptAcp({
+    sessionId,
+    prompt: [{ type: 'text', text: commandText }],
+  })
+  if (!promptRes.ok) {
+    emitSessionUpdate({
+      sessionId,
+      update: {
+        sessionUpdate: 'compaction_update',
+        compactionId,
+        status: 'failed',
+        error: promptRes.error.message,
+      },
+    })
+    return err(promptRes.error)
+  }
+  const afterUsed = acpState.lastStreamContextUsageBySession.get(sessionId)?.used
+  const summaryText =
+    beforeUsed !== undefined && afterUsed !== undefined && afterUsed < beforeUsed
+      ? `已完成上下文压缩（${formatCompactTokens(beforeUsed)} → ${formatCompactTokens(afterUsed)} tokens）`
+      : undefined
+  emitSessionUpdate({
+    sessionId,
+    update: {
+      sessionUpdate: 'compaction_update',
+      compactionId,
+      status: 'completed',
+      ...(summaryText ? { summaryText } : {}),
+    },
+  })
+  logAcpDiagnostic('acp.session.compacted', { sessionId, via: slashCommand })
+  return ok(undefined)
+}
+
 export async function compactAcpSession(payload: {
   sessionId: string
   instructions?: string
@@ -522,7 +577,8 @@ export async function compactAcpSession(payload: {
   }
   const a = requireAgent()
   if (!a.ok) return err(a.error)
-  if (!acpState.compactionSupported) {
+  const slashCommand = getAcpCompactCommand()
+  if (!acpState.compactionSupported && !slashCommand) {
     return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 不支持压缩会话上下文' })
   }
   if (acpState.activePromptSessionId === sessionId || acpState.activePromptSessions.has(sessionId)) {
@@ -532,16 +588,11 @@ export async function compactAcpSession(payload: {
     typeof payload?.instructions === 'string' && payload.instructions.trim()
       ? payload.instructions.trim()
       : undefined
-  // 标准 ACP 运行时（如 OpenCode）走方言斜杠命令触发压缩；自定义原生传输走 session/compact RPC
-  if (!acpState.transportConn && acpState.dialect?.compactCommand) {
-    const commandText = instructions
-      ? `${acpState.dialect.compactCommand} ${instructions}`
-      : acpState.dialect.compactCommand
-    const promptRes = await promptAcp({
-      sessionId,
-      prompt: [{ type: 'text', text: commandText }],
-    })
-    return promptRes.ok ? ok(undefined) : err(promptRes.error)
+  // 标准 ACP 运行时（如 Antigravity / OpenCode / Gemini / Codex ACP）未声明 session/compact RPC 时，
+  // 优先走方言或服务端 available_commands_update 下发的 `/compact` / `/compress` 斜杠命令触发压缩；
+  // 自定义原生传输或显式声明 sessionCapabilities.compact 的服务端走 session/compact RPC。
+  if (!acpState.transportConn && !acpState.rpcCompactionSupported && slashCommand) {
+    return await runSlashCompaction(sessionId, slashCommand, instructions)
   }
   try {
     await sdkRequest(a.value, 'session/compact', {
@@ -551,6 +602,13 @@ export async function compactAcpSession(payload: {
     logAcpDiagnostic('acp.session.compacted', { sessionId })
     return ok(undefined)
   } catch (error) {
+    const rpcCode =
+      typeof (error as { code?: unknown })?.code === 'number'
+        ? (error as { code: number }).code
+        : undefined
+    if (rpcCode === -32601 && !acpState.transportConn && slashCommand) {
+      return await runSlashCompaction(sessionId, slashCommand, instructions)
+    }
     return err(mapSessionOpError(error, '当前 Agent 未实现 session/compact 方法', '压缩会话上下文失败'))
   }
 }

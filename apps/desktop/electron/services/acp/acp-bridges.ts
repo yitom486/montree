@@ -310,17 +310,56 @@ function broadcastSessionUpdate(sid: string, update: Record<string, unknown>): v
   }
 }
 
+function formatCompactTokenCount(tokens: number): string {
+  return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : `${Math.round(tokens)}`
+}
+
+function isCompactionProviderNotice(kind: unknown, message: string): boolean {
+  if (kind === 'compaction') return true
+  return /^(?:context compaction (?:started|completed|failed)|compacting conversation context)/i.test(
+    message.trim(),
+  )
+}
+
+function compactionUpdateFromNotice(
+  message: string,
+  detail?: string,
+): Record<string, unknown> {
+  const combined = detail ? `${message} (${detail})` : message
+  const lower = combined.toLowerCase()
+  const isFailed = /fail|error|失败|错误/.test(lower)
+  const isCompleted = !isFailed && /complet|done|finish|boundar|完成|已压缩/.test(lower)
+  return {
+    sessionUpdate: 'compaction_update',
+    compactionId: `notice-compact-${Date.now()}`,
+    status: isFailed ? 'failed' : isCompleted ? 'completed' : 'in_progress',
+    ...(isFailed ? { error: combined } : isCompleted ? { summaryText: combined } : {}),
+  }
+}
+
 function contextUsageEventToUpdate(
   sid: string,
   event: Extract<AcpSessionEvent, { type: 'context_usage' }>,
+  preservedStreamUsage?: { used: number; size: number },
 ): Record<string, unknown> | null {
-  const used =
+  const fallbackUsed =
     event.usedTokens ??
     (event.inputTokens !== undefined || event.outputTokens !== undefined
       ? (event.inputTokens ?? 0) + (event.outputTokens ?? 0)
       : undefined)
+  // 若本会话已收到服务端实时流式 `usage_update`（代表真实当前上下文窗口水位），
+  // PromptResponse.usage 的多步累计 totalTokens 绝不能覆写 `used`，仅合并计费明细进 `_meta`。
+  const hasPreservedWindow =
+    preservedStreamUsage !== undefined &&
+    Number.isFinite(preservedStreamUsage.used) &&
+    preservedStreamUsage.used >= 0 &&
+    Number.isFinite(preservedStreamUsage.size) &&
+    preservedStreamUsage.size > 0
+  const used = hasPreservedWindow ? preservedStreamUsage.used : fallbackUsed
   if (used === undefined || !Number.isFinite(used)) return null
-  const size = event.maxTokens ?? acpState.lastContextWindowSizeBySession.get(sid) ?? 0
+  const size = hasPreservedWindow
+    ? preservedStreamUsage.size
+    : (event.maxTokens ?? acpState.lastContextWindowSizeBySession.get(sid) ?? 0)
   const meta: Record<string, unknown> = {
     ...(event.inputTokens !== undefined ? { inputTokens: event.inputTokens } : {}),
     ...(event.outputTokens !== undefined ? { outputTokens: event.outputTokens } : {}),
@@ -402,7 +441,11 @@ function sessionEventToUpdate(sid: string, event: AcpSessionEvent): Record<strin
   }
 }
 
-function forwardSessionUpdate(params: Record<string, unknown>, isReplay: boolean): void {
+function forwardSessionUpdate(
+  params: Record<string, unknown>,
+  isReplay: boolean,
+  source: 'stream' | 'prompt-response' = 'stream',
+): void {
   const sid =
     typeof params.sessionId === 'string' && params.sessionId.trim()
       ? params.sessionId.trim()
@@ -462,9 +505,64 @@ function forwardSessionUpdate(params: Record<string, unknown>, isReplay: boolean
     if (converted) update = converted
   }
 
+  let syntheticCompactionUpdate: Record<string, unknown> | null = null
+  if (update.sessionUpdate === 'compaction_update' && sid) {
+    acpState.lastCompactionNoticeAtBySession.set(sid, Date.now())
+  }
+  if (
+    update.sessionUpdate === 'provider_notice' &&
+    typeof update.message === 'string' &&
+    isCompactionProviderNotice(update.kind, update.message) &&
+    sid
+  ) {
+    acpState.lastCompactionNoticeAtBySession.set(sid, Date.now())
+    syntheticCompactionUpdate = compactionUpdateFromNotice(
+      update.message,
+      typeof update.detail === 'string' ? update.detail : undefined,
+    )
+  }
+
   if (update.sessionUpdate === 'usage_update') {
-    if (typeof update.size === 'number' && Number.isFinite(update.size) && update.size > 0 && sid) {
-      acpState.lastContextWindowSizeBySession.set(sid, update.size)
+    const reportedSize =
+      typeof update.size === 'number' && Number.isFinite(update.size) && update.size > 0
+        ? update.size
+        : undefined
+    const reportedUsed =
+      typeof update.used === 'number' && Number.isFinite(update.used) && update.used >= 0
+        ? update.used
+        : undefined
+    if (reportedSize !== undefined && sid) {
+      acpState.lastContextWindowSizeBySession.set(sid, reportedSize)
+    }
+    if (source === 'stream' && reportedUsed !== undefined && sid) {
+      const prev = acpState.lastStreamContextUsageBySession.get(sid)
+      const effectiveSize = reportedSize ?? prev?.size ?? acpState.lastContextWindowSizeBySession.get(sid) ?? 0
+      // 静默自动压缩感知（如 Antigravity 后台触发压缩只推 usage_update 骤降而不发 compaction_update）：
+      // 当原上下文 ≥ 32k 且单次骤降 ≥ 35%（至少减少 20k tokens）且近期未播报压缩态时，补发标准 compaction_update。
+      if (
+        !isReplay &&
+        prev &&
+        prev.used >= 32_000 &&
+        reportedUsed > 0 &&
+        reportedUsed <= prev.used * 0.65 &&
+        prev.used - reportedUsed >= 20_000
+      ) {
+        const lastNoticeAt = acpState.lastCompactionNoticeAtBySession.get(sid) ?? 0
+        if (Date.now() - lastNoticeAt > 15_000) {
+          acpState.lastCompactionNoticeAtBySession.set(sid, Date.now())
+          syntheticCompactionUpdate = {
+            sessionUpdate: 'compaction_update',
+            compactionId: `auto-compact-${Date.now()}`,
+            status: 'completed',
+            summaryText: `上下文已自动压缩（${formatCompactTokenCount(prev.used)} → ${formatCompactTokenCount(reportedUsed)} tokens）`,
+          }
+        }
+      }
+      acpState.lastStreamContextUsageBySession.set(sid, {
+        used: reportedUsed,
+        size: effectiveSize,
+        updatedAt: Date.now(),
+      })
     }
     const existingMeta =
       update._meta && typeof update._meta === 'object' && !Array.isArray(update._meta)
@@ -532,10 +630,23 @@ function forwardSessionUpdate(params: Record<string, unknown>, isReplay: boolean
   if (!suppressDefault) {
     broadcastSessionUpdate(sid, update)
   }
+  if (syntheticCompactionUpdate && sid) {
+    broadcastSessionUpdate(sid, syntheticCompactionUpdate)
+  }
   if (transformedEvents) {
     for (const ev of transformedEvents) {
       const mapped = sessionEventToUpdate(sid, ev)
-      if (mapped) broadcastSessionUpdate(sid, mapped)
+      if (mapped) {
+        broadcastSessionUpdate(sid, mapped)
+        if (
+          ev.type === 'provider_notice' &&
+          isCompactionProviderNotice(ev.kind, ev.message) &&
+          sid
+        ) {
+          acpState.lastCompactionNoticeAtBySession.set(sid, Date.now())
+          broadcastSessionUpdate(sid, compactionUpdateFromNotice(ev.message, ev.detail))
+        }
+      }
     }
   }
 }
@@ -546,9 +657,11 @@ export function emitPromptResponseUsage(sessionId: string, rawPromptResponse: un
   if (!sid) return
   const normalized = normalizePromptResponseUsage(sid, rawPromptResponse)
   if (!normalized || normalized.type !== 'context_usage') return
-  const update = contextUsageEventToUpdate(sid, normalized)
+  const preservedStream = acpState.lastStreamContextUsageBySession.get(sid)
+  const update = contextUsageEventToUpdate(sid, normalized, preservedStream)
   if (!update) return
-  emitSessionUpdate({ sessionId: sid, update })
+  if (acpState.suppressSessionUpdates) return
+  forwardSessionUpdate({ sessionId: sid, update }, false, 'prompt-response')
 }
 
 export async function handleSnapshotRequest(

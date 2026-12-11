@@ -335,7 +335,8 @@ describe('ACP Wave 1 dialect wiring', () => {
           message: 'Suppressed raw vendor notice',
         })
 
-        // 4. Restore normal dialect, remember size from stream usage_update, then emit PromptResponse.usage
+        // 4. Restore normal dialect: live stream usage_update establishes real context occupancy (5000/200000),
+        // then PromptResponse.usage (multi-step cumulative billing) preserves used=5000 while attaching breakdown.
         state.dialect = null
         received.length = 0
         emitSessionUpdate({
@@ -345,6 +346,7 @@ describe('ACP Wave 1 dialect wiring', () => {
         emitPromptResponseUsage('s-bridge', {
           stopReason: 'end_turn',
           usage: {
+            total_tokens: 260000,
             input_tokens: 8000,
             output_tokens: 1500,
             cache_read_input_tokens: 4200,
@@ -354,7 +356,7 @@ describe('ACP Wave 1 dialect wiring', () => {
         const last = received.at(-1)
         expect(last?.update).toMatchObject({
           sessionUpdate: 'usage_update',
-          used: 9500,
+          used: 5000,
           size: 200000,
           cachedReadTokens: 4200,
           cachedWriteTokens: 600,
@@ -365,6 +367,69 @@ describe('ACP Wave 1 dialect wiring', () => {
             cachedWriteTokens: 600,
           },
         })
+
+        // 5. Silent auto-compaction: sharp drop in streaming usage_update (519k -> 47.6k) synthesizes compaction_update,
+        // and subsequent PromptResponse.usage keeps post-compaction 47.6k instead of overwriting with cumulative 1.29M.
+        received.length = 0
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: { sessionUpdate: 'usage_update', used: 519439, size: 1048576 },
+        })
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: { sessionUpdate: 'usage_update', used: 47650, size: 1048576 },
+        })
+        const synthesized = received.find((ev) => ev.update.sessionUpdate === 'compaction_update')
+        expect(synthesized?.update).toMatchObject({
+          sessionUpdate: 'compaction_update',
+          status: 'completed',
+        })
+        expect(String(synthesized?.update.summaryText)).toContain('519.4k')
+        expect(String(synthesized?.update.summaryText)).toContain('47.6k')
+
+        emitPromptResponseUsage('s-bridge', {
+          stopReason: 'end_turn',
+          usage: { totalTokens: 1290303, inputTokens: 118090, outputTokens: 15030, cachedReadTokens: 1157183 },
+        })
+        expect(received.at(-1)?.update).toMatchObject({
+          sessionUpdate: 'usage_update',
+          used: 47650,
+          size: 1048576,
+        })
+
+        // 6. Legacy agent with NO streaming usage_update falls back to PromptResponse.usage totals.
+        received.length = 0
+        emitPromptResponseUsage('s-no-stream', {
+          stopReason: 'end_turn',
+          usage: { input_tokens: 8000, output_tokens: 1500 },
+        })
+        expect(received.at(-1)?.update).toMatchObject({
+          sessionUpdate: 'usage_update',
+          used: 9500,
+        })
+        releaseAcpSession('s-no-stream')
+
+        // 7. provider_notice from Claude Native / OpenCode compaction normalizes into compaction_update,
+        // and availableCommands resolves /compact dynamically.
+        received.length = 0
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: {
+            sessionUpdate: 'provider_notice',
+            kind: 'info',
+            message: 'Context compaction completed.',
+          },
+        })
+        expect(received.some((ev) => ev.update.sessionUpdate === 'compaction_update' && ev.update.status === 'completed')).toBe(true)
+
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: {
+            sessionUpdate: 'available_commands_update',
+            availableCommands: [{ name: 'compact', description: 'Compact context' }],
+          },
+        })
+        expect(getAcpCompactCommand()).toBe('/compact')
       } finally {
         unsub()
         releaseAcpSession('s-bridge')

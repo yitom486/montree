@@ -1265,9 +1265,15 @@ async function connectAcpAttempt(
         ((rawCompactCap as Record<string, unknown>).instructions === true ||
           (rawCompactCap as Record<string, unknown>).customInstructions === true),
     )
-    acpState.steeringMode = narrowed.steering
+    const rpcCompactionFromAgent = hasExtraSessionCap('compact') || hasExtraSessionCap('compaction')
+    const rpcSteerFromAgent = hasExtraSessionCap('steer') || hasExtraSessionCap('steering')
+    // 标准 ACP 进程（无自定义原生传输）仅当服务端显式声明 steer 能力时开放 inject，
+    // 防止如 agy acp 等未实现 `session/steer` RPC 的 Agent 误露中途插话按钮导致 -32601。
+    acpState.steeringMode =
+      acpState.transportConn || rpcSteerFromAgent ? narrowed.steering : 'queue'
+    acpState.rpcCompactionSupported = Boolean(acpState.transportConn) || rpcCompactionFromAgent
     acpState.compactionSupported =
-      narrowed.compaction || hasExtraSessionCap('compact') || hasExtraSessionCap('compaction')
+      narrowed.compaction || rpcCompactionFromAgent
     acpState.compactionInstructionsSupported =
       narrowed.compactionInstructions || compactInstructionsFromAgent
     acpState.forkMode =
@@ -1558,6 +1564,8 @@ async function disconnectAcpNow(
   acpState.lastModelCatalog = undefined
   acpState.rawModelVariantsBySession.clear()
   acpState.lastContextWindowSizeBySession.clear()
+  acpState.lastStreamContextUsageBySession.clear()
+  acpState.lastCompactionNoticeAtBySession.clear()
   acpState.closeSessionSupported = false
   acpState.loadSessionSupported = false
   acpState.resumeSessionSupported = false
@@ -1566,6 +1574,7 @@ async function disconnectAcpNow(
   acpState.deleteSessionSupported = false
   acpState.steeringMode = 'queue'
   acpState.compactionSupported = false
+  acpState.rpcCompactionSupported = false
   acpState.compactionInstructionsSupported = false
   acpState.forkMode = false
   acpState.rewindSupported = false

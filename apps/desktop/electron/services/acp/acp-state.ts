@@ -101,6 +101,8 @@ export interface AcpState {
   deleteSessionSupported: boolean
   steeringMode: AcpSteeringMode
   compactionSupported: boolean
+  /** 服务端是否显式支持 `session/compact` RPC（标准 ACP 握手声明或自定义原生传输）；为 false 时优先走斜杠命令 `/compact` / `/compress`。 */
+  rpcCompactionSupported: boolean
   compactionInstructionsSupported: boolean
   forkMode: AcpForkMode
   rewindSupported: boolean
@@ -195,6 +197,10 @@ export interface AcpState {
   }>
   /** 最近一次从 Agent `usage_update` 观测到的上下文窗口上限，供补全 `PromptResponse.usage`。 */
   lastContextWindowSizeBySession: Map<string, number>
+  /** 最近一次从 Agent 流式 `usage_update` / `context_usage` 观测到的真实当前上下文水位（不含整轮累计计费覆盖）。 */
+  lastStreamContextUsageBySession: Map<string, { used: number; size: number; updatedAt: number }>
+  /** 最近一次收到或合成 `compaction_update` 的时间戳（ms），用于防静默压缩启发式重复播报。 */
+  lastCompactionNoticeAtBySession: Map<string, number>
   /**
    * 本次连接周期的原生规则绑定裁决（握手后写入，disconnect 清除）：
    * eligible = 运行时资格；versionSupported = 桥版本门；
@@ -302,6 +308,7 @@ function createAcpState(context: AcpContext): AcpState {
     deleteSessionSupported: false,
     steeringMode: 'queue',
     compactionSupported: false,
+    rpcCompactionSupported: false,
     compactionInstructionsSupported: false,
     forkMode: false,
     rewindSupported: false,
@@ -357,6 +364,8 @@ function createAcpState(context: AcpContext): AcpState {
     dialect: null,
     rawModelVariantsBySession: new Map(),
     lastContextWindowSizeBySession: new Map(),
+    lastStreamContextUsageBySession: new Map(),
+    lastCompactionNoticeAtBySession: new Map(),
     connectionBinding: null,
   }
 }
@@ -456,6 +465,8 @@ export function releaseAcpSession(sessionId: string, runtimeId = acpState.runtim
   acpState.ownedSessionIds.get(runtimeId?.trim() ?? '')?.delete(cleanId)
   acpState.rawModelVariantsBySession.delete(cleanId)
   acpState.lastContextWindowSizeBySession.delete(cleanId)
+  acpState.lastStreamContextUsageBySession.delete(cleanId)
+  acpState.lastCompactionNoticeAtBySession.delete(cleanId)
   acpState.quotaCache.delete(cleanId)
   acpState.transportConn?.releaseSession?.(cleanId)
 }
@@ -594,7 +605,14 @@ export function getAcpSessionId(): string | null {
 }
 
 export function getAcpCompactCommand(): string | undefined {
-  return acpState.dialect?.compactCommand
+  const fromDialect = acpState.dialect?.compactCommand?.trim()
+  if (fromDialect) return fromDialect
+  const matched = acpState.availableCommands.find((cmd) => {
+    const name = cmd.name.trim().toLowerCase()
+    return name === 'compact' || name === 'compress'
+  })
+  if (matched) return `/${matched.name.trim()}`
+  return undefined
 }
 
 function clearSettleTimer(): void {

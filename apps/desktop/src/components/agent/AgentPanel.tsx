@@ -408,6 +408,16 @@ export const AgentPanel = memo(function AgentPanel({
     return undefined
   }, [catalog.all, discovery, view.selectedRuntimeId])
 
+  const effectiveCompactionSupported = useMemo(
+    () =>
+      compactionSupported ||
+      view.availableCommands.some((cmd) => {
+        const name = cmd.name.trim().toLowerCase()
+        return name === 'compact' || name === 'compress'
+      }),
+    [compactionSupported, view.availableCommands],
+  )
+
   const contextUsageView = useMemo(() => {
     if (!threadUsage || !Number.isFinite(threadUsage.size) || threadUsage.size <= 0) return null
     const pct = Math.min(100, Math.max(0, Math.round((threadUsage.used / threadUsage.size) * 100)))
@@ -419,9 +429,9 @@ export const AgentPanel = memo(function AgentPanel({
     return {
       pct,
       warning: pct >= 80,
-      tooltip: `上下文占用 ${pct}%（${fmt(threadUsage.used)} / ${fmt(threadUsage.size)} tokens${costText}）${pct >= 80 && compactionSupported ? ' · 点击压缩上下文' : ''}`,
+      tooltip: `上下文占用 ${pct}%（${fmt(threadUsage.used)} / ${fmt(threadUsage.size)} tokens${costText}）${pct >= 80 && effectiveCompactionSupported ? ' · 点击压缩上下文' : ''}`,
     }
-  }, [compactionSupported, threadUsage])
+  }, [effectiveCompactionSupported, threadUsage])
 
   const handlePlanStepAction = useCallback(
     (action: ChatPlanStepAction, entry: AcpPlanEntry, index: number) => {
@@ -824,9 +834,9 @@ export const AgentPanel = memo(function AgentPanel({
                 type="button"
                 data-testid="agent-context-usage-badge"
                 title={contextUsageView.tooltip}
-                disabled={!(view.status === 'connected' && compactionSupported && !view.prompting)}
+                disabled={!(view.status === 'connected' && effectiveCompactionSupported && !view.prompting)}
                 onClick={() => {
-                  if (view.status === 'connected' && compactionSupported && !view.prompting) {
+                  if (view.status === 'connected' && effectiveCompactionSupported && !view.prompting) {
                     void compactSession()
                   }
                 }}
@@ -993,7 +1003,7 @@ export const AgentPanel = memo(function AgentPanel({
             } : undefined}
             logoutSupported={view.status === 'connected' && logoutSupported}
             onLogout={() => void logout()}
-            compactionSupported={view.status === 'connected' && compactionSupported}
+            compactionSupported={view.status === 'connected' && effectiveCompactionSupported}
             compactionInstructionsSupported={view.status === 'connected' && compactionInstructionsSupported}
             onCompact={() => void compactSession()}
             onCompactWithInstructions={() => {

@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+- **全智能体上下文压缩、真实窗口水位与能力收窄修复**：
+  - 修复标准 ACP 运行时（Antigravity `agy acp` / Codex ACP / Gemini / Claude ACP 等）未实现 `session/compact` RPC 时点击压缩报错的问题：自动从方言配置或服务端 `available_commands_update` 识别 `/compact` / `/compress` 斜杠命令触发压缩并驱动状态条与压缩前后 token 差值提示，且 `-32601` 时自动兜底回落；
+  - 修复多工具循环回合结束后 `PromptResponse.usage` 的整轮累计计费 token 覆写流式 `usage_update` 真实上下文水位导致压缩后顶栏仍假爆红 `100%` 的问题（保留最后一次流式水位，仅合并计费明细至 `_meta`）；
+  - 新增静默自动压缩感知（同会话流式上下文水位断崖式下降时自动合成 `compaction_update` 提示）及 Claude Native / OpenCode 压缩 `provider_notice` 归一化为标准 `compaction_update` 状态条；
+  - 收窄未声明 `session/steer` RPC 的标准 ACP 运行时（如 `agy acp`）的 `steeringMode` 为 `'queue'`，避免中途插话触发 `-32601`。
+
 ---
 
 ## [0.5.16] - 2026-12-11
