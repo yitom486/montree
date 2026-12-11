@@ -174,10 +174,12 @@ export function useAcpSession(workspaceRoot?: string) {
   const [authError, setAuthError] = useState<string | null>(null)
   /** 弹窗内 methods 归属的运行时：completeAuth 前必须与当前选中一致，防止串 runtime */
   const [authRuntimeId, setAuthRuntimeId] = useState<string | null>(null)
+  const [authRuntimeCommand, setAuthRuntimeCommand] = useState<string | undefined>(undefined)
   const authRuntimeIdRef = useRef<string | null>(null)
   const updateAuthRuntimeId = useCallback((rid: string | null) => {
     authRuntimeIdRef.current = rid
     setAuthRuntimeId(rid)
+    if (rid === null) setAuthRuntimeCommand(undefined)
   }, [])
 
   /**
@@ -484,6 +486,7 @@ export function useAcpSession(workspaceRoot?: string) {
       if (canonicalRuntimeKey(result.value.runtimeId) === canonicalRuntimeKey(useAcpUiStore.getState().selectedRuntimeId)) {
         setAuthMethods(result.value.authMethods)
         updateAuthRuntimeId(result.value.runtimeId)
+        setAuthRuntimeCommand(result.value.runtimeCommand)
         setAuthOpen(true)
       }
       appendSystemMessage('需要认证：请选择登录方式', targetThreadId)
@@ -793,6 +796,7 @@ export function useAcpSession(workspaceRoot?: string) {
       setStatus('awaiting_auth', undefined, undefined, liveRuntimeId)
       setAuthMethods(result.value.authMethods)
       updateAuthRuntimeId(result.value.runtimeId)
+      setAuthRuntimeCommand(result.value.runtimeCommand)
       setAuthOpen(true)
       appendSystemMessage('需要认证：请选择登录方式', targetThreadId)
       return false
@@ -1402,6 +1406,7 @@ export function useAcpSession(workspaceRoot?: string) {
     prompting,
     authOpen,
     authMethods,
+    authRuntimeCommand,
     authBusy,
     authError,
     completeAuth,

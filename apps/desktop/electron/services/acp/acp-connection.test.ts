@@ -95,7 +95,7 @@ vi.mock('./sdk-client', () => ({
   },
 }))
 
-import { connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp, setAcpGenerativeUiEnabled, setAntigravityTrustMontreeWrites } from './acp-connection'
+import { authenticateAcp, connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp, setAcpGenerativeUiEnabled, setAntigravityTrustMontreeWrites } from './acp-connection'
 import { setAcpPermissionBridge } from './acp-bridges'
 import { createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode } from './acp-session-ops'
 import { releaseAcpSession } from './acp-state'
@@ -704,6 +704,74 @@ describe('ACP reconnect', () => {
       expect(result.error.message).toContain('无法连接到 DeepSeek')
       expect(result.error.message).not.toBe('ACP connection closed')
     }
+  })
+
+  it('标准 ACP v1 服务端声明 sessionCapabilities.fork/compact/rewind 时自动开放能力', async () => {
+    mocks.initialize.mockResolvedValue({
+      protocolVersion: 1,
+      agentCapabilities: {
+        loadSession: true,
+        sessionCapabilities: {
+          list: {},
+          fork: {},
+          compact: { instructions: true },
+          rewind: {},
+        },
+      },
+      authMethods: [],
+    })
+    mocks.restore.mockResolvedValue({
+      sessionId: 'v1-ctrl-session',
+      restoreMethod: 'new',
+      sessionRestored: false,
+      restoreAttempts: [],
+      configOptions: [],
+    })
+    const res = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(res.ok).toBe(true)
+    if (res.ok && res.value.phase === 'ready') {
+      expect(res.value.listSessionsSupported).toBe(true)
+      expect(res.value.compactionSupported).toBe(true)
+      expect(res.value.compactionInstructionsSupported).toBe(true)
+      expect(res.value.forkMode).toBe('checkpoint')
+      expect(res.value.rewindSupported).toBe(true)
+    }
+    await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
+    releaseAcpSession('v1-ctrl-session')
+  })
+
+  it('AuthMethodTerminal 在 needs_auth 返回实际 runtimeCommand，且完成连接时按 ACP v1 跳过 authenticate RPC', async () => {
+    mocks.initialize.mockResolvedValue({
+      protocolVersion: 1,
+      agentCapabilities: { loadSession: true },
+      authMethods: [
+        { id: 'cli-login', name: 'CLI 登录', type: 'terminal', args: ['login'] },
+      ],
+    })
+    mocks.restore.mockRejectedValueOnce(new Error('Authentication required'))
+    mocks.restore.mockResolvedValueOnce({
+      sessionId: 'term-auth-session',
+      restoreMethod: 'new',
+      sessionRestored: false,
+      restoreAttempts: [],
+      configOptions: [],
+    })
+
+    const conn = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(conn.ok).toBe(true)
+    if (!conn.ok) return
+    expect(conn.value.phase).toBe('needs_auth')
+    expect(conn.value.runtimeCommand).toBeTruthy()
+
+    mocks.sessionRequest.mockClear()
+    const authed = await runInAcpContext(scope, () => authenticateAcp({ methodId: 'cli-login' }))
+    expect(authed.ok).toBe(true)
+    if (authed.ok) {
+      expect(authed.value.sessionId).toBe('term-auth-session')
+    }
+    expect(mocks.sessionRequest).not.toHaveBeenCalledWith('authenticate', expect.anything())
+    await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
+    releaseAcpSession('term-auth-session')
   })
 
 })

@@ -21,6 +21,10 @@ const permissions = new Map()
 const waiting = new Map()
 let sequence = 0, requestSequence = 1000
 let formElicitation = false
+const terminalAuthMarkerPath = () =>
+  require('node:path').join(process.env.E2E_AUTO_OPEN_PATH || process.cwd(), '.acp-term-auth-ok')
+let terminalAuthVerified = false
+let authenticated = false
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
 const result = (id, value) => send({ id, result: value })
 const text = (sessionId, value) => send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: value } } } })
@@ -43,16 +47,96 @@ async function handle(message) {
   if (!method) { permissions.get(id)?.(message.result ?? { __error: message.error }); permissions.delete(id); return }
   if (method === 'initialize') {
     formElicitation = params.clientCapabilities?.elicitation?.form != null
-    const agentCapabilities = { loadSession: true, mcpCapabilities: { http: true }, promptCapabilities: { image: true } }
+    terminalAuthVerified = params.clientCapabilities?.auth?.terminal === true
+    const agentCapabilities = {
+      loadSession: true,
+      mcpCapabilities: { http: true },
+      promptCapabilities: process.env.E2E_ACP_V1_FULL_CAPS === '1'
+        ? { image: true, audio: true, embeddedContext: true }
+        : { image: true },
+      ...(process.env.E2E_ACP_V1_FULL_CAPS === '1'
+        ? {
+            sessionCapabilities: {
+              list: {},
+              fork: {},
+              compact: { instructions: true },
+              rewind: {},
+              resume: {},
+            },
+          }
+        : {}),
+    }
     if (process.env.E2E_ACP_NO_PTC !== '1') agentCapabilities._meta = { toolsMode: { values: ['native', 'ptc'] } }
-    result(id, { protocolVersion: 1, agentInfo: { name: 'mock-window', version: '1' }, agentCapabilities, authMethods: [] })
+    const authMethods = process.env.E2E_ACP_TERMINAL_AUTH === '1'
+      ? [{
+          id: 'cli-login',
+          name: 'CLI 终端登录',
+          type: 'terminal',
+          args: [
+            '-e',
+            "require('node:fs').writeFileSync(process.env.E2E_AUTH_MARKER,'ok');console.log('AUTH_TERM_'+'EXECUTED_OK')",
+          ],
+          env: { E2E_AUTH_MARKER: terminalAuthMarkerPath() },
+          description: '在内置终端运行登录命令',
+        }]
+      : []
+    result(id, { protocolVersion: 1, agentInfo: { name: 'mock-window', version: '1' }, agentCapabilities, authMethods })
+  } else if (method === 'authenticate') {
+    if (process.env.E2E_ACP_TERMINAL_AUTH === '1' && params.methodId === 'cli-login') {
+      send({ id, error: { code: -32602, message: 'ACP v1 violation: terminal auth method MUST NOT be passed to authenticate' } })
+      return
+    }
+    authenticated = true
+    result(id, { ok: true })
   } else if (method === 'session/new' || method === 'session/load' || method === 'session/resume') {
+    if (process.env.E2E_ACP_TERMINAL_AUTH === '1') {
+      if (!terminalAuthVerified) {
+        send({ id, error: { code: -32000, message: 'Client did not advertise auth.terminal' } })
+        return
+      }
+      if (!existsSync(terminalAuthMarkerPath()) && !authenticated) {
+        send({ id, error: { code: -32000, message: 'Authentication required' } })
+        return
+      }
+    }
     const sessionId = params.sessionId || `mock-${process.pid}-${++sequence}`
     sessions.set(sessionId, { cwd: params.cwd, mcp: params.mcpServers?.[0], meta: params._meta, configOptions: config() })
     const recoveryFile = process.env.E2E_ACP_TOOL_RECOVERY_FILE
     const ids = params._meta?.toolOutputRecovery?.toolCallIds
     const outputs = recoveryFile && existsSync(recoveryFile) && Array.isArray(ids) ? JSON.parse(readFileSync(recoveryFile, 'utf8')).filter(row => ids.includes(row.toolCallId)) : []
     result(id, { sessionId, configOptions: config(), ...(outputs.length ? {_meta:{toolOutputRecovery:{outputs}}} : {}) })
+  } else if (method === 'session/list') {
+    const cwd = params.cwd || process.cwd()
+    if (!params.cursor) {
+      result(id, {
+        sessions: [
+          { sessionId: 'remote-page-1-a', cwd, title: '远端第一页会话', updatedAt: '2026-12-10T10:00:00Z' },
+        ],
+        nextCursor: 'cursor-page-2',
+      })
+    } else if (params.cursor === 'cursor-page-2') {
+      result(id, {
+        sessions: [
+          { sessionId: 'remote-page-2-b', cwd, title: '远端第二页会话', updatedAt: '2026-12-09T10:00:00Z' },
+        ],
+        nextCursor: null,
+      })
+    } else {
+      result(id, { sessions: [], nextCursor: null })
+    }
+  } else if (method === 'session/compact') {
+    const sid = params.sessionId
+    const instructions = typeof params.instructions === 'string' ? params.instructions : ''
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'compaction_update', compactionId: 'cmp-1', status: 'in_progress' } } })
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'compaction_summary_chunk', compactionId: 'cmp-1', content: { type: 'text', text: instructions ? `已按指令压缩：${instructions}` : '已完成默认上下文压缩' } } } })
+    send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'compaction_update', compactionId: 'cmp-1', status: 'completed' } } })
+    result(id, {})
+  } else if (method === 'session/fork') {
+    const forkedId = `forked-${process.pid}-${++sequence}`
+    sessions.set(forkedId, { cwd: params.cwd, configOptions: config(), forkedFrom: params.sessionId, upToMessageId: params.upToMessageId || null })
+    result(id, { sessionId: forkedId, configOptions: config() })
+  } else if (method === 'session/rewind') {
+    result(id, { rewound: true, numTurns: params.numTurns ?? 1, userMessageId: params.userMessageId ?? null })
   } else if (method === 'session/prompt') {
     const sessionId = params.sessionId
     // 产品 sendPrompt 会在用户块前拼接 bootstrap/turn-context 块（真实模型透明）；
@@ -288,6 +372,286 @@ async function handle(message) {
         await request('terminal/release', { sessionId, terminalId: created.terminalId })
         output = `TERMINAL:ok|${String(out.output || '').trim()}`
       }
+    } else if (command === 'plan-interactive') {
+      const cwd = sessions.get(sessionId)?.cwd || process.cwd()
+      const sep = cwd.includes('\\') ? '\\' : '/'
+      const guideFile = `${cwd.replace(/[/\\]+$/, '')}${sep}guide.md`
+      const planFile = `${cwd.replace(/[/\\]+$/, '')}${sep}plan-notes.md`
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'plan-tool-1',
+            title: '读取核心文档',
+            kind: 'read',
+            status: 'in_progress',
+            locations: [{ path: guideFile, line: 42 }],
+          },
+        },
+      })
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'plan-tool-1',
+            status: 'completed',
+            locations: [{ path: guideFile, line: 42 }],
+            content: [{ type: 'content', content: { type: 'text', text: '已核对 guide.md 第 42 行' } }],
+          },
+        },
+      })
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'plan_update',
+            plan: {
+              type: 'items',
+              planId: 'main-plan',
+              _meta: { title: '版本重构实施计划' },
+              entries: [
+                {
+                  content: '核对指南文档',
+                  status: 'completed',
+                  priority: 'high',
+                  _meta: { id: 'step-1', toolCallIds: ['plan-tool-1'] },
+                },
+                {
+                  content: '编译校验失败',
+                  status: 'pending',
+                  priority: 'high',
+                  _meta: { id: 'step-2', status: 'failed', detail: '需要重新执行构建验证' },
+                },
+                {
+                  content: '发布收尾',
+                  status: 'pending',
+                  priority: 'medium',
+                  _meta: { id: 'step-3' },
+                },
+              ],
+            },
+          },
+        },
+      })
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'plan_update',
+            plan: {
+              type: 'markdown',
+              planId: 'md-plan',
+              _meta: { title: 'Markdown 实施草案' },
+              content: '# 实施草案\n\n- 核对文件\n- 运行端到端验证',
+              path: planFile,
+            },
+          },
+        },
+      })
+      output = 'PLAN_READY'
+    } else if (command === 'multi-permission') {
+      const p1 = request('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId: `mp-a-${sessionId}`, title: '写入 alpha.md' },
+        options: [
+          { optionId: 'allow-a', name: '允许写入', kind: 'allow_once' },
+          { optionId: 'reject-a', name: '拒绝写入', kind: 'reject_once' },
+        ],
+      })
+      const p2 = request('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId: `mp-b-${sessionId}`, title: '删除 beta.md' },
+        options: [
+          { optionId: 'allow-b', name: '允许删除', kind: 'allow_once' },
+          { optionId: 'reject-b', name: '拒绝删除', kind: 'reject_once' },
+        ],
+      })
+      const [a1, a2] = await Promise.all([p1, p2])
+      output = `MULTI_PERM:${a1.outcome.optionId || a1.outcome.outcome}|${a2.outcome.optionId || a2.outcome.outcome}`
+    } else if (command === 'embedded-terminal-live') {
+      const created = await request('terminal/create', {
+        sessionId,
+        command: process.execPath,
+        args: ['-e', 'console.log("LIVE_TICK_READY"); setTimeout(() => {}, 30000)'],
+      })
+      if (created.__error) {
+        output = `EMBED_TERM:denied|${created.__error.message}`
+      } else {
+        const toolCallId = `embed-live-${++sequence}`
+        send({
+          method: 'session/update',
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: 'tool_call',
+              toolCallId,
+              title: '运行长驻终端任务',
+              kind: 'execute',
+              status: 'in_progress',
+              content: [{ type: 'terminal', terminalId: created.terminalId }],
+            },
+          },
+        })
+        const exited = await request('terminal/wait_for_exit', { sessionId, terminalId: created.terminalId })
+        send({
+          method: 'session/update',
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: 'tool_call_update',
+              toolCallId,
+              status: 'completed',
+              content: [{ type: 'terminal', terminalId: created.terminalId }],
+            },
+          },
+        })
+        await request('terminal/release', { sessionId, terminalId: created.terminalId })
+        output = `EMBED_LIVE_DONE:${exited.signal || exited.exitCode}`
+      }
+    } else if (command === 'embedded-terminal-done') {
+      const created = await request('terminal/create', {
+        sessionId,
+        command: process.execPath,
+        args: ['-e', 'console.log("RELEASED_SNAPSHOT_OK")'],
+      })
+      if (created.__error) {
+        output = `EMBED_DONE:denied|${created.__error.message}`
+      } else {
+        const toolCallId = `embed-done-${++sequence}`
+        send({
+          method: 'session/update',
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: 'tool_call',
+              toolCallId,
+              title: '短命令终端回执',
+              kind: 'execute',
+              status: 'in_progress',
+              content: [{ type: 'terminal', terminalId: created.terminalId }],
+            },
+          },
+        })
+        await request('terminal/wait_for_exit', { sessionId, terminalId: created.terminalId })
+        send({
+          method: 'session/update',
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: 'tool_call_update',
+              toolCallId,
+              status: 'completed',
+              content: [{ type: 'terminal', terminalId: created.terminalId }],
+            },
+          },
+        })
+        await request('terminal/release', { sessionId, terminalId: created.terminalId })
+        output = 'EMBED_SNAPSHOT_DONE'
+      }
+    } else if (command === 'v1-signals') {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'session_info_update',
+            title: '重构后的会话标题',
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      })
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'usage_update',
+            used: 85000,
+            size: 100000,
+            cost: { amount: 0.12, currency: 'USD' },
+          },
+        },
+      })
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'subagent_update',
+            sessionId: 'sub-session-99',
+            title: '代码审计员',
+            description: '等待确认接口变更',
+            state: { state: 'requires_action' },
+          },
+        },
+      })
+      text(sessionId, '第一段输出已到达上限位置。')
+      result(id, { stopReason: 'max_tokens' })
+      return
+    } else if (command === 'shared-scope-and-rich') {
+      const card1 = [
+        '```gen-ui',
+        JSON.stringify({ title: '视角控制', sharedScope: 'view', state: { mode: 'brief' } }),
+        JSON.stringify({
+          type: 'Segmented',
+          props: {
+            id: 'mode',
+            label: '切换视图',
+            options: [
+              { value: 'brief', label: '概览视角' },
+              { value: 'arch', label: '架构视角' },
+            ],
+          },
+        }),
+        '```',
+      ].join('\n')
+      const card2 = [
+        '```gen-ui',
+        JSON.stringify({ title: '联动详情', sharedScope: 'view', state: { mode: 'brief' } }),
+        JSON.stringify({
+          type: 'Callout',
+          props: {
+            tone: 'info',
+            title: '概览说明',
+            content: '当前处于概览视角',
+          },
+          visibleWhen: "mode == 'brief'",
+        }),
+        JSON.stringify({
+          type: 'Callout',
+          props: {
+            tone: 'success',
+            title: '架构深潜详情已联动',
+            content: '跨卡片 0ms 状态联动生效',
+          },
+          visibleWhen: "mode == 'arch'",
+        }),
+        '```',
+      ].join('\n')
+      text(sessionId, `先选择视角：\n\n${card1}\n\n下方卡片实时联动：\n\n${card2}`)
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: {
+              type: 'resource_link',
+              uri: 'file:///workspace/spec.md',
+              name: 'spec.md',
+              title: '架构规范文档',
+              description: 'ACP v1 富媒体资源链接',
+            },
+          },
+        },
+      })
+      output = ''
     } else if (command === 'permission') {
       const answer = await request('session/request_permission', { sessionId, toolCall: { toolCallId: `tool-${sessionId}`, title: `Permission ${sessionId}` }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] })
       output = `PERMISSION:${sessionId}|${answer.outcome.outcome}|${answer.outcome.optionId || ''}`

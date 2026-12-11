@@ -20,6 +20,7 @@ bun run test:e2e:web-doc  # 仅在线文档 fixture 冒烟
 | 文件 | 说明 |
 |------|------|
 | `agent-elicitation.spec.ts` | 标准 ACP form 能力握手、真实 SDK→主进程→preload→UI→答案回传；单选/多选/输入/默认值/取消，320px 深浅主题、键盘和 reduced-motion |
+| `agent-acp-v1-interactions.spec.ts` | ACP v1 协议能力与聊天交互卡片全链路：可交互计划卡（步骤重试回传、关联工具展开跳文件行号、`PlanMarkdown` 文件打开）、并发多审批排队（`< 1/2 >` 翻页逐条审批）、跨对话保活提问（切线程不取消 + 历史「待回答」徽标 + 切回续交）、内嵌实时终端（运行中输出/终止 + 释放后快照保留）、状态条（压缩进度/子代理 `requires_action` 切会话/`StopReason` 一键继续）、上下文占用预警与按指令压缩、远端会话 `nextCursor` 分页、消息级回退/分叉、`AuthMethodTerminal` 非阻塞内置终端登录，以及同消息多卡 `sharedScope` 0ms 联动与 `ChatRichBlocks`；不调用真实模型 |
 | `chat-links.spec.ts` | 聊天链接：http(s) 普通点击留在 Montree 原网页模式，Ctrl/Cmd+点击交系统浏览器，`file:`/自定义协议、主框架跳转与 `window.open` 被拦截 |
 | `agent-terminal-approval.spec.ts` | Agent `terminal/create` 审批卡：拒绝 / 允许一次 / 信任此工作区，审计日志与信任文件 |
 | `ai-edit-lifecycle.spec.ts` | 修改建议按 MCP `_meta.toolCallId` 去重；审阅模式拦截直接编辑；清空对话撤回全部建议 |

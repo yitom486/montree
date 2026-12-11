@@ -67,6 +67,7 @@ export type AcpConnectPayloadWithCodeMode = AcpConnectPayload & {
   antigravityTrustMontreeMcp?: boolean
 }
 export type AcpConnectResultWithCodeMode = AcpConnectResult & {
+  runtimeCommand?: string
   codeModeSupported?: boolean
   logoutSupported?: boolean
   listSessionsSupported?: boolean

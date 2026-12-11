@@ -102,6 +102,71 @@ export function AgentAuthDialog({
     toast.message('已在底部内置终端启动登录流程，完成后回到此处点击「已完成登录，继续连接」')
   }
 
+  const showFloatingTerminalBanner = Boolean(open && isTerminalMethod && launchedTerminalId === selected)
+
+  if (showFloatingTerminalBanner) {
+    return (
+      <div
+        role="region"
+        aria-label="终端登录进行中"
+        data-testid="agent-auth-terminal-banner"
+        className="fixed top-12 right-4 z-50 w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-background/95 p-3.5 shadow-xl backdrop-blur"
+      >
+        <div className="flex items-start gap-2">
+          <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-400">
+            <Terminal className="size-3.5" />
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-xs font-semibold text-foreground">
+              内置终端正在登录 {runtimeName ?? 'Agent'}
+            </p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              请在底部内置终端完成交互式登录（不会遮挡终端输入），完成后点击「已完成登录，继续连接」。
+            </p>
+            {terminalPreview ? (
+              <code className="block truncate rounded bg-muted/60 px-2 py-1 font-mono text-[10.5px] text-foreground/90">
+                {terminalPreview}
+              </code>
+            ) : null}
+            {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => setLaunchedTerminalId(null)}
+            className="h-7 px-2 text-xs"
+          >
+            返回选项
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={onCancel}
+            className="h-7 px-2 text-xs"
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || !selected}
+            onClick={() => onSelect(selected)}
+            className="h-7 px-2.5 text-xs"
+          >
+            {busy ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : null}
+            已完成登录，继续连接
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <Dialog
       open={open}

@@ -5,6 +5,7 @@ import type {
 import { type MontreeSnapshotArgs, type MontreeSnapshotResource } from '@montree/contracts'
 import {
   MONTREE_SETTLE_COMPLETE_KIND,
+  type AcpAuthMethod,
   type AcpConfigOption,
   type AcpConnectionStatus,
   type AcpPermissionOutcome,
@@ -82,6 +83,11 @@ export interface AcpState {
   /** 由 transport.launch() 托管的进程/SDK 生命周期句柄（无 ChildProcessWithoutNullStreams 时使用）。 */
   managedTransportProcess: ManagedAgentProcess | null
   terminalManager: AcpTerminalManager
+  /** 已释放终端的末尾输出快照缓存（有界 LRU，最多 24 条 / 单条 64KB），避免 Agent 调用 terminal/release 后折叠工具卡点开变空白。 */
+  releasedTerminalOutputs: Map<
+    string,
+    { output: string; truncated: boolean; exitStatus?: { exitCode?: number | null; signal?: string | null } }
+  >
   terminalSessionControllers: Map<string, AbortController>
   processHandle: SpawnedAcpProcess | null
   sessionId: string | null
@@ -147,6 +153,8 @@ export interface AcpState {
   cachedAgentName: string | undefined
   cachedAgentVersion: string | undefined
   cachedProtocolVersion: number
+  /** 最近一次 initialize/needs_auth 返回的认证方式列表（供 authenticateAcp 遵循 ACP v1 规范区分 terminal 与 agent 认证） */
+  cachedAuthMethods: AcpAuthMethod[]
   status: AcpConnectionStatus
   permissionBridge: AcpPermissionBridge | null
   snapshotBridge: AcpSnapshotBridge | null
@@ -280,6 +288,7 @@ function createAcpState(context: AcpContext): AcpState {
       },
       onActivity: (sessionId) => touchAcpSessionActivity(sessionId, context),
     }),
+    releasedTerminalOutputs: new Map(),
     terminalSessionControllers: new Map(),
     processHandle: null,
     sessionId: null,
@@ -320,6 +329,7 @@ function createAcpState(context: AcpContext): AcpState {
     cachedAgentName: undefined,
     cachedAgentVersion: undefined,
     cachedProtocolVersion: PROTOCOL_VERSION,
+    cachedAuthMethods: [],
     status: 'disconnected',
     permissionBridge: null,
     snapshotBridge: null,
@@ -396,16 +406,48 @@ export function releaseAcpSessionTerminals(sessionId: string): void {
   acpState.terminalManager.releaseSession(sessionId)
 }
 
+const MAX_RELEASED_TERMINAL_CACHE = 24
+const MAX_RELEASED_TERMINAL_OUTPUT_CHARS = 65_536
+
+export function rememberReleasedTerminalOutput(
+  terminalId: string,
+  snapshot: {
+    output: string
+    truncated: boolean
+    exitStatus?: { exitCode?: number | null; signal?: string | null }
+  },
+): void {
+  const cache = acpState.releasedTerminalOutputs
+  cache.delete(terminalId)
+  const trimmedOutput =
+    snapshot.output.length > MAX_RELEASED_TERMINAL_OUTPUT_CHARS
+      ? snapshot.output.slice(-MAX_RELEASED_TERMINAL_OUTPUT_CHARS)
+      : snapshot.output
+  cache.set(terminalId, {
+    output: trimmedOutput,
+    truncated: snapshot.truncated || snapshot.output.length > MAX_RELEASED_TERMINAL_OUTPUT_CHARS,
+    ...(snapshot.exitStatus !== undefined ? { exitStatus: snapshot.exitStatus } : {}),
+  })
+  while (cache.size > MAX_RELEASED_TERMINAL_CACHE) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+  }
+}
+
 export function releaseAllAcpTerminals(): void {
   const sessions = acpState.terminalSessionControllers
   for (const controller of sessions.values()) controller.abort()
   sessions.clear()
   acpState.terminalManager.releaseAll()
+  acpState.releasedTerminalOutputs.clear()
 }
 
 export function setActiveAcpSession(sessionId: string): void {
   const previous = acpState.sessionId
-  if (previous && previous !== sessionId) releaseAcpSessionTerminals(previous)
+  if (previous && previous !== sessionId && !acpState.activePromptSessions.has(previous)) {
+    releaseAcpSessionTerminals(previous)
+  }
   acpState.sessionId = sessionId
 }
 

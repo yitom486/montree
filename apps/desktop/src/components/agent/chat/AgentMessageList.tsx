@@ -243,7 +243,8 @@ const ThreadMessageList = memo(function ThreadMessageList({
   const isPromotedMessage = useCallback(
     (msg: AcpChatMessage, allMessages: AcpChatMessage[]) =>
       isPromotedReaderMessage(msg, allMessages) ||
-      (msg.role === 'plan' && Boolean(msg.planMarkdown?.trim())),
+      (msg.role === 'plan' && Boolean(msg.planMarkdown?.trim())) ||
+      (msg.role === 'tool' && (msg.toolTerminalIds?.length ?? 0) > 0),
     [],
   )
 
@@ -283,9 +284,23 @@ const ThreadMessageList = memo(function ThreadMessageList({
 
   const handlePlanSelectTool = useCallback(
     (toolMessage: AcpChatMessage) => {
-      scrollToMessageId(toolMessage.id)
+      const root = messagesRef.current
+      if (!root) return
+      const direct = root.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(toolMessage.id)}"]`)
+      if (direct) {
+        direct.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        return
+      }
+      // 工具被折叠在工作记录（work-log）内时，自动展开对应工作记录并定位。
+      const activities = Array.from(root.querySelectorAll<HTMLElement>('[data-acp-probe="activity"]'))
+      const targetActivity = activities[activities.length - 1]
+      if (targetActivity) {
+        const toggle = targetActivity.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')
+        toggle?.click()
+        targetActivity.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
     },
-    [scrollToMessageId],
+    [messagesRef],
   )
 
   const handlePlanSelectArtifact = useCallback(

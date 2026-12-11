@@ -362,7 +362,23 @@ async function openSessionAfterAuth(
     } : acpState.connectionBinding?.sessionMeta
     const requestedCodeMode = acpState.pendingCodeMode ? 'on' : 'off'
     const sessionMeta = mergeSessionMeta(baseSessionMeta, requestedCodeMode, acpState.cachedAgentCapabilities)
-    const opened = await restoreOrCreateAcpSession({
+    const alreadyLiveActivePrompt =
+      !recovery &&
+      Boolean(resumeId) &&
+      acpState.activePromptSessions.has(resumeId!)
+    const opened = alreadyLiveActivePrompt
+      ? {
+          sessionId: resumeId!,
+          requestedSessionId: resumeId!,
+          sessionRestored: true,
+          restoreMethod: 'resume' as const,
+          restoreAttempts: [],
+          configOptions: [],
+          modes: acpState.sessionModes ?? undefined,
+          nativeSessionAccepted: true,
+          recoveredToolOutputs: [],
+        }
+      : await restoreOrCreateAcpSession({
       request: async (method, params) => {
         checkRecovery()
         if (recoveryInvariantFailure) throw recoveryInvariantFailure
@@ -415,7 +431,7 @@ async function openSessionAfterAuth(
     // cursor 在 load 响应返回后异步重放历史 updates（落在请求期压制之外）：
     // load 恢复成功即 arm 滑动定居窗口（即使请求期已结束），重放由 emitSessionUpdate 丢弃。
     // 空线程例外：本地无实质消息时仅监视不限流，让回放重建时间线，收尾照常冻结。
-    if (opened.restoreMethod === 'load') {
+    if (opened.restoreMethod === 'load' && !acpState.activePromptSessions.has(opened.sessionId)) {
       armSuppressSettle(Date.now(), {
         monitorOnly: acpState.pendingHasLocalHistory === false,
       })
@@ -467,10 +483,12 @@ async function openSessionAfterAuth(
       }
     }
 
-    const parsedConfigOptions = parseSessionConfigOptions(opened.configOptions, {
-      sessionId: opened.sessionId,
-      dialect: acpState.dialect,
-    })
+    const parsedConfigOptions = alreadyLiveActivePrompt
+      ? acpState.configOptions
+      : parseSessionConfigOptions(opened.configOptions, {
+          sessionId: opened.sessionId,
+          dialect: acpState.dialect,
+        })
     acpState.configOptions = parsedConfigOptions
     acpState.sessionModes = opened.modes ?? null
     acpState.lastPromptMode = modeDecision.mode
@@ -580,6 +598,7 @@ export async function setAcpGenerativeUiEnabled(enabled: boolean): Promise<{ not
 }
 
 type AcpConnectExtraFields = {
+  runtimeCommand?: string
   codeModeSupported?: boolean
   logoutSupported?: boolean
   listSessionsSupported?: boolean
@@ -1230,11 +1249,34 @@ async function connectAcpAttempt(
     acpState.listSessionsSupported = hasSessionCapability(caps, 'list')
     acpState.deleteSessionSupported = hasSessionCapability(caps, 'delete')
     const narrowed = narrowAgentCapabilities(adapter.capabilities, caps)
+    const rawSessionCaps =
+      caps.sessionCapabilities && typeof caps.sessionCapabilities === 'object' && !Array.isArray(caps.sessionCapabilities)
+        ? (caps.sessionCapabilities as Record<string, unknown>)
+        : null
+    const hasExtraSessionCap = (key: string): boolean => {
+      const value = rawSessionCaps?.[key]
+      return value === true || (value !== null && typeof value === 'object' && !Array.isArray(value))
+    }
+    const rawCompactCap = rawSessionCaps?.compact ?? rawSessionCaps?.compaction
+    const compactInstructionsFromAgent = Boolean(
+      rawCompactCap &&
+        typeof rawCompactCap === 'object' &&
+        !Array.isArray(rawCompactCap) &&
+        ((rawCompactCap as Record<string, unknown>).instructions === true ||
+          (rawCompactCap as Record<string, unknown>).customInstructions === true),
+    )
     acpState.steeringMode = narrowed.steering
-    acpState.compactionSupported = narrowed.compaction
-    acpState.compactionInstructionsSupported = narrowed.compactionInstructions
-    acpState.forkMode = narrowed.fork
-    acpState.rewindSupported = narrowed.rewind
+    acpState.compactionSupported =
+      narrowed.compaction || hasExtraSessionCap('compact') || hasExtraSessionCap('compaction')
+    acpState.compactionInstructionsSupported =
+      narrowed.compactionInstructions || compactInstructionsFromAgent
+    acpState.forkMode =
+      narrowed.fork !== false
+        ? narrowed.fork
+        : hasExtraSessionCap('fork')
+          ? 'checkpoint'
+          : false
+    acpState.rewindSupported = narrowed.rewind || hasExtraSessionCap('rewind')
     acpState.quotaSupported = Boolean(adapter.probeQuota)
     // 多模态图片能力裁决：服务端显式声明优先；未显式禁用时默认开启并自动检测大模型/多模态证据
     acpState.cachedPromptCapabilities = resolveAcpPromptCapabilities(caps, initResult, runtime)
@@ -1299,10 +1341,12 @@ async function connectAcpAttempt(
         setStatus('error', failure.message)
         return err(failure)
       }
+      acpState.cachedAuthMethods = gate.methods
       setStatus('awaiting_auth')
       return ok({
         phase: 'needs_auth',
         runtimeId: runtime.id,
+        runtimeCommand: runtime.command,
         protocolVersion: negotiated,
         agentName: acpState.cachedAgentName,
         agentVersion: acpState.cachedAgentVersion,
@@ -1360,6 +1404,14 @@ export async function authenticateAcp(payload: {
   const a = requireAgent(true)
   if (!a.ok) return err(a.error)
   const cwd = resolveAgentCwd(acpState.workspaceRoot).cwd
+
+  const matchedMethod = acpState.cachedAuthMethods.find((m) => m.id === payload.methodId)
+  // ACP v1 AuthMethodTerminal 规范：客户端在内置终端运行 agent 登录程序，
+  // 登录成功后直接建会话，不得把 terminal 类型 methodId 传入 `authenticate` RPC。
+  if (matchedMethod?.type === 'terminal') {
+    console.info('[acp] 终端交互认证已完成，按 ACP v1 规范跳过 authenticate RPC 直接建立会话')
+    return await openSessionAfterAuth(cwd)
+  }
 
   const adapter = safeGetAdapter(acpState.runtimeId ?? '')
   // 认证守门员逻辑：官方 ACP 收到 authenticate 请求时无脑拉起系统浏览器；
@@ -1530,6 +1582,7 @@ async function disconnectAcpNow(
   disarmSuppressSettle()
   acpState.cachedAgentName = undefined
   acpState.cachedAgentVersion = undefined
+  acpState.cachedAuthMethods = []
   acpState.connectionBinding = null
   if (!opts?.preserveStatus) setStatus('disconnected', reason)
   return ok(undefined)

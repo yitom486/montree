@@ -1345,6 +1345,18 @@ describe('C1 协议适配分发（同一事件只应用一次、各状态不串�
       summaryText: '摘要段 1；摘要段 2',
     })
 
+    // 后续 compaction_update(completed) 不带 summaryText 时应保留已流式累积的摘要文本
+    store.applySessionUpdate({
+      sessionUpdate: 'compaction_update',
+      compactionId: 'cmp-1',
+      status: 'completed',
+    })
+    expect(useAcpUiStore.getState().compactionState).toMatchObject({
+      compactionId: 'cmp-1',
+      status: 'completed',
+      summaryText: '摘要段 1；摘要段 2',
+    })
+
     store.applySessionUpdate({
       sessionUpdate: 'subagent_update',
       sessionId: 'sub-9',

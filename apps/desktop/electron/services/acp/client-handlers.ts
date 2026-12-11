@@ -21,6 +21,7 @@ import {
 import type { HostTerminalPort, RuntimeDialectCapability } from '@yitom/acp-client/plugin'
 import type { TerminalApprovalPolicy } from './terminal-approval'
 import { bindAcpContext } from './acp-context'
+import { rememberReleasedTerminalOutput } from './acp-state'
 import { completeElicitation, requestElicitation } from './elicitation'
 import { logAcpDiagnostic } from './mcp/diagnostics'
 
@@ -383,6 +384,12 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
     }
     deps.onActivity?.()
     try {
+      try {
+        const snapshot = deps.terminals.getOutput(terminalId)
+        rememberReleasedTerminalOutput(terminalId, snapshot)
+      } catch {
+        // Ignore if terminal was already released or not found.
+      }
       return deps.terminals.release(terminalId)
     } catch (error) {
       throw toServerError(error, '释放终端失败')

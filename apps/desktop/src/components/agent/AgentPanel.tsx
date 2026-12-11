@@ -166,6 +166,7 @@ export const AgentPanel = memo(function AgentPanel({
     clearMessages,
     authOpen,
     authMethods,
+    authRuntimeCommand,
     authBusy,
     authError,
     completeAuth,
@@ -400,8 +401,12 @@ export const AgentPanel = memo(function AgentPanel({
 
   const selectedDiscoveryCommand = useMemo(() => {
     const rid = canonicalRuntimeKey(view.selectedRuntimeId)
-    return discovery?.runtimes.find((item) => canonicalRuntimeKey(item.id) === rid)?.commandPath
-  }, [discovery, view.selectedRuntimeId])
+    const fromDiscovery = discovery?.runtimes.find((item) => canonicalRuntimeKey(item.id) === rid)?.commandPath
+    if (fromDiscovery?.trim()) return fromDiscovery
+    const fromCatalog = catalog.all.find((item) => canonicalRuntimeKey(item.id) === rid)?.command
+    if (fromCatalog?.trim()) return fromCatalog
+    return undefined
+  }, [catalog.all, discovery, view.selectedRuntimeId])
 
   const contextUsageView = useMemo(() => {
     if (!threadUsage || !Number.isFinite(threadUsage.size) || threadUsage.size <= 0) return null
@@ -1450,7 +1455,7 @@ export const AgentPanel = memo(function AgentPanel({
         error={authError}
         runtimeName={runtimeName}
         runtimeId={view.selectedRuntimeId}
-        runtimeCommand={selectedDiscoveryCommand}
+        runtimeCommand={authRuntimeCommand ?? selectedDiscoveryCommand}
         onSelect={(methodId) => void completeAuth(methodId)}
         onCancel={() => void cancelAuth()}
       />

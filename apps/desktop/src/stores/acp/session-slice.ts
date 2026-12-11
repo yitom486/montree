@@ -554,7 +554,29 @@ export const createSessionSlice: StateCreator<
   dismissProviderNotice: (runtimeId) =>
     set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, providerNotice: null }))),
   setCompactionState: (compaction, runtimeId) =>
-    set((s) => updateRuntimeSlice(s, runtimeId, (prev) => ({ ...prev, compactionState: compaction }))),
+    set((s) =>
+      updateRuntimeSlice(s, runtimeId, (prev) => {
+        if (!compaction) return { ...prev, compactionState: null }
+        const cur = prev.compactionState
+        const sameId =
+          !compaction.compactionId ||
+          !cur?.compactionId ||
+          cur.compactionId === compaction.compactionId
+        const summaryText =
+          compaction.summaryText !== undefined
+            ? compaction.summaryText
+            : sameId
+              ? cur?.summaryText
+              : undefined
+        return {
+          ...prev,
+          compactionState: {
+            ...compaction,
+            ...(summaryText !== undefined ? { summaryText } : {}),
+          },
+        }
+      }),
+    ),
   appendCompactionSummaryChunk: (text, compactionId, runtimeId) =>
     set((s) =>
       updateRuntimeSlice(s, runtimeId, (prev) => {

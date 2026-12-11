@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ExternalLink, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -35,7 +35,13 @@ function ElicitationUrlCard({ request }: { request: PendingUrlElicitation }) {
   const id = useId()
   const [opened, setOpened] = useState(false)
   const [error, setError] = useState<string>()
+  const [errorFocusNonce, setErrorFocusNonce] = useState(0)
   const errorRef = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    if (errorFocusNonce > 0 && error) {
+      errorRef.current?.focus()
+    }
+  }, [error, errorFocusNonce])
   let origin = request.url
   try {
     origin = new URL(request.url).origin
@@ -253,7 +259,13 @@ function ElicitationForm({ request }: { request: PendingFormElicitation }) {
   const id = useId()
   const [content, setContent] = useState(() => initialContent(request))
   const [error, setError] = useState<string>()
+  const [errorFocusNonce, setErrorFocusNonce] = useState(0)
   const errorRef = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    if (errorFocusNonce > 0 && error) {
+      errorRef.current?.focus()
+    }
+  }, [error, errorFocusNonce])
   const setValue = (key: string, value: ElicitationContent[string] | undefined) => {
     setContent((previous) => {
       const next = { ...previous }
@@ -268,7 +280,7 @@ function ElicitationForm({ request }: { request: PendingFormElicitation }) {
       const invalid = validateElicitationContent(request.schema, response.content)
       if (invalid) {
         setError(invalid)
-        requestAnimationFrame(() => errorRef.current?.focus())
+        setErrorFocusNonce((n) => n + 1)
         return
       }
     }

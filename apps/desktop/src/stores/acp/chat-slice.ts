@@ -290,7 +290,9 @@ export const createChatSlice: StateCreator<
         return { ...t, messages: feed.messages, updatedAt: Date.now() }
       })
       const prevView = getRuntimeSessionView(s, targetRid)
-      const nextSubagents = prevView.activeSubagents.filter((item) => item.state === 'running')
+      const nextSubagents = prevView.activeSubagents.filter(
+        (item) => item.state === 'running' || item.state === 'requires_action',
+      )
       const nextView = { ...prevView, activeSubagents: nextSubagents }
       const runtimeStates = { ...s.runtimeStates, [targetRid]: nextView }
       // 新回合开场：迟到标记清零，清除上一轮已完结子代理气泡，后续 chunk 正常点亮流式

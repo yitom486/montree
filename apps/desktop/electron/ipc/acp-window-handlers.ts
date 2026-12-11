@@ -991,12 +991,14 @@ export function registerAcpWindowHandlers(): void {
           ]
         : contexts
       for (const ctx of ordered) {
-        try {
-          const snapshot = runInAcpContext(ctx, () => acpState.terminalManager.getOutput(terminalId))
-          return ok(snapshot)
-        } catch {
-          // Try next live runtime context in the same window.
-        }
+        const snapshot = runInAcpContext(ctx, () => {
+          try {
+            return acpState.terminalManager.getOutput(terminalId)
+          } catch {
+            return acpState.releasedTerminalOutputs.get(terminalId) ?? null
+          }
+        })
+        if (snapshot) return ok(snapshot)
       }
       return err({ code: 'NOT_FOUND', message: '终端输出已释放或不存在' })
     },

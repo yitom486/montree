@@ -296,4 +296,37 @@ describe('classifyAcpUpdate 计划与用量', () => {
       size: 10,
     })
   })
+
+  it('plan_update 通过 _meta 透传的 title、toolCallIds、detail 与扩展 status 会被保留', () => {
+    const intent = classifyAcpUpdate({
+      sessionUpdate: 'plan_update',
+      plan: {
+        type: 'items',
+        planId: 'p1',
+        _meta: { title: '发布计划' },
+        entries: [
+          {
+            content: '步骤一',
+            priority: 'high',
+            status: 'pending',
+            _meta: { id: 's1', status: 'failed', toolCallIds: ['t1'], detail: '构建失败' },
+          },
+        ],
+      },
+    })
+    expect(intent).toMatchObject({
+      type: 'plan',
+      planId: 'p1',
+      title: '发布计划',
+      entries: [
+        {
+          id: 's1',
+          content: '步骤一',
+          status: 'failed',
+          toolCallIds: ['t1'],
+          detail: '构建失败',
+        },
+      ],
+    })
+  })
 })
