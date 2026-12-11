@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { History, Plus, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, History, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -55,12 +55,15 @@ export function AgentHistoryMenu({
   const status = useAcpUiStore((s) => s.status)
   const listSessionsSupported = useAcpUiStore((s) => s.listSessionsSupported)
   const deleteSessionSupported = useAcpUiStore((s) => s.deleteSessionSupported)
+  const setSessionTitleSupported = useAcpUiStore((s) => s.setSessionTitleSupported)
+  const archiveSessionSupported = useAcpUiStore((s) => s.archiveSessionSupported)
   const createThread = useAcpUiStore((s) => s.createThread)
   const switchThread = useAcpUiStore((s) => s.switchThread)
   const deleteThread = useAcpUiStore((s) => s.deleteThread)
 
   const [remoteSessions, setRemoteSessions] = useState<AcpSessionListItem[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [showArchivedRemote, setShowArchivedRemote] = useState(false)
   const [loadingRemote, setLoadingRemote] = useState(false)
   const [loadingMoreRemote, setLoadingMoreRemote] = useState(false)
 
@@ -80,7 +83,8 @@ export function AgentHistoryMenu({
   )
   const unlinkedRemoteSessions = remoteSessions.filter((s) => !localSessionIds.has(s.sessionId))
 
-  const refreshRemoteSessions = useCallback(async () => {
+  const refreshRemoteSessions = useCallback(async (archivedOverride?: boolean) => {
+    const archived = archivedOverride ?? showArchivedRemote
     if (status !== 'connected' || !listSessionsSupported || typeof acpApi.listSessions !== 'function') {
       setRemoteSessions([])
       setNextCursor(null)
@@ -88,7 +92,10 @@ export function AgentHistoryMenu({
     }
     setLoadingRemote(true)
     try {
-      const result = await acpApi.listSessions({ cwd: workspaceRoot })
+      const result = await acpApi.listSessions({
+        cwd: workspaceRoot,
+        ...(archiveSessionSupported && archived ? { archived: true } : {}),
+      })
       if (isOk(result)) {
         setRemoteSessions(result.value.sessions)
         setNextCursor(result.value.nextCursor?.trim() || null)
@@ -96,7 +103,7 @@ export function AgentHistoryMenu({
     } finally {
       setLoadingRemote(false)
     }
-  }, [listSessionsSupported, status, workspaceRoot])
+  }, [archiveSessionSupported, listSessionsSupported, showArchivedRemote, status, workspaceRoot])
 
   const loadMoreRemoteSessions = useCallback(async () => {
     if (
@@ -110,7 +117,11 @@ export function AgentHistoryMenu({
     }
     setLoadingMoreRemote(true)
     try {
-      const result = await acpApi.listSessions({ cwd: workspaceRoot, cursor: nextCursor })
+      const result = await acpApi.listSessions({
+        cwd: workspaceRoot,
+        cursor: nextCursor,
+        ...(archiveSessionSupported && showArchivedRemote ? { archived: true } : {}),
+      })
       if (isOk(result)) {
         setRemoteSessions((prev) => {
           const seen = new Set(prev.map((item) => item.sessionId))
@@ -122,7 +133,32 @@ export function AgentHistoryMenu({
     } finally {
       setLoadingMoreRemote(false)
     }
-  }, [listSessionsSupported, loadingMoreRemote, nextCursor, status, workspaceRoot])
+  }, [archiveSessionSupported, listSessionsSupported, loadingMoreRemote, nextCursor, showArchivedRemote, status, workspaceRoot])
+
+  const handleRenameThread = useCallback(
+    async (thread: AcpChatThread, nextTitle: string) => {
+      const trimmed = nextTitle.trim()
+      if (!trimmed || trimmed === thread.title) return
+      useAcpUiStore.setState((s) => ({
+        threads: s.threads.map((t) => (t.id === thread.id ? { ...t, title: trimmed, updatedAt: Date.now() } : t)),
+      }))
+      const sid = threadAgentSessionForRuntime(thread, selectedRuntimeId)
+      if (
+        status === 'connected' &&
+        setSessionTitleSupported &&
+        sid &&
+        typeof acpApi.setSessionTitle === 'function'
+      ) {
+        const res = await acpApi.setSessionTitle({ sessionId: sid, title: trimmed })
+        if (isOk(res) && res.value.title && res.value.title !== trimmed) {
+          useAcpUiStore.setState((s) => ({
+            threads: s.threads.map((t) => (t.id === thread.id ? { ...t, title: res.value.title } : t)),
+          }))
+        }
+      }
+    },
+    [selectedRuntimeId, setSessionTitleSupported, status],
+  )
 
   return (
     <DropdownMenu
@@ -178,6 +214,7 @@ export function AgentHistoryMenu({
                   switchThread(thread.id)
                   onAfterSwitchThread?.()
                 }}
+                onRename={(nextTitle) => void handleRenameThread(thread, nextTitle)}
                 onDelete={() => {
                   if (threadRunning) return
                   const sid = threadAgentSessionForRuntime(thread, selectedRuntimeId)
@@ -195,12 +232,28 @@ export function AgentHistoryMenu({
             )
           })}
         </div>
-        {status === 'connected' && listSessionsSupported && (loadingRemote || unlinkedRemoteSessions.length > 0) ? (
+        {status === 'connected' && listSessionsSupported && (loadingRemote || unlinkedRemoteSessions.length > 0 || (archiveSessionSupported && showArchivedRemote)) ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel className="flex items-center justify-between text-[10px] text-muted-foreground">
-              <span>Agent 远端会话</span>
-              {loadingRemote ? <span className="font-normal">加载中…</span> : null}
+            <DropdownMenuLabel className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+              <span>{showArchivedRemote ? 'Agent 已归档会话' : 'Agent 远端会话'}</span>
+              <div className="flex items-center gap-1.5">
+                {loadingRemote ? <span className="font-normal">加载中…</span> : null}
+                {archiveSessionSupported ? (
+                  <button
+                    type="button"
+                    className="cursor-pointer rounded px-1 py-0.5 text-[10px] font-normal text-primary hover:bg-muted"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      const next = !showArchivedRemote
+                      setShowArchivedRemote(next)
+                      void refreshRemoteSessions(next)
+                    }}
+                  >
+                    {showArchivedRemote ? '看活跃' : '已归档'}
+                  </button>
+                ) : null}
+              </div>
             </DropdownMenuLabel>
             <div className="max-h-36 overflow-y-auto">
               {unlinkedRemoteSessions.map((remote) => (
@@ -234,6 +287,28 @@ export function AgentHistoryMenu({
                       {remote.updatedAt ? formatThreadTime(Date.parse(remote.updatedAt) || Date.now()) : remote.sessionId.slice(0, 12)}
                     </div>
                   </button>
+                  {archiveSessionSupported ? (
+                    <button
+                      type="button"
+                      className="mt-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                      title={showArchivedRemote || remote.archived ? '取消归档会话' : '归档会话'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        const op = showArchivedRemote || remote.archived ? acpApi.unarchiveSession : acpApi.archiveSession
+                        void op?.({ sessionId: remote.sessionId }).then((res) => {
+                          if (isOk(res)) {
+                            setRemoteSessions((prev) => prev.filter((item) => item.sessionId !== remote.sessionId))
+                          }
+                        })
+                      }}
+                    >
+                      {showArchivedRemote || remote.archived ? (
+                        <ArchiveRestore className="size-3" />
+                      ) : (
+                        <Archive className="size-3" />
+                      )}
+                    </button>
+                  ) : null}
                   {deleteSessionSupported ? (
                     <button
                       type="button"
@@ -285,6 +360,7 @@ function ThreadRow({
   pendingApproval,
   pendingElicitation,
   onSelect,
+  onRename,
   onDelete,
 }: {
   thread: AcpChatThread
@@ -293,11 +369,20 @@ function ThreadRow({
   pendingApproval: boolean
   pendingElicitation: boolean
   onSelect: () => void
+  onRename: (title: string) => void
   onDelete: () => void
 }) {
+  const [editing, setEditing] = useState(false)
+  const [draftTitle, setDraftTitle] = useState(thread.title)
   const preview =
     thread.messages.find((m) => m.role === 'user')?.text.replace(/\s+/g, ' ').trim() ??
     '尚无消息'
+
+  const commitRename = () => {
+    const trimmed = draftTitle.trim()
+    setEditing(false)
+    if (trimmed && trimmed !== thread.title) onRename(trimmed)
+  }
 
   return (
     <div
@@ -306,45 +391,103 @@ function ThreadRow({
         active && 'bg-accent/60',
       )}
     >
-      <button
-        type="button"
-        className="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-left"
-        onClick={onSelect}
-      >
-        <div className="flex items-center gap-1.5">
-          <span className="truncate text-xs font-medium">{thread.title}</span>
-          {pendingApproval ? (
-            <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
-              待审批
-            </span>
-          ) : pendingElicitation ? (
-            <span className="shrink-0 rounded bg-violet-500/15 px-1 py-0.5 text-[9px] font-medium text-violet-700 dark:text-violet-400">
-              待回答
-            </span>
-          ) : running ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-medium text-sky-700 dark:text-sky-400">
-              <span className="size-1.5 animate-pulse rounded-full bg-sky-500 motion-reduce:animate-none" />
-              运行中
-            </span>
-          ) : null}
+      {editing ? (
+        <div
+          className="flex min-w-0 flex-1 items-center gap-1 px-1 py-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <input
+            type="text"
+            value={draftTitle}
+            autoFocus
+            maxLength={120}
+            aria-label="重命名对话标题"
+            className="h-6 min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-xs outline-none focus:border-primary"
+            onChange={(e) => setDraftTitle(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter') commitRename()
+              else if (e.key === 'Escape') {
+                setDraftTitle(thread.title)
+                setEditing(false)
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="rounded p-1 text-emerald-600 hover:bg-muted"
+            title="确认重命名"
+            onClick={commitRename}
+          >
+            <Check className="size-3" />
+          </button>
+          <button
+            type="button"
+            className="rounded p-1 text-muted-foreground hover:bg-muted"
+            title="取消重命名"
+            onClick={() => {
+              setDraftTitle(thread.title)
+              setEditing(false)
+            }}
+          >
+            <X className="size-3" />
+          </button>
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-          <span className="shrink-0">{formatThreadTime(thread.updatedAt)}</span>
-          <span className="truncate opacity-80">{preview.slice(0, 40)}</span>
-        </div>
-      </button>
-      <button
-        type="button"
-        disabled={running}
-        className="mt-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 disabled:pointer-events-none disabled:opacity-30"
-        title={running ? '该对话正在运行中，请先停止后再删除' : '删除对话'}
-        onClick={(e) => {
-          e.stopPropagation()
-          onDelete()
-        }}
-      >
-        <Trash2 className="size-3" />
-      </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-left"
+            onClick={onSelect}
+          >
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-xs font-medium">{thread.title}</span>
+              {pendingApproval ? (
+                <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400">
+                  待审批
+                </span>
+              ) : pendingElicitation ? (
+                <span className="shrink-0 rounded bg-violet-500/15 px-1 py-0.5 text-[9px] font-medium text-violet-700 dark:text-violet-400">
+                  待回答
+                </span>
+              ) : running ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-medium text-sky-700 dark:text-sky-400">
+                  <span className="size-1.5 animate-pulse rounded-full bg-sky-500 motion-reduce:animate-none" />
+                  运行中
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+              <span className="shrink-0">{formatThreadTime(thread.updatedAt)}</span>
+              <span className="truncate opacity-80">{preview.slice(0, 40)}</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            className="mt-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+            title="重命名对话"
+            onClick={(e) => {
+              e.stopPropagation()
+              setDraftTitle(thread.title)
+              setEditing(true)
+            }}
+          >
+            <Pencil className="size-3" />
+          </button>
+          <button
+            type="button"
+            disabled={running}
+            className="mt-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 disabled:pointer-events-none disabled:opacity-30"
+            title={running ? '该对话正在运行中，请先停止后再删除' : '删除对话'}
+            onClick={(e) => {
+              e.stopPropagation()
+              onDelete()
+            }}
+          >
+            <Trash2 className="size-3" />
+          </button>
+        </>
+      )}
     </div>
   )
 }

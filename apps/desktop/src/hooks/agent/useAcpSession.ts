@@ -137,6 +137,8 @@ function extractV1Capabilities(value: AcpConnectResultWithCodeMode) {
     logout: value.logoutSupported,
     listSessions: value.listSessionsSupported,
     deleteSession: value.deleteSessionSupported,
+    setSessionTitle: value.setSessionTitleSupported,
+    archiveSession: value.archiveSessionSupported,
     steering: value.steeringMode,
     compaction: value.compactionSupported,
     compactionInstructions: value.compactionInstructionsSupported,

@@ -133,6 +133,8 @@ interface EditorWorkspaceMainProps {
   textDocument?: TextDocument
   filePath?: string
   isDirty: boolean
+  isSaving?: boolean
+  onSave?: () => void
   content: string
   workspaceRoot?: string
   recentFiles: string[]
@@ -165,6 +167,8 @@ export const EditorWorkspaceMain = forwardRef<
     filePath,
     textDocument,
     isDirty,
+    isSaving,
+    onSave,
     content,
     workspaceRoot,
     recentFiles,
@@ -503,7 +507,7 @@ export const EditorWorkspaceMain = forwardRef<
         isDirty={isDirty}
         welcome={showWelcome}
         trailing={
-          showWelcome || isDataOrOfficeDoc || isMarkdown ? undefined : (
+          showWelcome || isDataOrOfficeDoc || isMarkdown || documentKind === 'html' ? undefined : (
             <ViewModeToggle mode={viewMode} onChange={(mode) => setViewMode(filePath, mode)} />
           )
         }
@@ -598,9 +602,20 @@ export const EditorWorkspaceMain = forwardRef<
             <ImageViewer filePath={filePath} />
           </Suspense>
         ) : documentKind === 'html' && filePath ? (
-          <Suspense fallback={<div className="flex h-full items-center justify-center text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />正在加载 HTML 视图…</div>}>
-            <HtmlViewer filePath={filePath} content={content} onChange={onContentChange} onOpenLocalFile={openLocalFile} textDocument={textDocument} />
-          </Suspense>
+          <ProposalReviewLayout document={textDocument}>
+            <Suspense fallback={<div className="flex h-full items-center justify-center text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />正在加载 HTML 视图…</div>}>
+              <HtmlViewer
+                filePath={filePath}
+                content={content}
+                onChange={onContentChange}
+                onOpenLocalFile={openLocalFile}
+                isDirty={isDirty}
+                isSaving={isSaving}
+                onSave={onSave}
+                textDocument={textDocument}
+              />
+            </Suspense>
+          </ProposalReviewLayout>
         ) : documentKind === 'docx' && filePath ? (
           <Suspense fallback={<div className="flex h-full items-center justify-center text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />正在加载 DOCX 视图…</div>}>
             <DocxViewer filePath={filePath} />

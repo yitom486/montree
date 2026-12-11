@@ -248,7 +248,7 @@ describe('classifyAcpUpdate 计划与用量', () => {
     ).toEqual({ type: 'usage', usage: { used: 1, size: 2 } })
   })
 
-  it('usage_update 保留 cachedReadTokens / cachedWriteTokens / inputTokens / outputTokens，缺失时不增键', () => {
+  it('usage_update 保留 turnTotalTokens / cachedReadTokens / cachedWriteTokens / inputTokens / outputTokens，缺失时不增键', () => {
     expect(
       classifyAcpUpdate({
         sessionUpdate: STD_SESSION_UPDATE_KIND.usage,
@@ -256,6 +256,7 @@ describe('classifyAcpUpdate 计划与用量', () => {
         size: 200000,
         _meta: {
           thinkingTokens: 400,
+          turnTotalTokens: 1290303,
           cachedReadTokens: 6400,
           cachedWriteTokens: 1200,
           inputTokens: 10000,
@@ -268,6 +269,7 @@ describe('classifyAcpUpdate 计划与用量', () => {
         used: 12000,
         size: 200000,
         thinkingTokens: 400,
+        turnTotalTokens: 1290303,
         cachedReadTokens: 6400,
         cachedWriteTokens: 1200,
         inputTokens: 10000,

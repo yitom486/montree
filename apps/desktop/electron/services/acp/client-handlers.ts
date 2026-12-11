@@ -91,10 +91,13 @@ export interface AcpClientHandlerDeps {
   onPermission: (payload: {
     sessionId?: string
     params: RequestPermissionRequest
+    signal?: AbortSignal
     normalized?: AcpNormalizedPermissionRequest
   }) => Promise<AcpPermissionOutcome>
   /** session/update 通知透传（回放压制由调用方做） */
   onSessionUpdate: (params: SessionNotification) => void
+  /** ACP v1 unstable `auth/status_update` 认证状态变更通知 */
+  onAuthStatusUpdate?: (params: Record<string, unknown>) => void
   onActivity?: (sessionId?: string) => void
   onPauseActivity?: (sessionId?: string) => () => void
 }
@@ -185,6 +188,7 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
       const outcome = await deps.onPermission({
         sessionId,
         params,
+        signal: ctx.signal,
         normalized,
       })
       const decision: AcpPermissionOutcome =
@@ -461,11 +465,15 @@ export function registerAcpClientHandlers(app: ClientApp, deps: AcpClientHandler
 
   const extensionNotifications = deps.dialect?.extensionNotifications
   const completionMethods = deps.dialect?.extensionElicitationCompleteMethods
-  if (extensionNotifications || completionMethods) {
+  if (extensionNotifications || completionMethods || deps.onAuthStatusUpdate) {
     app.onNotification('*', bindAcpContext(async (ctx) => {
       const raw = ctx.params
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
       const params = raw as Record<string, unknown>
+      if (ctx.method === 'auth/status_update') {
+        deps.onAuthStatusUpdate?.(params)
+        return
+      }
       if (completionMethods?.includes(ctx.method)) {
         if (typeof params.elicitationId === 'string') {
           completeElicitation(params.elicitationId)

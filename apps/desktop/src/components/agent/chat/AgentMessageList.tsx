@@ -52,8 +52,12 @@ import { toastMarkProposalFailure } from '@/lib/agent/mark-proposal-failure'
 import type { ProposedMark } from '@montree/annotations'
 import { respondPermissionRequest } from '@/lib/agent/permission-respond'
 
-/** 线程用量数字格式化（包内无现成工具，就地 `k` 缩写）：8281 → `8.3k` */
+/** 线程用量数字格式化（`k` / `M` 缩写）：8281 → `8.3k`，1048576 → `1.05M` */
 function formatUsageTokens(used: number): string {
+  if (used >= 1_000_000) {
+    const m = used / 1_000_000
+    return `${Number(m.toFixed(m >= 10 ? 1 : 2))}M`
+  }
   return used >= 1000 ? `${(used / 1000).toFixed(1)}k` : `${used}`
 }
 

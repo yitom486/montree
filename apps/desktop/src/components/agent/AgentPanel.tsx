@@ -421,9 +421,17 @@ export const AgentPanel = memo(function AgentPanel({
   const contextUsageView = useMemo(() => {
     if (!threadUsage || !Number.isFinite(threadUsage.size) || threadUsage.size <= 0) return null
     const pct = Math.min(100, Math.max(0, Math.round((threadUsage.used / threadUsage.size) * 100)))
-    const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`)
+    const fmt = (n: number) => {
+      if (n >= 1_000_000) {
+        const m = n / 1_000_000
+        return `${Number(m.toFixed(m >= 10 ? 1 : 2))}M`
+      }
+      return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n)}`
+    }
     const costText =
-      threadUsage.cost && Number.isFinite(threadUsage.cost.amount) && threadUsage.cost.amount > 0
+      threadUsage.cost &&
+      Number.isFinite(threadUsage.cost.amount) &&
+      threadUsage.cost.amount > 0
         ? ` · ${threadUsage.cost.currency === 'USD' ? '$' : `${threadUsage.cost.currency} `}${threadUsage.cost.amount.toFixed(threadUsage.cost.amount < 0.01 ? 4 : 2)}`
         : ''
     return {

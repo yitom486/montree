@@ -318,6 +318,8 @@ describe('window-owned ACP IPC', () => {
       logout: true,
       listSessions: true,
       deleteSession: true,
+      setSessionTitle: false,
+      archiveSession: false,
       closeSession: false,
       setMode: true,
       steering: 'queue',
@@ -329,6 +331,9 @@ describe('window-owned ACP IPC', () => {
     }))
     expect((await invoke(a, ACP_V1_IPC.logout)).ok).toBe(true)
     expect(mocks.logout).toHaveBeenCalledTimes(1)
+    expect((await invoke(a, ACP_V1_IPC.setSessionTitle, { sessionId: 'foreign-session', title: 'x' })).ok).toBe(false)
+    expect((await invoke(a, ACP_V1_IPC.archiveSession, { sessionId: 'foreign-session' })).ok).toBe(false)
+    expect((await invoke(a, ACP_V1_IPC.unarchiveSession, { sessionId: 'foreign-session' })).ok).toBe(false)
     expect((await invoke(a, ACP_V1_IPC.steerSession, { sessionId: 'foreign-session', prompt: [{ type: 'text', text: 'hi' }] })).ok).toBe(false)
     expect((await invoke(a, ACP_V1_IPC.compactSession, { sessionId: 'foreign-session' })).ok).toBe(false)
     expect((await invoke(a, ACP_V1_IPC.forkSession, { sessionId: 'foreign-session' })).ok).toBe(false)

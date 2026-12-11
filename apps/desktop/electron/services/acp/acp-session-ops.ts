@@ -392,6 +392,7 @@ export async function setAcpSessionMode(payload: {
 export async function listAcpSessions(payload?: {
   cwd?: string
   cursor?: string
+  archived?: boolean
 }): Promise<Result<AcpSessionPage, AppError>> {
   const a = requireAgent()
   if (!a.ok) return err(a.error)
@@ -401,6 +402,7 @@ export async function listAcpSessions(payload?: {
   const rawCwd = typeof payload?.cwd === 'string' && payload.cwd.trim() ? payload.cwd.trim() : undefined
   const cwd = rawCwd ? (isWslPath(rawCwd) ? windowsToLinuxPath(rawCwd) : rawCwd) : undefined
   const cursor = typeof payload?.cursor === 'string' ? payload.cursor : undefined
+  const archived = typeof payload?.archived === 'boolean' ? payload.archived : undefined
   try {
     const result = await sdkRequest<Record<string, unknown>, Record<string, unknown>>(
       a.value,
@@ -408,6 +410,7 @@ export async function listAcpSessions(payload?: {
       {
         ...(cwd ? { cwd } : {}),
         ...(cursor ? { cursor } : {}),
+        ...(archived !== undefined ? { archived } : {}),
       },
     )
     const rawSessions = Array.isArray(result?.sessions) ? result.sessions : null
@@ -422,6 +425,7 @@ export async function listAcpSessions(payload?: {
         cwd: item.cwd as string,
         ...(typeof item.title === 'string' ? { title: item.title } : {}),
         ...(typeof item.updatedAt === 'string' ? { updatedAt: item.updatedAt } : {}),
+        ...(typeof item.archived === 'boolean' ? { archived: item.archived } : {}),
       }))
     const nextCursor = typeof result.nextCursor === 'string'
       ? result.nextCursor
@@ -478,6 +482,86 @@ export async function deleteAcpSession(payload: {
   }
 }
 
+export async function setAcpSessionTitle(payload: {
+  sessionId: string
+  title: string
+}): Promise<Result<{ title: string }, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  const title = typeof payload?.title === 'string' ? payload.title.trim() : ''
+  if (!sessionId || !title) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'set_title 需要非空 sessionId 与 title' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (!acpState.setSessionTitleSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未声明 session/set_title 能力' })
+  }
+  try {
+    const raw = await sdkRequest<Record<string, unknown>, { sessionId: string; title: string }>(
+      a.value,
+      'session/set_title',
+      { sessionId, title },
+    )
+    const storedTitle = typeof raw?.title === 'string' && raw.title.trim() ? raw.title.trim() : title
+    emitSessionUpdate({
+      sessionId,
+      update: {
+        sessionUpdate: 'session_info_update',
+        title: storedTitle,
+      },
+    })
+    logAcpDiagnostic('acp.session.titled', { sessionId })
+    return ok({ title: storedTitle })
+  } catch (error) {
+    return err(mapSessionOpError(error, '当前 Agent 未实现 session/set_title 方法', '重命名会话失败'))
+  }
+}
+
+export async function archiveAcpSession(payload: {
+  sessionId: string
+}): Promise<Result<void, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  if (!sessionId) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'archive_session 需要 sessionId' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (!acpState.archiveSessionSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未声明 session/archive 能力' })
+  }
+  if (acpState.activePromptSessionId === sessionId || acpState.activePromptSessions.has(sessionId)) {
+    return err({ code: 'INVALID_STATE', message: '该会话正在处理消息，请先停止或等待完成' })
+  }
+  try {
+    await sdkRequest(a.value, 'session/archive', { sessionId })
+    logAcpDiagnostic('acp.session.archived', { sessionId })
+    return ok(undefined)
+  } catch (error) {
+    return err(mapSessionOpError(error, '当前 Agent 未实现 session/archive 方法', '归档会话失败'))
+  }
+}
+
+export async function unarchiveAcpSession(payload: {
+  sessionId: string
+}): Promise<Result<void, AppError>> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+  if (!sessionId) {
+    return err({ code: 'INVALID_ARGUMENT', message: 'unarchive_session 需要 sessionId' })
+  }
+  const a = requireAgent()
+  if (!a.ok) return err(a.error)
+  if (!acpState.archiveSessionSupported) {
+    return err({ code: 'NOT_SUPPORTED', message: '当前 Agent 未声明 session/unarchive 能力' })
+  }
+  try {
+    await sdkRequest(a.value, 'session/unarchive', { sessionId })
+    logAcpDiagnostic('acp.session.unarchived', { sessionId })
+    return ok(undefined)
+  } catch (error) {
+    return err(mapSessionOpError(error, '当前 Agent 未实现 session/unarchive 方法', '取消归档会话失败'))
+  }
+}
+
 const QUOTA_CACHE_TTL_MS = 30_000
 
 function mapSessionOpError(error: unknown, notSupportedMessage: string, fallbackMessage: string): AppError {
@@ -514,6 +598,10 @@ export async function steerAcpSession(payload: {
 }
 
 function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const m = tokens / 1_000_000
+    return `${Number(m.toFixed(m >= 10 ? 1 : 2))}M`
+  }
   return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : `${Math.round(tokens)}`
 }
 

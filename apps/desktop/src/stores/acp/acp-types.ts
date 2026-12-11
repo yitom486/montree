@@ -76,6 +76,8 @@ export interface AcpRuntimeSessionView {
   logoutSupported: boolean
   listSessionsSupported: boolean
   deleteSessionSupported: boolean
+  setSessionTitleSupported: boolean
+  archiveSessionSupported: boolean
   steeringMode: AcpSteeringMode
   compactionSupported: boolean
   compactionInstructionsSupported: boolean
@@ -105,6 +107,8 @@ export function createEmptyRuntimeSessionView(runtimeId: string): AcpRuntimeSess
     logoutSupported: false,
     listSessionsSupported: false,
     deleteSessionSupported: false,
+    setSessionTitleSupported: false,
+    archiveSessionSupported: false,
     steeringMode: 'queue',
     compactionSupported: false,
     compactionInstructionsSupported: false,
@@ -136,6 +140,8 @@ export function projectRuntimeView(
     logoutSupported: view.logoutSupported,
     listSessionsSupported: view.listSessionsSupported,
     deleteSessionSupported: view.deleteSessionSupported,
+    setSessionTitleSupported: view.setSessionTitleSupported,
+    archiveSessionSupported: view.archiveSessionSupported,
     steeringMode: view.steeringMode,
     compactionSupported: view.compactionSupported,
     compactionInstructionsSupported: view.compactionInstructionsSupported,
@@ -219,6 +225,8 @@ export interface AcpUiStore {
   logoutSupported: boolean
   listSessionsSupported: boolean
   deleteSessionSupported: boolean
+  setSessionTitleSupported: boolean
+  archiveSessionSupported: boolean
   steeringMode: AcpSteeringMode
   compactionSupported: boolean
   compactionInstructionsSupported: boolean
@@ -342,6 +350,8 @@ export interface AcpUiStore {
       logout?: boolean
       listSessions?: boolean
       deleteSession?: boolean
+      setSessionTitle?: boolean
+      archiveSession?: boolean
       steering?: AcpSteeringMode
       compaction?: boolean
       compactionInstructions?: boolean
@@ -526,6 +536,8 @@ export function getRuntimeSessionView(
     | 'logoutSupported'
     | 'listSessionsSupported'
     | 'deleteSessionSupported'
+    | 'setSessionTitleSupported'
+    | 'archiveSessionSupported'
     | 'steeringMode'
     | 'compactionSupported'
     | 'compactionInstructionsSupported'
@@ -559,6 +571,8 @@ export function getRuntimeSessionView(
       logoutSupported: state.logoutSupported,
       listSessionsSupported: state.listSessionsSupported,
       deleteSessionSupported: state.deleteSessionSupported,
+      setSessionTitleSupported: state.setSessionTitleSupported,
+      archiveSessionSupported: state.archiveSessionSupported,
       steeringMode: state.steeringMode,
       compactionSupported: state.compactionSupported,
       compactionInstructionsSupported: state.compactionInstructionsSupported,

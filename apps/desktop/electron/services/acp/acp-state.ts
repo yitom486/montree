@@ -62,6 +62,7 @@ export type AcpPermissionBridge = (payload: {
   requestId: number
   sessionId?: string
   params: Record<string, unknown>
+  signal?: AbortSignal
 }) => Promise<AcpPermissionOutcome>
 export type AcpSnapshotBridge = (payload: {
   requestId: number
@@ -99,6 +100,8 @@ export interface AcpState {
   logoutSupported: boolean
   listSessionsSupported: boolean
   deleteSessionSupported: boolean
+  setSessionTitleSupported: boolean
+  archiveSessionSupported: boolean
   steeringMode: AcpSteeringMode
   compactionSupported: boolean
   /** 服务端是否显式支持 `session/compact` RPC（标准 ACP 握手声明或自定义原生传输）；为 false 时优先走斜杠命令 `/compact` / `/compress`。 */
@@ -306,6 +309,8 @@ function createAcpState(context: AcpContext): AcpState {
     logoutSupported: false,
     listSessionsSupported: false,
     deleteSessionSupported: false,
+    setSessionTitleSupported: false,
+    archiveSessionSupported: false,
     steeringMode: 'queue',
     compactionSupported: false,
     rpcCompactionSupported: false,
@@ -506,6 +511,8 @@ export function getAcpV1Capabilities(context = currentAcpContext()): AcpV1Capabi
     logout: state.logoutSupported,
     listSessions: state.listSessionsSupported,
     deleteSession: state.deleteSessionSupported,
+    setSessionTitle: state.setSessionTitleSupported,
+    archiveSession: state.archiveSessionSupported,
     closeSession: state.closeSessionSupported,
     setMode: state.status === 'connected',
     steering: state.steeringMode,

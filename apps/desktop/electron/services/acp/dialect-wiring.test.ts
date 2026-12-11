@@ -395,7 +395,21 @@ describe('ACP Wave 1 dialect wiring', () => {
           sessionUpdate: 'usage_update',
           used: 47650,
           size: 1048576,
+          _meta: {
+            turnTotalTokens: 1290303,
+          },
         })
+
+        // 5b. Even without prior streaming usage_update, cumulative PromptResponse.usage exceeding known window size
+        // must not overwrite context occupancy as a fake >100% fill.
+        received.length = 0
+        getAcpState().lastContextWindowSizeBySession.set('s-overflow', 200_000)
+        emitPromptResponseUsage('s-overflow', {
+          stopReason: 'end_turn',
+          usage: { totalTokens: 1_250_000, inputTokens: 1_200_000, outputTokens: 50_000 },
+        })
+        expect(received).toHaveLength(0)
+        releaseAcpSession('s-overflow')
 
         // 6. Legacy agent with NO streaming usage_update falls back to PromptResponse.usage totals.
         received.length = 0

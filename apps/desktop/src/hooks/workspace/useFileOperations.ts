@@ -73,7 +73,8 @@ export function useFileOperations(onError?: (error: AppError) => void) {
     : undefined
   const isMarkdownDocument = documentKind === 'markdown'
   const isTypstDocument = documentKind === 'typst'
-  const isSourceDocument = isMarkdownDocument || isTypstDocument
+  const isHtmlDocument = documentKind === 'html'
+  const isSourceDocument = isMarkdownDocument || isTypstDocument || isHtmlDocument
   const isEditableDocument = isTextDocumentKind(documentKind)
   const toolDirty = useSyncExternalStore(subscribeDocumentTools, () => getDocumentTools(filePath)?.isDirty() ?? false)
   const isDirty = getDocumentTools(filePath) ? toolDirty : isEditableDocument && content !== savedContent
@@ -348,7 +349,11 @@ export function useFileOperations(onError?: (error: AppError) => void) {
       const suggestedName = isTypstDocument ? getFileName(filePath) : DEFAULT_SAVE_FILENAME
       const defaultPath = defaultDir ? joinPath(defaultDir, suggestedName) : suggestedName
 
-      return fileApi.saveFileAs({ content: payload.content, defaultPath, documentKind: isTypstDocument ? 'typst' : 'markdown' })
+      return fileApi.saveFileAs({
+        content: payload.content,
+        defaultPath,
+        documentKind: isTypstDocument ? 'typst' : isHtmlDocument ? 'html' : 'markdown',
+      })
     },
     onSuccess: (result, variables) => {
       if (!isOk(result)) {

@@ -716,6 +716,8 @@ function App() {
             textDocument={textDocument}
             filePath={filePath}
             isDirty={isDirty}
+            isSaving={isFileBusy}
+            onSave={() => void saveFile()}
             content={content}
             workspaceRoot={workspaceRoot}
             recentFiles={recentFiles}

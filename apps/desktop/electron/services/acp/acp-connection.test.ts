@@ -97,9 +97,9 @@ vi.mock('./sdk-client', () => ({
 
 import { authenticateAcp, connectAcp, disconnectAcp, logoutAcp, restartAcpForMcp, setAcpGenerativeUiEnabled, setAntigravityTrustMontreeWrites } from './acp-connection'
 import { setAcpPermissionBridge } from './acp-bridges'
-import { compactAcpSession, createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode } from './acp-session-ops'
+import { archiveAcpSession, compactAcpSession, createAcpSession, deleteAcpSession, listAcpSessions, loadAcpSession, setAcpSessionMode, setAcpSessionTitle, unarchiveAcpSession } from './acp-session-ops'
 import { emitSessionUpdate } from './acp-bridges'
-import { releaseAcpSession } from './acp-state'
+import { onAcpSessionUpdate, releaseAcpSession } from './acp-state'
 
 function processHandle(label: string): SpawnedAcpProcess {
   const child = Object.assign(new EventEmitter(), { label, stdout: {}, stdin: {} })
@@ -833,6 +833,75 @@ describe('ACP reconnect', () => {
 
     await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
     releaseAcpSession('agy-compact-session')
+  })
+
+  it('声明 sessionCapabilities.title 与 archive 时支持 set_title、archive/unarchive 与按 archived 过滤列会话', async () => {
+    mocks.initialize.mockResolvedValue({
+      protocolVersion: 1,
+      agentCapabilities: {
+        loadSession: true,
+        sessionCapabilities: { list: {}, title: {}, archive: {} },
+      },
+      authMethods: [],
+    })
+    mocks.restore.mockResolvedValue({
+      sessionId: 'cap-title-session',
+      restoreMethod: 'new',
+      sessionRestored: false,
+      restoreAttempts: [],
+      configOptions: [],
+    })
+    mocks.sessionRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'session/set_title') return { title: `Norm: ${String(params.title)}` }
+      if (method === 'session/archive' || method === 'session/unarchive') return {}
+      if (method === 'session/list') {
+        return {
+          sessions: [{ sessionId: 'cap-title-session', cwd: '/ws', title: 'Norm: 测试', archived: Boolean(params.archived) }],
+        }
+      }
+      return { sessionId: 'secondary', configOptions: [] }
+    })
+
+    const res = await runInAcpContext(scope, () => connectAcp({ runtimeId: 'deepseek' }))
+    expect(res.ok).toBe(true)
+    if (res.ok && res.value.phase === 'ready') {
+      expect(res.value.setSessionTitleSupported).toBe(true)
+      expect(res.value.archiveSessionSupported).toBe(true)
+    }
+
+    const updates: Array<Record<string, unknown>> = []
+    const unsub = runInAcpContext(scope, () => onAcpSessionUpdate((ev) => updates.push(ev.update)))
+    try {
+      const titled = await runInAcpContext(scope, () =>
+        setAcpSessionTitle({ sessionId: 'cap-title-session', title: '  测试  ' }),
+      )
+      expect(titled).toEqual({ ok: true, value: { title: 'Norm: 测试' } })
+      expect(updates).toContainEqual({ sessionUpdate: 'session_info_update', title: 'Norm: 测试' })
+
+      const archived = await runInAcpContext(scope, () =>
+        archiveAcpSession({ sessionId: 'cap-title-session' }),
+      )
+      expect(archived.ok).toBe(true)
+      expect(mocks.sessionRequest).toHaveBeenCalledWith('session/archive', { sessionId: 'cap-title-session' })
+
+      const listed = await runInAcpContext(scope, () =>
+        listAcpSessions({ cwd: '/ws', archived: true }),
+      )
+      expect(listed.ok).toBe(true)
+      if (listed.ok) {
+        expect(listed.value.sessions[0]?.archived).toBe(true)
+      }
+
+      const unarchived = await runInAcpContext(scope, () =>
+        unarchiveAcpSession({ sessionId: 'cap-title-session' }),
+      )
+      expect(unarchived.ok).toBe(true)
+      expect(mocks.sessionRequest).toHaveBeenCalledWith('session/unarchive', { sessionId: 'cap-title-session' })
+    } finally {
+      unsub()
+      await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
+      releaseAcpSession('cap-title-session')
+    }
   })
 
 })

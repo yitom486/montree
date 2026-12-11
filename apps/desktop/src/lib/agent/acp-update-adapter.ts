@@ -8,6 +8,7 @@ import {
 export type { AcpUpdateIgnoreReason } from '@yitom/chat-session'
 
 export interface AcpThreadUsage extends BaseAcpThreadUsage {
+  turnTotalTokens?: number
   inputTokens?: number
   outputTokens?: number
   cachedReadTokens?: number
@@ -30,6 +31,8 @@ function attachExtendedUsageFields(
     update._meta && typeof update._meta === 'object' && !Array.isArray(update._meta)
       ? (update._meta as Record<string, unknown>)
       : undefined
+  const turnTotalTokens =
+    finiteTokenCount(update.turnTotalTokens) ?? finiteTokenCount(meta?.turnTotalTokens)
   const inputTokens = finiteTokenCount(update.inputTokens) ?? finiteTokenCount(meta?.inputTokens)
   const outputTokens = finiteTokenCount(update.outputTokens) ?? finiteTokenCount(meta?.outputTokens)
   const cachedReadTokens =
@@ -38,6 +41,7 @@ function attachExtendedUsageFields(
     finiteTokenCount(update.cachedWriteTokens) ?? finiteTokenCount(meta?.cachedWriteTokens)
   return {
     ...base,
+    ...(turnTotalTokens !== undefined ? { turnTotalTokens } : {}),
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(outputTokens !== undefined ? { outputTokens } : {}),
     ...(cachedReadTokens !== undefined ? { cachedReadTokens } : {}),

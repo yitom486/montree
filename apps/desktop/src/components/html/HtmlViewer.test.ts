@@ -7,7 +7,7 @@ import { appApi } from '@/api/app-api'
 import { fileApi } from '@/api/file-api'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { getThemePreset } from '@/lib/editor/theme-presets'
-import type { HtmlPreviewLink } from '../../../contracts/html-preview'
+import { HTML_PREVIEW_BRIDGE_CHANNEL, type HtmlPreviewLink } from '../../../contracts/html-preview'
 
 ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -196,6 +196,59 @@ describe('HtmlViewer', () => {
         useEditorUiStore.getState().setBackground(prevBg)
       })
     }
+  })
+
+  it('shows save button state, forwards iframe save message, and auto-switches preview to split on AI proposal', async () => {
+    const { TextDocument } = await import('@/lib/editor/text-document')
+    const onSave = vi.fn()
+    const doc = new TextDocument('D:/workspace/page.html', '<p>Hello</p>', '<p>Hello</p>', '<p>Hello</p>', () => {}, () => {}, async () => {})
+
+    await act(async () => {
+      root.render(createElement(HtmlViewer, {
+        filePath: 'D:/workspace/page.html',
+        content: '<p>Hello</p>',
+        isDirty: false,
+        onSave,
+        textDocument: doc,
+      }))
+    })
+
+    const saveBtnClean = container.querySelector('[data-testid="html-save-button"]') as HTMLButtonElement | null
+    expect(saveBtnClean).not.toBeNull()
+    expect(saveBtnClean?.disabled).toBe(true)
+
+    // Rerender dirty -> button becomes clickable and invokes onSave
+    await act(async () => {
+      root.render(createElement(HtmlViewer, {
+        filePath: 'D:/workspace/page.html',
+        content: '<p>Updated</p>',
+        isDirty: true,
+        onSave,
+        textDocument: doc,
+      }))
+    })
+    const saveBtnDirty = container.querySelector('[data-testid="html-save-button"]') as HTMLButtonElement | null
+    expect(saveBtnDirty?.disabled).toBe(false)
+    await act(async () => { saveBtnDirty!.click() })
+    expect(onSave).toHaveBeenCalledTimes(1)
+
+    // Preview iframe Ctrl+S bridge message triggers onSave
+    const iframe = container.querySelector('iframe') as HTMLIFrameElement
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframe.contentWindow,
+        origin: 'montree-html://preview',
+        data: { channel: HTML_PREVIEW_BRIDGE_CHANNEL, type: 'save' },
+      }))
+    })
+    expect(onSave).toHaveBeenCalledTimes(2)
+
+    // Pending AI proposal auto-switches preview mode to split so source diff + preview are both visible
+    expect(container.querySelector('.cm-editor')).toBeNull()
+    await act(async () => {
+      doc.proposals.create([{ from: 3, to: 8, expectedText: 'Hello', insert: 'World' }])
+    })
+    expect(container.querySelector('.cm-editor')).not.toBeNull()
   })
 
 })

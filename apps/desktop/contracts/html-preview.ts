@@ -40,6 +40,7 @@ export type HtmlPreviewFrameMessage =
   | { channel: typeof HTML_PREVIEW_BRIDGE_CHANNEL; type: 'snapshot'; html: string; viewport: string }
   | { channel: typeof HTML_PREVIEW_BRIDGE_CHANNEL; type: 'viewport'; viewport: string }
   | { channel: typeof HTML_PREVIEW_BRIDGE_CHANNEL; type: 'selection'; text: string; commit: boolean }
+  | { channel: typeof HTML_PREVIEW_BRIDGE_CHANNEL; type: 'save' }
 
 export type HtmlPreviewLink =
   | { type: 'local'; filePath: string; anchor?: string }

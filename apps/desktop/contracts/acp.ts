@@ -67,6 +67,9 @@ export const ACP_V1_IPC = {
   setMode: 'acp:v1:set-mode',
   listSessions: 'acp:v1:list-sessions',
   deleteSession: 'acp:v1:delete-session',
+  setSessionTitle: 'acp:v1:set-session-title',
+  archiveSession: 'acp:v1:archive-session',
+  unarchiveSession: 'acp:v1:unarchive-session',
   steerSession: 'acp:v1:steer-session',
   compactSession: 'acp:v1:compact-session',
   forkSession: 'acp:v1:fork-session',
@@ -153,6 +156,8 @@ export interface AcpV1Capabilities {
   logout: boolean
   listSessions: boolean
   deleteSession: boolean
+  setSessionTitle?: boolean
+  archiveSession?: boolean
   closeSession: boolean
   setMode: boolean
   steering: AcpSteeringMode
@@ -168,6 +173,7 @@ export interface AcpSessionListItem {
   cwd: string
   title?: string | null
   updatedAt?: string | null
+  archived?: boolean
 }
 
 export interface AcpSessionPage {
@@ -320,8 +326,11 @@ export interface AcpV1API {
   setActiveRuntime: (runtimeId: string) => Promise<Result<void, AppError>>
   logout: (payload?: { runtimeId?: string }) => Promise<Result<void, AppError>>
   setSessionMode: (payload: { runtimeId?: string; sessionId: string; modeId: string }) => Promise<Result<void, AppError>>
-  listSessions: (payload?: { runtimeId?: string; cwd?: string; cursor?: string }) => Promise<Result<AcpSessionPage, AppError>>
+  listSessions: (payload?: { runtimeId?: string; cwd?: string; cursor?: string; archived?: boolean }) => Promise<Result<AcpSessionPage, AppError>>
   deleteSession: (payload: { runtimeId?: string; sessionId: string }) => Promise<Result<void, AppError>>
+  setSessionTitle: (payload: { runtimeId?: string; sessionId: string; title: string }) => Promise<Result<{ title: string }, AppError>>
+  archiveSession: (payload: { runtimeId?: string; sessionId: string }) => Promise<Result<void, AppError>>
+  unarchiveSession: (payload: { runtimeId?: string; sessionId: string }) => Promise<Result<void, AppError>>
   steerSession: (payload: { runtimeId?: string; sessionId: string; prompt: AcpContentBlock[] }) => Promise<Result<void, AppError>>
   compactSession: (payload: { runtimeId?: string; sessionId: string; instructions?: string }) => Promise<Result<void, AppError>>
   forkSession: (payload: {

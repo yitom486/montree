@@ -72,6 +72,8 @@ export type AcpConnectResultWithCodeMode = AcpConnectResult & {
   logoutSupported?: boolean
   listSessionsSupported?: boolean
   deleteSessionSupported?: boolean
+  setSessionTitleSupported?: boolean
+  archiveSessionSupported?: boolean
   steeringMode?: AcpSteeringMode
   compactionSupported?: boolean
   compactionInstructionsSupported?: boolean
@@ -390,7 +392,7 @@ export const acpApi = {
     return window.montreeAcpV1.setSessionMode(payload)
   },
 
-  async listSessions(payload?: { runtimeId?: string; cwd?: string; cursor?: string }): Promise<Result<AcpSessionPage, AppError>> {
+  async listSessions(payload?: { runtimeId?: string; cwd?: string; cursor?: string; archived?: boolean }): Promise<Result<AcpSessionPage, AppError>> {
     if (typeof window === 'undefined' || !window.montreeAcpV1) {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/list 接口未就绪，请重启应用' })
     }
@@ -402,6 +404,27 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP session/delete 接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.deleteSession(payload)
+  },
+
+  async setSessionTitle(payload: { runtimeId?: string; sessionId: string; title: string }): Promise<Result<{ title: string }, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.setSessionTitle !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/set_title 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.setSessionTitle(payload)
+  },
+
+  async archiveSession(payload: { runtimeId?: string; sessionId: string }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.archiveSession !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/archive 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.archiveSession(payload)
+  },
+
+  async unarchiveSession(payload: { runtimeId?: string; sessionId: string }): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || typeof window.montreeAcpV1?.unarchiveSession !== 'function') {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP session/unarchive 接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.unarchiveSession(payload)
   },
 
   async steerSession(payload: { runtimeId?: string; sessionId: string; prompt: AcpPromptPayload['prompt'] }): Promise<Result<void, AppError>> {

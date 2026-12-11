@@ -238,10 +238,23 @@ export async function saveFileDialog(
     let filePath = payload.filePath
 
     if (!filePath) {
+      const saveKind = payload.documentKind
       const { canceled, filePath: selectedPath } = await dialog.showSaveDialog({
-        title: payload.documentKind === 'typst' ? '保存 Typst 文件' : '保存 Markdown 文件',
-        filters: payload.documentKind === 'typst' ? [{ name: 'Typst', extensions: [...TYPST_EXTENSIONS] }] : markdownFilters,
-        defaultPath: payload.defaultPath ?? (payload.documentKind === 'typst' ? '未命名.typ' : DEFAULT_SAVE_FILENAME),
+        title:
+          saveKind === 'typst'
+            ? '保存 Typst 文件'
+            : saveKind === 'html'
+              ? '保存 HTML 文件'
+              : '保存 Markdown 文件',
+        filters:
+          saveKind === 'typst'
+            ? [{ name: 'Typst', extensions: [...TYPST_EXTENSIONS] }]
+            : saveKind === 'html'
+              ? [{ name: 'HTML', extensions: ['html', 'htm'] }]
+              : markdownFilters,
+        defaultPath:
+          payload.defaultPath ??
+          (saveKind === 'typst' ? '未命名.typ' : saveKind === 'html' ? '未命名.html' : DEFAULT_SAVE_FILENAME),
       })
 
       if (canceled || !selectedPath) {

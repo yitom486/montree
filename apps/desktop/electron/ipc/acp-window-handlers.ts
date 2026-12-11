@@ -24,7 +24,7 @@ import {
   connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
   steerAcpSession, compactAcpSession, forkAcpSession, rewindAcpSession, getAcpQuota,
-  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode, setAcpMcpDocumentProfile, setAcpGenerativeUiEnabled,
+  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAcpSessionTitle, archiveAcpSession, unarchiveAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode, setAcpMcpDocumentProfile, setAcpGenerativeUiEnabled,
 } from '../services/acp/acp-client'
 import {
   buildLiveRuntimeSnapshot,
@@ -342,7 +342,7 @@ function registerContextBridges(
   }
 
   const snapshotGate = getWindowSnapshotGate(sender.id)
-  setAcpPermissionBridge(({ requestId, sessionId, params }) => new Promise((resolve) => {
+  setAcpPermissionBridge(({ requestId, sessionId, params, signal }) => new Promise((resolve) => {
     // 翻译只处理传入的选中文字，不申请工作区工具权限。
     if (translationRuntime) {
       const option = isTranslationOutputPermission(params.toolCall as Record<string, unknown> | undefined)
@@ -350,7 +350,7 @@ function registerContextBridges(
       resolve(option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' })
       return
     }
-    if (sender.isDestroyed() || context.closed) { resolve({ outcome: 'cancelled' }); return }
+    if (sender.isDestroyed() || context.closed || signal?.aborted) { resolve({ outcome: 'cancelled' }); return }
     let settled = false
     const timer = setTimeout(() => finish({ outcome: 'cancelled' }), 120_000)
     const finish = (outcome: AcpPermissionResponsePayload['outcome']) => {
@@ -361,14 +361,17 @@ function registerContextBridges(
       clearTimeout(timer)
       ipcMain.removeListener(IPC.ACP_PERMISSION_RESPONSE, handler)
       sender.removeListener('destroyed', destroyed)
+      signal?.removeEventListener('abort', aborted)
       resolve(outcome)
     }
     const destroyed = () => finish({ outcome: 'cancelled' })
+    const aborted = () => finish({ outcome: 'cancelled' })
     const handler = (event: Electron.IpcMainEvent, payload: AcpPermissionResponsePayload) => {
       if (event.sender.id === sender.id && payload?.requestId === requestId) finish(payload.outcome)
     }
     ipcMain.on(IPC.ACP_PERMISSION_RESPONSE, handler)
     sender.once('destroyed', destroyed)
+    signal?.addEventListener('abort', aborted, { once: true })
     const toolCall = params.toolCall as Record<string, unknown> | undefined
     const runtimeId = acpState.runtimeId ?? context.runtimeId
     send(IPC.ACP_PERMISSION_REQUEST, {
@@ -855,7 +858,7 @@ export function registerAcpWindowHandlers(): void {
       () => sessionError(payload?.sessionId, false, payload?.runtimeId) ?? setAcpSessionMode(payload),
     ),
   )
-  ipcMain.handle(ACP_V1_IPC.listSessions, (event, payload?: { runtimeId?: string; cwd?: string; cursor?: string }) =>
+  ipcMain.handle(ACP_V1_IPC.listSessions, (event, payload?: { runtimeId?: string; cwd?: string; cursor?: string; archived?: boolean }) =>
     withAcpChatContext(event.sender, { runtimeId: payload?.runtimeId, createIfMissing: false }, () => listAcpSessions(payload)),
   )
   ipcMain.handle(ACP_V1_IPC.deleteSession, (event, payload: { runtimeId?: string; sessionId: string }) =>
@@ -863,6 +866,27 @@ export function registerAcpWindowHandlers(): void {
       event.sender,
       { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
       () => foreignSessionError(payload?.sessionId, payload?.runtimeId) ?? deleteAcpSession(payload),
+    ),
+  )
+  ipcMain.handle(ACP_V1_IPC.setSessionTitle, (event, payload: { runtimeId?: string; sessionId: string; title: string }) =>
+    withAcpChatContext(
+      event.sender,
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => foreignSessionError(payload?.sessionId, payload?.runtimeId) ?? setAcpSessionTitle(payload),
+    ),
+  )
+  ipcMain.handle(ACP_V1_IPC.archiveSession, (event, payload: { runtimeId?: string; sessionId: string }) =>
+    withAcpChatContext(
+      event.sender,
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => foreignSessionError(payload?.sessionId, payload?.runtimeId) ?? archiveAcpSession(payload),
+    ),
+  )
+  ipcMain.handle(ACP_V1_IPC.unarchiveSession, (event, payload: { runtimeId?: string; sessionId: string }) =>
+    withAcpChatContext(
+      event.sender,
+      { runtimeId: payload?.runtimeId, sessionId: payload?.sessionId, createIfMissing: false },
+      () => foreignSessionError(payload?.sessionId, payload?.runtimeId) ?? unarchiveAcpSession(payload),
     ),
   )
   ipcMain.handle(ACP_V1_IPC.steerSession, (event, payload) =>

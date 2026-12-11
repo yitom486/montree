@@ -34,8 +34,8 @@ export interface SaveFilePayload {
   expectedContent?: string
   /** 另存为对话框的初始路径（含文件名） */
   defaultPath?: string
-  /** 无路径保存/另存为的格式；Typst 不使用 Markdown 默认后缀。 */
-  documentKind?: 'markdown' | 'typst'
+  /** 无路径保存/另存为的格式；Typst 与 HTML 不使用 Markdown 默认后缀。 */
+  documentKind?: 'markdown' | 'typst' | 'html'
 }
 
 export interface SaveFileResult {

@@ -117,6 +117,15 @@ export const HTML_PREVIEW_BRIDGE_SCRIPT = `(function () {
     if (!event.isTrusted) return;
     post({ type: 'link', href: href });
   }, true);
+  window.addEventListener('keydown', function (event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    var key = (event.key || '').toLowerCase();
+    if (key !== 's' && event.code !== 'KeyS') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.isTrusted) return;
+    post({ type: 'save' });
+  }, true);
   window.addEventListener('mouseup', function () {
     post({ type: 'selection', text: selectionText(), commit: true });
   }, true);

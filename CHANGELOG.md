@@ -6,6 +6,11 @@
 
 ## [未发布]
 
+- **HTML 审阅与保存闭环、上下文水位 M 单位与防溢出、ACP v1 会话管理补全**：
+  - **HTML 审阅与保存完整打通**：`EditorWorkspaceMain` 用 `<ProposalReviewLayout>` 包裹 `HtmlViewer`（补齐 AI 修改建议顶栏接受/拒绝与右侧审阅面板，收到新建议且在纯预览模式时自动切分屏对照）；`HtmlViewer` 工具栏新增显式「保存」按钮并在预览 iframe 桥接转发 `Ctrl/Cmd+S`；`useFileOperations` 将 `html` 纳入 `isSourceDocument`，补齐自动保存、草稿恢复与 `.html` 另存为；
+  - **上下文水位彻底治理**：统一 `>= 1,000,000` tokens 的 `M` 单位格式化（不再显示 `1048.6k`）；未收到流式 `usage_update` 且 `PromptResponse.usage` 累计 `totalTokens` 超过窗口上限时不再写入假 `100%` 爆红水位；顶栏上下文提示只展示当前单次喂给模型的窗口占用（及费用），彻底避免多步累计值造成干扰；
+  - **ACP v1 剩余高价值能力补齐**：接入 `session/set_title`（对话历史内联重命名同步远端并采用服务端规范化标题）、`session/archive` / `session/unarchive`（历史菜单支持归档/取消归档与查看已归档会话）、`auth/status_update`（监听服务端认证失效通知并清理过期配额缓存），以及权限审批桥接透传 `AbortSignal` 响应协议级 `$/cancel_request` 立即取消待审卡片。
+
 - **全智能体上下文压缩、真实窗口水位与能力收窄修复**：
   - 修复标准 ACP 运行时（Antigravity `agy acp` / Codex ACP / Gemini / Claude ACP 等）未实现 `session/compact` RPC 时点击压缩报错的问题：自动从方言配置或服务端 `available_commands_update` 识别 `/compact` / `/compress` 斜杠命令触发压缩并驱动状态条与压缩前后 token 差值提示，且 `-32601` 时自动兜底回落；
   - 修复多工具循环回合结束后 `PromptResponse.usage` 的整轮累计计费 token 覆写流式 `usage_update` 真实上下文水位导致压缩后顶栏仍假爆红 `100%` 的问题（保留最后一次流式水位，仅合并计费明细至 `_meta`）；

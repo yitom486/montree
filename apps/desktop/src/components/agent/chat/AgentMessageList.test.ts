@@ -359,6 +359,7 @@ describe('formatUsageText 用量后缀', () => {
   it('无思考数只显示已用', () => {
     expect(formatUsageText({ used: 8281 })).toBe('已用 8.3k tokens')
     expect(formatUsageText({ used: 46 })).toBe('已用 46 tokens')
+    expect(formatUsageText({ used: 1_048_576 })).toBe('已用 1.05M tokens')
   })
   it('有思考数缀思考量', () => {
     expect(formatUsageText({ used: 8281, thinkingTokens: 2000 })).toBe('已用 8.3k tokens · 思考 2.0k')

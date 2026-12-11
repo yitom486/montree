@@ -87,6 +87,8 @@ export interface SessionSlice {
   logoutSupported: boolean
   listSessionsSupported: boolean
   deleteSessionSupported: boolean
+  setSessionTitleSupported: boolean
+  archiveSessionSupported: boolean
   steeringMode: AcpSteeringMode
   compactionSupported: boolean
   compactionInstructionsSupported: boolean
@@ -147,6 +149,8 @@ export interface SessionSlice {
       logout?: boolean
       listSessions?: boolean
       deleteSession?: boolean
+      setSessionTitle?: boolean
+      archiveSession?: boolean
       steering?: AcpSteeringMode
       compaction?: boolean
       compactionInstructions?: boolean
@@ -215,6 +219,8 @@ export const createSessionSlice: StateCreator<
   logoutSupported: false,
   listSessionsSupported: false,
   deleteSessionSupported: false,
+  setSessionTitleSupported: false,
+  archiveSessionSupported: false,
   steeringMode: 'queue',
   compactionSupported: false,
   compactionInstructionsSupported: false,
@@ -541,6 +547,8 @@ export const createSessionSlice: StateCreator<
         logoutSupported: caps.logout === true,
         listSessionsSupported: caps.listSessions === true,
         deleteSessionSupported: caps.deleteSession === true,
+        setSessionTitleSupported: caps.setSessionTitle === true,
+        archiveSessionSupported: caps.archiveSession === true,
         steeringMode: caps.steering === 'inject' ? 'inject' : 'queue',
         compactionSupported: caps.compaction === true,
         compactionInstructionsSupported: caps.compactionInstructions === true,
@@ -671,6 +679,8 @@ export const createSessionSlice: StateCreator<
           logoutSupported: caps?.logout === true,
           listSessionsSupported: caps?.listSessions === true,
           deleteSessionSupported: caps?.deleteSession === true,
+          setSessionTitleSupported: caps?.setSessionTitle === true,
+          archiveSessionSupported: caps?.archiveSession === true,
           steeringMode: caps?.steering === 'inject' ? 'inject' : 'queue',
           compactionSupported: caps?.compaction === true,
           compactionInstructionsSupported: caps?.compactionInstructions === true,

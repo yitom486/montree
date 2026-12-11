@@ -298,7 +298,7 @@ function buildPermissionHandler(antigravity: boolean, gen: number) {
         return { outcome: 'selected', optionId: approval.optionId }
       }
     }
-    const outcome = await handlePermissionRequest(permSessionId, payload.params)
+    const outcome = await handlePermissionRequest(permSessionId, payload.params, payload.signal)
     return payload.signal?.aborted ? { outcome: 'cancelled' } : outcome
   }
 }
@@ -512,6 +512,8 @@ async function openSessionAfterAuth(
       logoutSupported: acpState.logoutSupported,
       listSessionsSupported: acpState.listSessionsSupported,
       deleteSessionSupported: acpState.deleteSessionSupported,
+      setSessionTitleSupported: acpState.setSessionTitleSupported,
+      archiveSessionSupported: acpState.archiveSessionSupported,
       steeringMode: acpState.steeringMode,
       compactionSupported: acpState.compactionSupported,
       compactionInstructionsSupported: acpState.compactionInstructionsSupported,
@@ -603,6 +605,8 @@ type AcpConnectExtraFields = {
   logoutSupported?: boolean
   listSessionsSupported?: boolean
   deleteSessionSupported?: boolean
+  setSessionTitleSupported?: boolean
+  archiveSessionSupported?: boolean
   steeringMode?: AcpSteeringMode
   compactionSupported?: boolean
   compactionInstructionsSupported?: boolean
@@ -1116,6 +1120,21 @@ async function connectAcpAttempt(
               getActiveSessionId: () => acpState.sessionId,
               onPermission: permissionHandler,
               onSessionUpdate: (params) => emitSessionUpdate(params),
+              onAuthStatusUpdate: (params) => {
+                const state = typeof params.state === 'string' ? params.state : 'unknown'
+                logAcpDiagnostic('acp.auth.status-update', { runtime: runtime.id, state })
+                acpState.quotaCache.clear()
+                if (state === 'unauthenticated' && acpState.sessionId) {
+                  emitSessionUpdate({
+                    sessionId: acpState.sessionId,
+                    update: {
+                      sessionUpdate: 'provider_notice',
+                      kind: 'error',
+                      message: 'Agent 认证状态已失效，请重新登录或切换认证方式',
+                    },
+                  })
+                }
+              },
               onActivity: touchAcpSessionActivity,
               onPauseActivity: pauseAcpSessionActivity,
             })
@@ -1257,6 +1276,8 @@ async function connectAcpAttempt(
       const value = rawSessionCaps?.[key]
       return value === true || (value !== null && typeof value === 'object' && !Array.isArray(value))
     }
+    acpState.setSessionTitleSupported = hasExtraSessionCap('title')
+    acpState.archiveSessionSupported = hasExtraSessionCap('archive')
     const rawCompactCap = rawSessionCaps?.compact ?? rawSessionCaps?.compaction
     const compactInstructionsFromAgent = Boolean(
       rawCompactCap &&
@@ -1572,6 +1593,8 @@ async function disconnectAcpNow(
   acpState.logoutSupported = false
   acpState.listSessionsSupported = false
   acpState.deleteSessionSupported = false
+  acpState.setSessionTitleSupported = false
+  acpState.archiveSessionSupported = false
   acpState.steeringMode = 'queue'
   acpState.compactionSupported = false
   acpState.rpcCompactionSupported = false

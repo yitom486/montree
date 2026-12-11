@@ -144,7 +144,9 @@ export function setAcpSnapshotBridge(bridge: AcpSnapshotBridge | null): void {
 export async function handlePermissionRequest(
   permSessionId: string | undefined,
   params: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<AcpPermissionOutcome> {
+  if (signal?.aborted) return { outcome: 'cancelled' }
   console.info('[acp] handlePermissionRequest', {
     hasBridge: Boolean(acpState.permissionBridge),
     optionCount: Array.isArray(params.options) ? params.options.length : 0,
@@ -181,9 +183,9 @@ export async function handlePermissionRequest(
     }
   }
   try {
-    const outcome = await acpState.permissionBridge({ requestId, sessionId: sid, params })
+    const outcome = await acpState.permissionBridge({ requestId, sessionId: sid, params, signal })
     console.info('[acp] permissionBridge 返回', { requestId, outcome })
-    return outcome
+    return signal?.aborted ? { outcome: 'cancelled' } : outcome
   } catch (error) {
     console.error('[acp] permissionBridge 异常，cancelled', error)
     return { outcome: 'cancelled' }
@@ -311,6 +313,10 @@ function broadcastSessionUpdate(sid: string, update: Record<string, unknown>): v
 }
 
 function formatCompactTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const m = tokens / 1_000_000
+    return `${Number(m.toFixed(m >= 10 ? 1 : 2))}M`
+  }
   return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : `${Math.round(tokens)}`
 }
 
@@ -341,6 +347,7 @@ function contextUsageEventToUpdate(
   sid: string,
   event: Extract<AcpSessionEvent, { type: 'context_usage' }>,
   preservedStreamUsage?: { used: number; size: number },
+  options?: { fromPromptResponse?: boolean },
 ): Record<string, unknown> | null {
   const fallbackUsed =
     event.usedTokens ??
@@ -360,7 +367,15 @@ function contextUsageEventToUpdate(
   const size = hasPreservedWindow
     ? preservedStreamUsage.size
     : (event.maxTokens ?? acpState.lastContextWindowSizeBySession.get(sid) ?? 0)
+  // 兜底防护：来自 PromptResponse.usage 且尚未拿到流式窗口水位时，若累计 totalTokens 已明显超过
+  // 已知上下文上限，说明这是多工具循环的整轮累计计费口径而非当前窗口占用，不得写入假爆红水位。
+  if (options?.fromPromptResponse && !hasPreservedWindow && size > 0 && used > size) {
+    return null
+  }
   const meta: Record<string, unknown> = {
+    ...(options?.fromPromptResponse && fallbackUsed !== undefined && Number.isFinite(fallbackUsed)
+      ? { turnTotalTokens: fallbackUsed }
+      : {}),
     ...(event.inputTokens !== undefined ? { inputTokens: event.inputTokens } : {}),
     ...(event.outputTokens !== undefined ? { outputTokens: event.outputTokens } : {}),
     ...(event.cachedReadTokens !== undefined ? { cachedReadTokens: event.cachedReadTokens } : {}),
@@ -658,7 +673,7 @@ export function emitPromptResponseUsage(sessionId: string, rawPromptResponse: un
   const normalized = normalizePromptResponseUsage(sid, rawPromptResponse)
   if (!normalized || normalized.type !== 'context_usage') return
   const preservedStream = acpState.lastStreamContextUsageBySession.get(sid)
-  const update = contextUsageEventToUpdate(sid, normalized, preservedStream)
+  const update = contextUsageEventToUpdate(sid, normalized, preservedStream, { fromPromptResponse: true })
   if (!update) return
   if (acpState.suppressSessionUpdates) return
   forwardSessionUpdate({ sessionId: sid, update }, false, 'prompt-response')

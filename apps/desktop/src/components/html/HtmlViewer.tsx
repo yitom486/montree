@@ -8,6 +8,7 @@ import {
   Globe,
   Moon,
   RefreshCw,
+  Save,
   Sun,
   SunMoon,
   ZoomIn,
@@ -40,6 +41,7 @@ import { buildThemeExtensions } from '@/lib/editor/codemirror-theme'
 import { takeLocalAnchor } from '@/lib/workspace/resolve-local-link'
 import { readHtmlReaderContent } from '@/lib/html/reader-content'
 import type { TextDocument } from '@/lib/editor/text-document'
+import { useEditProposals } from '@/hooks/editor/useEditProposals'
 import {
   clearReaderSelection,
   commitReaderSelection,
@@ -64,6 +66,9 @@ interface HtmlViewerProps {
   onChange?: (newContent: string) => void
   /** 打开文档内的相对本地链接（由工作区统一处理未保存确认/文件切换） */
   onOpenLocalFile?: (path: string, anchor?: string) => void
+  isDirty?: boolean
+  isSaving?: boolean
+  onSave?: () => void
   readOnly?: boolean
   className?: string
   textDocument?: TextDocument
@@ -176,6 +181,9 @@ export const HtmlViewer = memo(function HtmlViewer({
   content,
   onChange,
   onOpenLocalFile,
+  isDirty = false,
+  isSaving = false,
+  onSave,
   readOnly = false,
   className,
   textDocument,
@@ -190,6 +198,19 @@ export const HtmlViewer = memo(function HtmlViewer({
   const [zoom, setZoom] = useState(100)
   const [reloadKey, setReloadKey] = useState(0)
   const [isReloading, setIsReloading] = useState(false)
+  const onSaveRef = useRef(onSave)
+  onSaveRef.current = onSave
+
+  // 收到新的待审 AI 修改建议且处于纯预览模式时，自动切至分屏模式便于同时对照 diff 与预览效果
+  const proposals = useEditProposals(textDocument)
+  const hasPendingProposals = proposals.some((item) => item.status === 'pending')
+  const prevHasPendingRef = useRef(false)
+  useEffect(() => {
+    if (hasPendingProposals && !prevHasPendingRef.current) {
+      setViewMode((mode) => (mode === 'preview' ? 'split' : mode))
+    }
+    prevHasPendingRef.current = hasPendingProposals
+  }, [hasPendingProposals])
 
   // 预览防抖值（避免在 split 模式打字时频繁全量刷新 iframe）
   // 记录防抖值所属文件：切换文件时立即同步，避免新文件的预览会话先加载旧文件内容（会提前消费跨文件锚点）
@@ -374,6 +395,8 @@ export const HtmlViewer = memo(function HtmlViewer({
       } else if (data.type === 'selection' && typeof data.text === 'string') {
         selectionRef.current = data.text
         if (data.commit && data.text.trim()) commitReaderSelection(filePath, data.text)
+      } else if (data.type === 'save') {
+        onSaveRef.current?.()
       }
     }
     window.addEventListener('message', onMessage)
@@ -496,8 +519,23 @@ export const HtmlViewer = memo(function HtmlViewer({
           </div>
         </div>
 
-        {/* 右侧：预览控制、缩放、主题与操作按键 */}
+        {/* 右侧：保存、预览控制、缩放、主题与操作按键 */}
         <div data-testid="html-viewer-toolbar-right" className="flex shrink-0 items-center gap-1.5">
+          {onSave && !readOnly ? (
+            <Button
+              type="button"
+              variant={isDirty ? 'default' : 'ghost'}
+              size="xs"
+              data-testid="html-save-button"
+              disabled={!isDirty || isSaving}
+              onClick={onSave}
+              title={isDirty ? '保存 HTML 更改（Ctrl+S）' : '已保存（Ctrl+S）'}
+              className={cn('h-7 gap-1 px-2 text-xs', !isDirty && 'text-muted-foreground')}
+            >
+              <Save className="size-3.5" />
+              <span className="@max-[24rem]:hidden">{isSaving ? '保存中' : isDirty ? '保存' : '已保存'}</span>
+            </Button>
+          ) : null}
           {viewMode !== 'source' && (
             <>
               {/* 预览主题切换 */}
