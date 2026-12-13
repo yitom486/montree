@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.20] - 2026-12-13
+
 - **全运行时「排队 / 插队 / 排队后再插队」、客户端全自动审批、失败工具收拢与缓存单次口径统一**：
   - **全运行时消息排队与插队闭环**：按线程维护内存态待发送队列（`queuedPromptsByThread`），任意运行时在回复进行中均支持排队（非 `inject` 运行时按 `Enter` 或点击「排队发送」，`inject` 运行时按 `Alt+Enter` 或点击「排队发送」）；回合自然结束后按 FIFO 自动出队发送，手动停止或失败时暂停自动出队不丢消息；
   - **跨运行时插队与排队后再插队**：支持原生 `session/steer` 的运行时继续走实时中途注入，非 `inject` 运行时（如 Antigravity / OpenCode / Gemini）支持一键「插队发送」（`Ctrl+Enter`，自动打断当前回合并立即发送）；输入框上方队列条支持对任意已排队消息点击「插队」立即提升执行（失败自动回填队首）、退回编辑、单条移除与一键清空；
@@ -1098,7 +1102,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.19...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.20...HEAD
+[0.5.20]: https://github.com/yitom486/montree/compare/v0.5.19...v0.5.20
 [0.5.19]: https://github.com/yitom486/montree/compare/v0.5.18...v0.5.19
 [0.5.18]: https://github.com/yitom486/montree/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/yitom486/montree/compare/v0.5.16...v0.5.17
