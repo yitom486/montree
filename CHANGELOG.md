@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.19] - 2026-12-13
+
 - **升级 `@yitom/acp-client@0.4.7`、`@agentclientprotocol/sdk@2.15.0` 与 `@anthropic-ai/claude-agent-sdk@0.3.346`**：
   - 接入 Pi 原生扩展会话级 MCP 工具与 Code Mode 映射（`0.4.6`）、Antigravity 原生 `/compact` 方言与会话级 `audioPromptSupport` 能力探测（`0.4.7`）；
   - 宿主在建会话、切换会话及切换模型时同步消费 `transportConn.audioInputFor(sessionId)` 刷新 `promptCapabilities.audio`，确保多模态音频输入能力随当前模型实时对齐。
@@ -1087,7 +1091,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.18...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.19...HEAD
+[0.5.19]: https://github.com/yitom486/montree/compare/v0.5.18...v0.5.19
 [0.5.18]: https://github.com/yitom486/montree/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/yitom486/montree/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/yitom486/montree/compare/v0.5.15...v0.5.16
