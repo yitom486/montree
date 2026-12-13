@@ -124,6 +124,21 @@ async function seedTimelineScript() {
         updatedAt: base + 1900,
         streaming: false,
       },
+      // 新一轮末端阻塞失败（无后续进度）：应保留在主时间线，而首轮过程级失败 tc-fail-1 已被后续进度覆盖并收拢
+      { id: 'u-2', role: 'user', text: '再读取一下当前阅读页确认细节', createdAt: base + 800 },
+      {
+        id: 'tc-fail-tail',
+        role: 'tool',
+        text: 'snapshot bridge not ready, 稍后重试',
+        createdAt: base + 900,
+        updatedAt: base + 2000,
+        streaming: false,
+        toolCallId: 'tc-fail-tail',
+        toolKind: 'read',
+        toolTitle: 'mcp.montree.montree_read',
+        toolStatus: 'failed',
+        toolContentText: 'snapshot bridge not ready, 稍后重试',
+      },
     ],
   }
   // 新存储契约（迁移后）：消息正文只进包快照，宿主键只留元数据；
@@ -223,8 +238,9 @@ async function expectSeededTimeline(
   await expect(panel.getByText(/工作了 .* · \d+ 步/)).toHaveCount(0)
   await expect(panel.getByText('第一章第一段正文摘要')).toHaveCount(0)
 
-  // 失败摘要在主时间线可见（无需展开）
+  // 首轮被后续步骤覆盖的过程级失败（tc-fail-1）不再常驻主时间线；仅最新末端阻塞失败（tc-fail-tail）保持可见（共 1 处）
   await expect(panel.getByText('失败').first()).toBeVisible()
+  await expect(panel.getByText('阅读上下文未就绪')).toHaveCount(1)
   await expect(panel.getByText('阅读上下文未就绪')).toBeVisible()
 
   // 默认态测量（任何展开点击之前）：U5 40% 对比的起点
