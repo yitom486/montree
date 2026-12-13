@@ -76,6 +76,7 @@ export const ACP_V1_IPC = {
   rewindSession: 'acp:v1:rewind-session',
   getQuota: 'acp:v1:get-quota',
   setAntigravityMcpWriteTrust: 'acp:v1:set-antigravity-mcp-write-trust',
+  setAutoApproveAllTools: 'acp:v1:set-auto-approve-all-tools',
   setMcpCodeMode: 'acp:v1:set-mcp-code-mode',
   setMcpDocumentProfile: 'acp:v1:set-mcp-document-profile',
   setGenerativeUiEnabled: 'acp:v1:set-generative-ui-enabled',
@@ -352,6 +353,7 @@ export interface AcpV1API {
   }) => Promise<Result<void, AppError>>
   getQuota: (payload?: { sessionId?: string; runtimeId?: string; force?: boolean }) => Promise<Result<AcpAgentQuotaView | null, AppError>>
   setAntigravityMcpWriteTrust: (enabled: boolean) => Promise<Result<void, AppError>>
+  setAutoApproveAllTools: (enabled: boolean) => Promise<Result<void, AppError>>
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => Promise<Result<{ notified: number }, AppError>>
   setMcpDocumentProfile: (profile: MontreeMcpDocumentProfile) => Promise<Result<{ notified: number }, AppError>>
   setGenerativeUiEnabled: (enabled: boolean) => Promise<Result<{ notified: number }, AppError>>

@@ -42,7 +42,7 @@
         "@vscode/markdown-it-katex": "^1.1.2",
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
-        "@yitom/acp-client": "0.4.7",
+        "@yitom/acp-client": "0.4.8",
         "@yitom/chat": "0.5.0",
         "@yitom/chat-core": "0.5.0",
         "@yitom/chat-session": "0.5.0",
@@ -193,7 +193,7 @@
     "@firecrawl/pdf-inspector-darwin-arm64": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-darwin-arm64-1.18.0.tgz",
     "@firecrawl/pdf-inspector-linux-x64-gnu": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-linux-x64-gnu-1.18.0.tgz",
     "@firecrawl/pdf-inspector-win32-x64-msvc": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-win32-x64-msvc-1.18.0.tgz",
-    "@yitom/acp-client": "0.4.7",
+    "@yitom/acp-client": "0.4.8",
     "@yitom/chat": "0.5.0",
     "@yitom/chat-core": "0.5.0",
     "@yitom/chat-session": "0.5.0",
@@ -1095,7 +1095,7 @@
 
     "@xterm/xterm": ["@xterm/xterm@6.0.0", "", {}, "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="],
 
-    "@yitom/acp-client": ["@yitom/acp-client@0.4.7", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.15.0" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "^0.3.346" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk"], "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-iyitrHRWRMvmahvGxBABI4UkwJs6OQuZpqQX2B4bu0jdv54rsjR9D9EdzUqtEJbIZg1EWhBwC2W22jR4hsRjvg=="],
+    "@yitom/acp-client": ["@yitom/acp-client@0.4.8", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.15.0" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "^0.3.346" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk"], "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-6Xae0z1v1Gyuif3ObfVNLwa2GZprDQDmIPZMMZmbdBT9/FklxvU5O5jPYg5U+RbpD3TpBXfukXREqFeby/jQZQ=="],
 
     "@yitom/chat": ["@yitom/chat@0.5.0", "", { "dependencies": { "@yitom/chat-core": "^0.5.0", "@yitom/chat-session": "^0.5.0", "@yitom/chat-ui": "^0.5.0", "@yitom/contracts": "^0.5.0" }, "peerDependencies": { "@openuidev/react-lang": "^1.2.1", "react": "^19.2.0", "react-dom": "^19.2.0" }, "optionalPeers": ["@openuidev/react-lang", "react", "react-dom"] }, "sha512-vP9Dgcl9CMCY7DbF2dhzYVfxjXa+O4XNKevRt8zX3aKruy/KEt+iyA+ixy4vsKo7Oo1eQKGG+uKLjwmyRFOzxg=="],
 

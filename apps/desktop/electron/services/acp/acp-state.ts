@@ -127,6 +127,8 @@ export interface AcpState {
   generativeUiEnabled: boolean
   /** Antigravity 下是否同时免确认 Montree 写入类 MCP 工具（只读工具默认免确认；运行中热切换生效）。 */
   antigravityTrustMontreeWrites: boolean
+  /** 客户端全自动审批模式：对任意运行时的全部工具与终端审批请求自动放行（默认关闭；运行中热切换生效）。 */
+  autoApproveAllTools: boolean
   /** 本次连接周期内希望恢复的旧 session（来自 UI thread.agentSessionId） */
   pendingResumeSessionId: string | null
   pendingRecoverToolCallIds: string[]
@@ -200,8 +202,17 @@ export interface AcpState {
   }>
   /** 最近一次从 Agent `usage_update` 观测到的上下文窗口上限，供补全 `PromptResponse.usage`。 */
   lastContextWindowSizeBySession: Map<string, number>
-  /** 最近一次从 Agent 流式 `usage_update` / `context_usage` 观测到的真实当前上下文水位（不含整轮累计计费覆盖）。 */
-  lastStreamContextUsageBySession: Map<string, { used: number; size: number; updatedAt: number }>
+  /** 最近一次从 Agent 流式 `usage_update` / `context_usage` 观测到的真实单次上下文水位与缓存命中（不含整轮累计计费覆盖）。 */
+  lastStreamContextUsageBySession: Map<
+    string,
+    {
+      used: number
+      size: number
+      cachedReadTokens?: number
+      cachedWriteTokens?: number
+      updatedAt: number
+    }
+  >
   /** 最近一次收到或合成 `compaction_update` 的时间戳（ms），用于防静默压缩启发式重复播报。 */
   lastCompactionNoticeAtBySession: Map<string, number>
   /**
@@ -330,6 +341,7 @@ function createAcpState(context: AcpContext): AcpState {
     mcpDocumentProfile: DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
     generativeUiEnabled: DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
     antigravityTrustMontreeWrites: false,
+    autoApproveAllTools: false,
     pendingResumeSessionId: null,
     pendingRecoverToolCallIds: [],
     pendingHasLocalHistory: null,

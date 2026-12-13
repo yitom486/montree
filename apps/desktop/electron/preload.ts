@@ -570,6 +570,7 @@ const acpV1API: AcpV1API = {
   rewindSession: payload => ipcRenderer.invoke(ACP_V1_IPC.rewindSession, payload),
   getQuota: payload => ipcRenderer.invoke(ACP_V1_IPC.getQuota, payload),
   setAntigravityMcpWriteTrust: enabled => ipcRenderer.invoke(ACP_V1_IPC.setAntigravityMcpWriteTrust, enabled),
+  setAutoApproveAllTools: enabled => ipcRenderer.invoke(ACP_V1_IPC.setAutoApproveAllTools, enabled),
   setMcpCodeMode: mode => ipcRenderer.invoke(ACP_V1_IPC.setMcpCodeMode, mode),
   setMcpDocumentProfile: profile => ipcRenderer.invoke(ACP_V1_IPC.setMcpDocumentProfile, profile),
   setGenerativeUiEnabled: enabled => ipcRenderer.invoke(ACP_V1_IPC.setGenerativeUiEnabled, enabled),

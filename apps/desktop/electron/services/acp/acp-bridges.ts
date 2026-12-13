@@ -141,12 +141,52 @@ export function setAcpSnapshotBridge(bridge: AcpSnapshotBridge | null): void {
   acpState.snapshotBridge = bridge
 }
 
+/** 全自动审批模式：从协议选项中挑选允许项（优先 allow_once，退回 allow_always 或首个含 allow 的选项）。 */
+export function pickAutoApproveOptionId(rawOptions: unknown): string | null {
+  if (!Array.isArray(rawOptions)) return null
+  const normalized: Array<{ optionId: string; kind: string }> = []
+  for (const item of rawOptions) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const optionId =
+      typeof rec.optionId === 'string' && rec.optionId.trim()
+        ? rec.optionId.trim()
+        : typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : ''
+    if (!optionId) continue
+    const kind = typeof rec.kind === 'string' ? rec.kind.trim().toLowerCase() : ''
+    normalized.push({ optionId, kind })
+  }
+  return (
+    normalized.find((o) => o.kind === 'allow_once')?.optionId ??
+    normalized.find((o) => o.kind === 'allow_always')?.optionId ??
+    normalized.find((o) => o.kind.includes('allow'))?.optionId ??
+    null
+  )
+}
+
 export async function handlePermissionRequest(
   permSessionId: string | undefined,
   params: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<AcpPermissionOutcome> {
   if (signal?.aborted) return { outcome: 'cancelled' }
+  if (acpState.autoApproveAllTools) {
+    const optionId = pickAutoApproveOptionId(params.options)
+    if (optionId) {
+      const toolCall =
+        params.toolCall && typeof params.toolCall === 'object' && !Array.isArray(params.toolCall)
+          ? (params.toolCall as Record<string, unknown>)
+          : undefined
+      logAcpDiagnostic('acp.permission.auto-approved', {
+        sessionId: permSessionId ?? acpState.sessionId ?? undefined,
+        optionId,
+        tool: typeof toolCall?.title === 'string' ? toolCall.title : undefined,
+      })
+      return { outcome: 'selected', optionId }
+    }
+  }
   console.info('[acp] handlePermissionRequest', {
     hasBridge: Boolean(acpState.permissionBridge),
     optionCount: Array.isArray(params.options) ? params.options.length : 0,
@@ -343,10 +383,22 @@ function compactionUpdateFromNotice(
   }
 }
 
+/** 校验缓存 token 是否符合单次调用窗口口径：非负有限且不得大于当前单次上下文已用值（排除多步累计值）。 */
+function sanitizeSingleCallCacheTokens(raw: number | undefined, used: number): number | undefined {
+  if (raw === undefined || !Number.isFinite(raw) || raw < 0) return undefined
+  if (used > 0 && raw > used) return undefined
+  return raw
+}
+
 function contextUsageEventToUpdate(
   sid: string,
   event: Extract<AcpSessionEvent, { type: 'context_usage' }>,
-  preservedStreamUsage?: { used: number; size: number },
+  preservedStreamUsage?: {
+    used: number
+    size: number
+    cachedReadTokens?: number
+    cachedWriteTokens?: number
+  },
   options?: { fromPromptResponse?: boolean },
 ): Record<string, unknown> | null {
   const fallbackUsed =
@@ -355,7 +407,7 @@ function contextUsageEventToUpdate(
       ? (event.inputTokens ?? 0) + (event.outputTokens ?? 0)
       : undefined)
   // 若本会话已收到服务端实时流式 `usage_update`（代表真实当前上下文窗口水位），
-  // PromptResponse.usage 的多步累计 totalTokens 绝不能覆写 `used`，仅合并计费明细进 `_meta`。
+  // PromptResponse.usage 的多步累计 totalTokens 绝不能覆写 `used`，仅保留单次窗口口径。
   const hasPreservedWindow =
     preservedStreamUsage !== undefined &&
     Number.isFinite(preservedStreamUsage.used) &&
@@ -372,22 +424,48 @@ function contextUsageEventToUpdate(
   if (options?.fromPromptResponse && !hasPreservedWindow && size > 0 && used > size) {
     return null
   }
+  // 缓存命中统一按单次请求口径：
+  // 1. PromptResponse.usage 多步累加（fallbackUsed 明显大于流式单次窗口 used）时，
+  //    绝不用累加缓存覆写流式单次值，也不透传失真的累加缓存数；
+  // 2. 任意来源若 cachedRead/cachedWrite > used（单次请求数学上不可能），一律过滤。
+  const isCumulativePromptResponse =
+    options?.fromPromptResponse === true &&
+    hasPreservedWindow &&
+    fallbackUsed !== undefined &&
+    Number.isFinite(fallbackUsed) &&
+    used > 0 &&
+    fallbackUsed > used * 1.15
+  const resolvedCachedRead = options?.fromPromptResponse
+    ? preservedStreamUsage?.cachedReadTokens !== undefined
+      ? preservedStreamUsage.cachedReadTokens
+      : isCumulativePromptResponse
+        ? undefined
+        : sanitizeSingleCallCacheTokens(event.cachedReadTokens, used)
+    : sanitizeSingleCallCacheTokens(event.cachedReadTokens, used)
+  const resolvedCachedWrite = options?.fromPromptResponse
+    ? preservedStreamUsage?.cachedWriteTokens !== undefined
+      ? preservedStreamUsage.cachedWriteTokens
+      : isCumulativePromptResponse
+        ? undefined
+        : sanitizeSingleCallCacheTokens(event.cachedWriteTokens, used)
+    : sanitizeSingleCallCacheTokens(event.cachedWriteTokens, used)
   const meta: Record<string, unknown> = {
     ...(options?.fromPromptResponse && fallbackUsed !== undefined && Number.isFinite(fallbackUsed)
       ? { turnTotalTokens: fallbackUsed }
       : {}),
+    ...(event.promptTokens !== undefined ? { promptTokens: event.promptTokens } : {}),
     ...(event.inputTokens !== undefined ? { inputTokens: event.inputTokens } : {}),
     ...(event.outputTokens !== undefined ? { outputTokens: event.outputTokens } : {}),
-    ...(event.cachedReadTokens !== undefined ? { cachedReadTokens: event.cachedReadTokens } : {}),
-    ...(event.cachedWriteTokens !== undefined ? { cachedWriteTokens: event.cachedWriteTokens } : {}),
+    ...(resolvedCachedRead !== undefined ? { cachedReadTokens: resolvedCachedRead } : {}),
+    ...(resolvedCachedWrite !== undefined ? { cachedWriteTokens: resolvedCachedWrite } : {}),
   }
   return {
     sessionUpdate: 'usage_update',
     used,
     size,
     ...(event.costUsd !== undefined ? { cost: { amount: event.costUsd, currency: 'USD' } } : {}),
-    ...(event.cachedReadTokens !== undefined ? { cachedReadTokens: event.cachedReadTokens } : {}),
-    ...(event.cachedWriteTokens !== undefined ? { cachedWriteTokens: event.cachedWriteTokens } : {}),
+    ...(resolvedCachedRead !== undefined ? { cachedReadTokens: resolvedCachedRead } : {}),
+    ...(resolvedCachedWrite !== undefined ? { cachedWriteTokens: resolvedCachedWrite } : {}),
     ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
   }
 }
@@ -511,6 +589,7 @@ function forwardSessionUpdate(
       raw: update,
       ...(typeof update.usedTokens === 'number' && Number.isFinite(update.usedTokens) ? { usedTokens: update.usedTokens } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(typeof update.promptTokens === 'number' && Number.isFinite(update.promptTokens) ? { promptTokens: update.promptTokens } : {}),
       ...(typeof update.inputTokens === 'number' && Number.isFinite(update.inputTokens) ? { inputTokens: update.inputTokens } : {}),
       ...(typeof update.outputTokens === 'number' && Number.isFinite(update.outputTokens) ? { outputTokens: update.outputTokens } : {}),
       ...(typeof update.cachedReadTokens === 'number' && Number.isFinite(update.cachedReadTokens) ? { cachedReadTokens: update.cachedReadTokens } : {}),
@@ -549,6 +628,30 @@ function forwardSessionUpdate(
     if (reportedSize !== undefined && sid) {
       acpState.lastContextWindowSizeBySession.set(sid, reportedSize)
     }
+    const existingMeta =
+      update._meta && typeof update._meta === 'object' && !Array.isArray(update._meta)
+        ? (update._meta as Record<string, unknown>)
+        : {}
+    const rawCachedRead =
+      typeof update.cachedReadTokens === 'number' && Number.isFinite(update.cachedReadTokens)
+        ? update.cachedReadTokens
+        : typeof existingMeta.cachedReadTokens === 'number' && Number.isFinite(existingMeta.cachedReadTokens)
+          ? existingMeta.cachedReadTokens
+          : undefined
+    const rawCachedWrite =
+      typeof update.cachedWriteTokens === 'number' && Number.isFinite(update.cachedWriteTokens)
+        ? update.cachedWriteTokens
+        : typeof existingMeta.cachedWriteTokens === 'number' && Number.isFinite(existingMeta.cachedWriteTokens)
+          ? existingMeta.cachedWriteTokens
+          : undefined
+    const cachedRead =
+      reportedUsed !== undefined
+        ? sanitizeSingleCallCacheTokens(rawCachedRead, reportedUsed)
+        : rawCachedRead
+    const cachedWrite =
+      reportedUsed !== undefined
+        ? sanitizeSingleCallCacheTokens(rawCachedWrite, reportedUsed)
+        : rawCachedWrite
     if (source === 'stream' && reportedUsed !== undefined && sid) {
       const prev = acpState.lastStreamContextUsageBySession.get(sid)
       const effectiveSize = reportedSize ?? prev?.size ?? acpState.lastContextWindowSizeBySession.get(sid) ?? 0
@@ -576,35 +679,24 @@ function forwardSessionUpdate(
       acpState.lastStreamContextUsageBySession.set(sid, {
         used: reportedUsed,
         size: effectiveSize,
+        ...(cachedRead !== undefined ? { cachedReadTokens: cachedRead } : {}),
+        ...(cachedWrite !== undefined ? { cachedWriteTokens: cachedWrite } : {}),
         updatedAt: Date.now(),
       })
     }
-    const existingMeta =
-      update._meta && typeof update._meta === 'object' && !Array.isArray(update._meta)
-        ? (update._meta as Record<string, unknown>)
-        : {}
-    const cachedRead =
-      typeof update.cachedReadTokens === 'number' && Number.isFinite(update.cachedReadTokens)
-        ? update.cachedReadTokens
-        : typeof existingMeta.cachedReadTokens === 'number' && Number.isFinite(existingMeta.cachedReadTokens)
-          ? existingMeta.cachedReadTokens
-          : undefined
-    const cachedWrite =
-      typeof update.cachedWriteTokens === 'number' && Number.isFinite(update.cachedWriteTokens)
-        ? update.cachedWriteTokens
-        : typeof existingMeta.cachedWriteTokens === 'number' && Number.isFinite(existingMeta.cachedWriteTokens)
-          ? existingMeta.cachedWriteTokens
-          : undefined
-    if (cachedRead !== undefined || cachedWrite !== undefined) {
-      update = {
-        ...update,
-        _meta: {
-          ...existingMeta,
-          ...(cachedRead !== undefined ? { cachedReadTokens: cachedRead } : {}),
-          ...(cachedWrite !== undefined ? { cachedWriteTokens: cachedWrite } : {}),
-        },
-      }
-    }
+    const nextMeta: Record<string, unknown> = { ...existingMeta }
+    if (cachedRead !== undefined) nextMeta.cachedReadTokens = cachedRead
+    else delete nextMeta.cachedReadTokens
+    if (cachedWrite !== undefined) nextMeta.cachedWriteTokens = cachedWrite
+    else delete nextMeta.cachedWriteTokens
+    const nextUpdate: Record<string, unknown> = { ...update }
+    if (cachedRead !== undefined) nextUpdate.cachedReadTokens = cachedRead
+    else delete nextUpdate.cachedReadTokens
+    if (cachedWrite !== undefined) nextUpdate.cachedWriteTokens = cachedWrite
+    else delete nextUpdate.cachedWriteTokens
+    if (Object.keys(nextMeta).length > 0) nextUpdate._meta = nextMeta
+    else delete nextUpdate._meta
+    update = nextUpdate
   }
 
   if (

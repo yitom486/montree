@@ -8,6 +8,7 @@ import { DEFAULT_MONTREE_GENERATIVE_UI_ENABLED, DEFAULT_MONTREE_MCP_CODE_MODE } 
 vi.mock('@/api/acp-api', () => ({ acpApi: {
   prompt: vi.fn(), cancel: vi.fn(), connect: vi.fn(), disconnect: vi.fn(),
   setConfigOption: vi.fn(), authenticate: vi.fn(), setActiveRuntime: vi.fn(),
+  steerSession: vi.fn(),
 } }))
 vi.mock('@/lib/agent/acp-stream-host', () => ({
   flushAcpStreamBuffer: vi.fn(),
@@ -16,7 +17,7 @@ vi.mock('@/lib/agent/acp-stream-host', () => ({
 }))
 vi.mock('@/lib/agent/context/build-prompt-prefix', () => ({ buildMontreePromptPrefix: () => [] }))
 vi.mock('@/lib/workspace/report-error', () => ({ reportAppError: vi.fn(), reportUnknownError: vi.fn() }))
-vi.mock('sonner', () => ({ toast: { info: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() } }))
 // This hook owns transport orchestration, not the package panel's optional UI tree.
 vi.mock('@yitom/chat-ui', () => ({}))
 
@@ -434,5 +435,116 @@ describe('useAcpSession shared turn controller', () => {
     expect(state.sessionId).toBeNull()
     const messages = state.threads.find((t) => t.id === state.activeThreadId)!.messages
     expect(messages.some((m) => m.text.includes('发送失败：尚未连接 Agent'))).toBe(true)
+  })
+
+  it('auto-drains queued prompts after natural end_turn, and pauses auto-drain after manual cancel', async () => {
+    const firstTurn = deferred<ReturnType<typeof ok<{ stopReason: string }>>>()
+    const secondTurn = deferred<ReturnType<typeof ok<{ stopReason: string }>>>()
+    vi.mocked(acpApi.prompt)
+      .mockReturnValueOnce(firstTurn.promise)
+      .mockReturnValueOnce(secondTurn.promise)
+    vi.mocked(acpApi.cancel).mockResolvedValueOnce(ok(undefined))
+
+    let p1!: Promise<void>
+    await act(async () => {
+      p1 = session.sendPrompt(payload)
+      await Promise.resolve()
+    })
+    expect(useAcpUiStore.getState().prompting).toBe(true)
+
+    act(() => {
+      expect(session.queuePrompt({ text: '排队第二条', prompt: [{ type: 'text', text: '排队第二条' }] })).toBe(true)
+      expect(session.queuePrompt({ text: '排队第三条', prompt: [{ type: 'text', text: '排队第三条' }] })).toBe(true)
+    })
+    const tid = useAcpUiStore.getState().activeThreadId
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]).toHaveLength(2)
+
+    // 第一轮自然结束后自动发出第二条
+    await act(async () => {
+      firstTurn.resolve(ok({ stopReason: 'end_turn' }))
+      await p1
+      await Promise.resolve()
+    })
+    expect(acpApi.prompt).toHaveBeenCalledTimes(2)
+    expect(acpApi.prompt).toHaveBeenNthCalledWith(2, {
+      runtimeId: 'codex-acp',
+      sessionId: 'session-a',
+      prompt: [{ type: 'text', text: '排队第二条' }],
+    })
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]?.map((q) => q.text)).toEqual(['排队第三条'])
+
+    // 第二轮被用户手动 cancel：停止后不再自动发出第三条，保留在队列中
+    await act(async () => {
+      await session.cancel()
+      secondTurn.resolve(ok({ stopReason: 'cancelled' }))
+      await Promise.resolve()
+    })
+    expect(acpApi.prompt).toHaveBeenCalledTimes(2)
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]?.map((q) => q.text)).toEqual(['排队第三条'])
+  })
+
+  it('promoteQueuedPrompt supports inject-mode steer (with failure rollback) and queue-mode interrupt-and-send', async () => {
+    const firstTurn = deferred<ReturnType<typeof ok<{ stopReason: string }>>>()
+    const promotedTurn = deferred<ReturnType<typeof ok<{ stopReason: string }>>>()
+    vi.mocked(acpApi.prompt)
+      .mockReturnValueOnce(firstTurn.promise)
+      .mockReturnValueOnce(promotedTurn.promise)
+    vi.mocked(acpApi.cancel).mockResolvedValueOnce(ok(undefined))
+    vi.mocked(acpApi.steerSession)
+      .mockResolvedValueOnce(err({ code: 'ACP_PROTOCOL_ERROR', message: 'steer failed' }))
+      .mockResolvedValueOnce(ok(undefined))
+
+    let p1!: Promise<void>
+    await act(async () => {
+      p1 = session.sendPrompt(payload)
+      await Promise.resolve()
+    })
+    const tid = useAcpUiStore.getState().activeThreadId
+
+    // 1. inject 模式：排队后点插队，失败回填队首，重试成功走 steerSession
+    act(() => {
+      useAcpUiStore.getState().setV1Capabilities({ steering: 'inject' })
+      session.queuePrompt({ text: '紧急补充 A', prompt: [{ type: 'text', text: '紧急补充 A' }] })
+    })
+    const queuedA = useAcpUiStore.getState().queuedPromptsByThread[tid]![0]!
+    await act(async () => {
+      expect(await session.promoteQueuedPrompt(queuedA.id)).toBe(false)
+    })
+    // 失败后自动放回队列，消息不丢
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]?.[0]?.id).toBe(queuedA.id)
+
+    await act(async () => {
+      expect(await session.promoteQueuedPrompt(queuedA.id)).toBe(true)
+    })
+    expect(acpApi.steerSession).toHaveBeenCalledTimes(2)
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]).toBeUndefined()
+
+    // 2. queue 模式：排队后点插队 -> 自动 cancel 当前回合并立即发出
+    act(() => {
+      useAcpUiStore.getState().setV1Capabilities({ steering: 'queue' })
+      session.queuePrompt({ text: '打断插队 B', prompt: [{ type: 'text', text: '打断插队 B' }] })
+      session.queuePrompt({ text: '继续排队 C', prompt: [{ type: 'text', text: '继续排队 C' }] })
+    })
+    const queuedB = useAcpUiStore.getState().queuedPromptsByThread[tid]![0]!
+    await act(async () => {
+      expect(await session.promoteQueuedPrompt(queuedB.id)).toBe(true)
+      await Promise.resolve()
+    })
+    expect(acpApi.cancel).toHaveBeenCalledTimes(1)
+    expect(acpApi.prompt).toHaveBeenCalledTimes(2)
+    expect(acpApi.prompt).toHaveBeenNthCalledWith(2, {
+      runtimeId: 'codex-acp',
+      sessionId: 'session-a',
+      prompt: [{ type: 'text', text: '打断插队 B' }],
+    })
+    // 剩余的 C 仍留在队列中等待 B 完成后接续
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]?.map((q) => q.text)).toEqual(['继续排队 C'])
+
+    // 清理挂起 promise
+    await act(async () => {
+      firstTurn.resolve(ok({ stopReason: 'cancelled' }))
+      promotedTurn.resolve(ok({ stopReason: 'end_turn' }))
+      await p1
+    })
   })
 })

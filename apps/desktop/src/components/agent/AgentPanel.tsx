@@ -9,6 +9,7 @@ import {
   Unplug,
   Wifi,
   X,
+  Zap,
 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -78,11 +79,15 @@ import { useHighlightTheme } from '@/hooks/preview/useHighlightTheme'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useShallow } from 'zustand/react/shallow'
-import { canonicalRuntimeKey, useAcpChatShell, useAcpUiStore, type AcpChatMessage } from '@/stores/acp-ui-store'
+import { canonicalRuntimeKey, useAcpChatShell, useAcpUiStore, type AcpChatMessage, type AcpQueuedPrompt } from '@/stores/acp-ui-store'
+
+const EMPTY_QUEUED_PROMPTS: readonly AcpQueuedPrompt[] = []
 import { useElicitationStore } from '@/stores/acp/elicitation-store'
 import { useReaderHudUiStore } from '@/stores/acp/reader-hud-store'
 import { useEditorUiStore } from '@/stores/editor-ui-store'
 import { acpApi } from '@/api/acp-api'
+import { respondPermissionRequest } from '@/lib/agent/permission-respond'
+import { pickDefaultAllowOption } from '@/lib/agent/acp-permission'
 import { queryKeys } from '@/api/query-keys'
 import { isOk } from '@montree/contracts'
 import type { AcpConfigOption, AcpProviderStatus, AcpProxySettings } from '@yitom/contracts'
@@ -140,6 +145,9 @@ export const AgentPanel = memo(function AgentPanel({
   const rewindSupported = useAcpUiStore((s) => s.rewindSupported)
   const quotaSupported = useAcpUiStore((s) => s.quotaSupported)
   const threadUsage = useAcpUiStore((s) => s.threads.find((t) => t.id === s.activeThreadId)?.usage)
+  const queuedPrompts = useAcpUiStore(
+    (s) => s.queuedPromptsByThread[s.activeThreadId] ?? EMPTY_QUEUED_PROMPTS,
+  )
   const pendingElicitations = useElicitationStore((s) => s.pending)
   const mcpCodeMode = useAcpUiStore((s) => s.mcpCodeMode)
   const setMcpCodeMode = useAcpUiStore((s) => s.setMcpCodeMode)
@@ -147,6 +155,8 @@ export const AgentPanel = memo(function AgentPanel({
   const setGenerativeUiEnabled = useAcpUiStore((s) => s.setGenerativeUiEnabled)
   const antigravityTrustMontreeMcp = useAcpUiStore((s) => s.antigravityTrustMontreeMcp)
   const setAntigravityTrustMontreeMcp = useAcpUiStore((s) => s.setAntigravityTrustMontreeMcp)
+  const autoApproveAllTools = useAcpUiStore((s) => s.autoApproveAllTools)
+  const setAutoApproveAllTools = useAcpUiStore((s) => s.setAutoApproveAllTools)
   const {
     connect,
     disconnect,
@@ -156,6 +166,8 @@ export const AgentPanel = memo(function AgentPanel({
     syncAgentSessionToActiveThread,
     sendPrompt,
     steerPrompt,
+    queuePrompt,
+    promoteQueuedPrompt,
     compactSession,
     forkSession,
     rewindSession,
@@ -837,6 +849,28 @@ export const AgentPanel = memo(function AgentPanel({
               onRefresh={() => void refreshQuota()}
             />
 
+            {autoApproveAllTools ? (
+              <button
+                type="button"
+                data-testid="agent-auto-approve-badge"
+                title="已开启全自动审批：所有工具调用与终端命令将自动放行 · 点击关闭"
+                onClick={() => {
+                  setAutoApproveAllTools(false)
+                  void acpApi.setAutoApproveAllTools(false).then((result) => {
+                    if (!isOk(result)) {
+                      toast.error(result.error.message)
+                      return
+                    }
+                    toast.message('已关闭全自动审批（恢复工具审批确认）')
+                  })
+                }}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 transition-colors hover:bg-amber-500/25 dark:text-amber-400"
+              >
+                <Zap className="size-2.5" />
+                <span>全自动</span>
+              </button>
+            ) : null}
+
             {contextUsageView ? (
               <button
                 type="button"
@@ -995,6 +1029,36 @@ export const AgentPanel = memo(function AgentPanel({
             mcpCodeMode={mcpCodeMode}
             generativeUiEnabled={generativeUiEnabled}
             antigravityTrustMontreeMcp={antigravityTrustMontreeMcp}
+            autoApproveAllTools={autoApproveAllTools}
+            onChangeAutoApproveAllTools={(enabled) => {
+              setAutoApproveAllTools(enabled)
+              void acpApi.setAutoApproveAllTools(enabled).then((result) => {
+                if (!isOk(result)) {
+                  toast.error(result.error.message)
+                  return
+                }
+                if (enabled) {
+                  // 开启瞬间同步自动放行当前仍挂在界面上的待审批请求
+                  const st = useAcpUiStore.getState()
+                  const queued = [
+                    ...Object.values(st.pendingPermissionQueuesByThread ?? {}).flat(),
+                    ...Object.values(st.pendingPermissionsByThread ?? {}),
+                  ]
+                  const seen = new Set<number>()
+                  for (const pending of queued) {
+                    if (seen.has(pending.requestId)) continue
+                    seen.add(pending.requestId)
+                    const allowOpt = pickDefaultAllowOption(pending.options)
+                    if (allowOpt) respondPermissionRequest(pending, allowOpt.optionId)
+                  }
+                }
+                toast.message(
+                  enabled
+                    ? '已开启全自动审批（所有运行时工具与终端调用自动放行，即时生效）'
+                    : '已关闭全自动审批（恢复工具审批确认）',
+                )
+              })
+            }}
             onChangeAntigravityMcpTrust={view.selectedRuntimeId === ANTIGRAVITY_RUNTIME_ID || view.selectedRuntimeId === 'agy' ? enabled => {
               setAntigravityTrustMontreeMcp(enabled)
               if (view.status === 'connected') {
@@ -1190,9 +1254,12 @@ export const AgentPanel = memo(function AgentPanel({
           }
           prompting={view.prompting}
           canSteer={view.status === 'connected' && steeringMode === 'inject'}
+          canQueue={view.status === 'connected'}
+          canInterruptSteer={view.status === 'connected' && steeringMode !== 'inject'}
           workspaceRoot={workspaceRoot}
           promptCapabilities={view.promptCapabilities}
           availableCommands={view.availableCommands}
+          queuedPrompts={queuedPrompts}
           draft={draft}
           onDraftChange={setDraft}
           onCancel={() => void cancel()}
@@ -1200,8 +1267,33 @@ export const AgentPanel = memo(function AgentPanel({
             steerPrompt({
               text: payload.text,
               prompt: payload.prompt,
+              messageAttachments: payload.messageAttachments,
             })
           }
+          onQueue={(payload) =>
+            queuePrompt({
+              text: payload.text,
+              prompt: payload.prompt,
+              messageAttachments: payload.messageAttachments,
+            })
+          }
+          onPromoteQueued={(id) => promoteQueuedPrompt(id)}
+          onEditQueued={(id) => {
+            const removed = useAcpUiStore.getState().removeQueuedPrompt(id)
+            if (!removed) return
+            if (removed.text.trim()) {
+              setDraft((prev) =>
+                prev.trim() ? `${prev.trimEnd()}\n${removed.text}` : removed.text,
+              )
+            }
+            useAcpUiStore.getState().requestComposerFocus()
+          }}
+          onRemoveQueued={(id) => {
+            useAcpUiStore.getState().removeQueuedPrompt(id)
+          }}
+          onClearQueued={() => {
+            useAcpUiStore.getState().clearQueuedPrompts()
+          }}
           onSubmit={(payload) => {
             void sendPrompt({
               text: payload.text,

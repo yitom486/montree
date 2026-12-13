@@ -1,7 +1,7 @@
 import { isSameWorkspace } from '@montree/contracts'
 import { DEFAULT_ACP_RUNTIME_ID } from '@yitom/contracts'
 import type { AppErrorCode } from '@montree/contracts'
-import type { AcpConfigOption, AcpConnectionStatus, AcpPromptCapabilities, AcpPromptMode } from '@yitom/contracts'
+import type { AcpConfigOption, AcpConnectionStatus, AcpContentBlock, AcpPromptCapabilities, AcpPromptMode } from '@yitom/contracts'
 import type { AcpPermissionOptionView } from '@/lib/agent/acp-permission'
 import type { AcpChatMessage, AcpChatRole } from '@/stores/acp-chat-types'
 import type { AcpMessageAttachment } from '@/lib/agent/acp-composer'
@@ -57,6 +57,15 @@ export interface AcpPendingPermission {
   summary: string
   options: AcpPermissionOptionView[]
   toolCall?: Record<string, unknown>
+}
+
+/** 当前线程待发送排队消息（内存态，不持久化；支持回合结束自动出队或随时提升为插队） */
+export interface AcpQueuedPrompt {
+  id: string
+  text: string
+  prompt: AcpContentBlock[]
+  messageAttachments: AcpMessageAttachment[]
+  queuedAt: number
 }
 
 /** 单个 ACP 运行时的内存态视图：切换运行时保留，不做销毁，供渲染端按选中运行时投影。 */
@@ -200,6 +209,8 @@ export interface AcpUiStore {
   runtimeStates: Record<string, AcpRuntimeSessionView>
   /** 各线程并发运行态（不持久化）；顶层 `prompting` 为 `activeThreadId` 的实时投影 */
   promptingByThread: Record<string, boolean>
+  /** 各线程待发送消息队列（不持久化；支持排队、编辑、移除及排队后再插队） */
+  queuedPromptsByThread: Record<string, AcpQueuedPrompt[]>
   /** 各线程待审批工具权限（当前选中项投影，保持向后兼容）；顶层 `pendingPermission` 为当前视图投影 */
   pendingPermissionsByThread: Record<string, AcpPendingPermission>
   /** 各线程完整待审批工具权限队列（支持同线程并发多个审批请求排队，互不覆盖） */
@@ -243,6 +254,8 @@ export interface AcpUiStore {
   /** 是否开启通用生成式 UI（持久化，默认开启） */
   generativeUiEnabled: boolean
   antigravityTrustMontreeMcp: boolean
+  /** 全运行时客户端全自动审批模式（持久化，默认关闭） */
+  autoApproveAllTools: boolean
   /** 兼容模式：即使本机已安装 codex CLI，也使用 bunx codex-acp 桥接。 */
   preferCodexAcpBridge: boolean
   /** 用户是否已显式选择过运行时；未显式选过时可在首次探测到本机 codex 后自动切往 codex-native。 */
@@ -384,7 +397,16 @@ export interface AcpUiStore {
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
+  setAutoApproveAllTools: (enabled: boolean) => void
   setPrompting: (prompting: boolean, threadId?: string) => void
+  enqueuePrompt: (
+    item: Omit<AcpQueuedPrompt, 'id' | 'queuedAt'>,
+    threadId?: string,
+  ) => AcpQueuedPrompt
+  prependQueuedPrompt: (item: AcpQueuedPrompt, threadId?: string) => void
+  removeQueuedPrompt: (id: string, threadId?: string) => AcpQueuedPrompt | null
+  shiftQueuedPrompt: (threadId?: string) => AcpQueuedPrompt | null
+  clearQueuedPrompts: (threadId?: string) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (
     runtimeId: string,

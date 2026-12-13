@@ -24,7 +24,7 @@ import {
   connectAcp, authenticateAcp, logoutAcp, loadAcpSession, createAcpSession,
   disconnectAcp, detachSdkStreamNow, promptAcp, cancelAcp, setAcpConfigOption,
   steerAcpSession, compactAcpSession, forkAcpSession, rewindAcpSession, getAcpQuota,
-  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAcpSessionTitle, archiveAcpSession, unarchiveAcpSession, setAntigravityTrustMontreeWrites, setAcpMcpCodeMode, setAcpMcpDocumentProfile, setAcpGenerativeUiEnabled,
+  setAcpSessionMode, listAcpSessions, deleteAcpSession, setAcpSessionTitle, archiveAcpSession, unarchiveAcpSession, setAntigravityTrustMontreeWrites, setAcpAutoApproveAllTools, setAcpMcpCodeMode, setAcpMcpDocumentProfile, setAcpGenerativeUiEnabled,
 } from '../services/acp/acp-client'
 import {
   buildLiveRuntimeSnapshot,
@@ -85,6 +85,7 @@ interface WindowSharedMcpPrefs {
   mcpDocumentProfile: MontreeMcpDocumentProfile
   generativeUiEnabled: boolean
   antigravityTrustMontreeWrites: boolean
+  autoApproveAllTools: boolean
 }
 
 const windowMcpPrefs = new Map<number, WindowSharedMcpPrefs>()
@@ -98,6 +99,7 @@ function getWindowMcpPrefs(windowId: number): WindowSharedMcpPrefs {
       mcpDocumentProfile: DEFAULT_MONTREE_MCP_DOCUMENT_PROFILE,
       generativeUiEnabled: DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
       antigravityTrustMontreeWrites: false,
+      autoApproveAllTools: false,
     }
     windowMcpPrefs.set(windowId, prefs)
   }
@@ -287,6 +289,7 @@ function registerContextBridges(
     acpState.mcpDocumentProfile = prefs.mcpDocumentProfile
     acpState.generativeUiEnabled = prefs.generativeUiEnabled
     acpState.antigravityTrustMontreeWrites = prefs.antigravityTrustMontreeWrites
+    acpState.autoApproveAllTools = prefs.autoApproveAllTools
   }
 
   const send = (channel: string, payload: unknown) => {
@@ -936,6 +939,21 @@ export function registerAcpWindowHandlers(): void {
     }
     for (const ctx of contexts) {
       runInAcpContext(ctx, () => setAntigravityTrustMontreeWrites(allow))
+    }
+    return ok(undefined)
+  })
+  ipcMain.handle(ACP_V1_IPC.setAutoApproveAllTools, (event, enabled: boolean) => {
+    const allow = enabled === true
+    getWindowMcpPrefs(event.sender.id).autoApproveAllTools = allow
+    const contexts = listWindowAcpContexts(event.sender.id, 'chat')
+    if (contexts.length === 0) {
+      return withAcpWindow(event.sender, () => {
+        setAcpAutoApproveAllTools(allow)
+        return ok(undefined)
+      })
+    }
+    for (const ctx of contexts) {
+      runInAcpContext(ctx, () => setAcpAutoApproveAllTools(allow))
     }
     return ok(undefined)
   })

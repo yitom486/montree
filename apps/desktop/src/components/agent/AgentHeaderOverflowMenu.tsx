@@ -37,6 +37,9 @@ export interface AgentHeaderOverflowMenuProps {
   onChangeGenerativeUiEnabled?: (enabled: boolean) => void
   antigravityTrustMontreeMcp?: boolean
   onChangeAntigravityMcpTrust?: (enabled: boolean) => void
+  /** 客户端全自动审批模式：对任意运行时的所有工具与终端请求直接自动同意 */
+  autoApproveAllTools?: boolean
+  onChangeAutoApproveAllTools?: (enabled: boolean) => void
   onNewThread: () => void
   onClearMessages: () => void
   onMinimizeToCapsule?: () => void
@@ -69,6 +72,8 @@ export function AgentHeaderOverflowMenu({
   onChangeGenerativeUiEnabled,
   antigravityTrustMontreeMcp = false,
   onChangeAntigravityMcpTrust,
+  autoApproveAllTools = false,
+  onChangeAutoApproveAllTools,
   onNewThread,
   onClearMessages,
   onMinimizeToCapsule,
@@ -138,6 +143,15 @@ export function AgentHeaderOverflowMenu({
         ) : null}
         {onInspectMcp ? <DropdownMenuItem onSelect={onInspectMcp}><Plug className="size-4" />MCP 连接详情</DropdownMenuItem> : null}
         {onInspectSkills ? <DropdownMenuItem onSelect={onInspectSkills}><BookOpen className="size-4" />Skills 技能详情</DropdownMenuItem> : null}
+        {onChangeAutoApproveAllTools ? (
+          <DropdownMenuCheckboxItem
+            checked={autoApproveAllTools}
+            onCheckedChange={(checked) => onChangeAutoApproveAllTools(checked === true)}
+            title="开启后，客户端将自动同意所有运行时的全部工具调用与终端命令审批请求（即时生效，无需重启；仍保留工作区路径与电子书只读沙箱）。"
+          >
+            全自动审批（全部工具免确认）
+          </DropdownMenuCheckboxItem>
+        ) : null}
         {onChangeAntigravityMcpTrust && <DropdownMenuCheckboxItem
           checked={antigravityTrustMontreeMcp}
           onCheckedChange={checked => onChangeAntigravityMcpTrust(checked === true)}

@@ -17,7 +17,7 @@ vi.mock('electron', () => ({
 import { forgetAcpContext, getAcpContext, runInAcpContext } from './acp-context'
 import { getAcpCompactCommand, getAcpState, onAcpSessionUpdate, releaseAcpSession } from './acp-state'
 import { registerAcpClientHandlers } from './client-handlers'
-import { emitPromptResponseUsage, emitSessionUpdate } from './acp-bridges'
+import { emitPromptResponseUsage, emitSessionUpdate, handlePermissionRequest, pickAutoApproveOptionId } from './acp-bridges'
 import {
   parseSessionConfigOptions,
   resolveDialectConfigOptionWrite,
@@ -335,13 +335,13 @@ describe('ACP Wave 1 dialect wiring', () => {
           message: 'Suppressed raw vendor notice',
         })
 
-        // 4. Restore normal dialect: live stream usage_update establishes real context occupancy (5000/200000),
-        // then PromptResponse.usage (multi-step cumulative billing) preserves used=5000 while attaching breakdown.
+        // 4. Restore normal dialect: live stream usage_update establishes real single-call context occupancy & cache (5000/200000),
+        // then multi-step cumulative PromptResponse.usage preserves stream used=5000 & cachedReadTokens=3100 (never overwritten by cumulative cache).
         state.dialect = null
         received.length = 0
         emitSessionUpdate({
           sessionId: 's-bridge',
-          update: { sessionUpdate: 'usage_update', used: 5000, size: 200000 },
+          update: { sessionUpdate: 'usage_update', used: 5000, size: 200000, cachedReadTokens: 3100, cachedWriteTokens: 400 },
         })
         emitPromptResponseUsage('s-bridge', {
           stopReason: 'end_turn',
@@ -349,8 +349,8 @@ describe('ACP Wave 1 dialect wiring', () => {
             total_tokens: 260000,
             input_tokens: 8000,
             output_tokens: 1500,
-            cache_read_input_tokens: 4200,
-            cache_creation_input_tokens: 600,
+            cache_read_input_tokens: 240000,
+            cache_creation_input_tokens: 6000,
           },
         })
         const last = received.at(-1)
@@ -358,18 +358,43 @@ describe('ACP Wave 1 dialect wiring', () => {
           sessionUpdate: 'usage_update',
           used: 5000,
           size: 200000,
-          cachedReadTokens: 4200,
-          cachedWriteTokens: 600,
+          cachedReadTokens: 3100,
+          cachedWriteTokens: 400,
           _meta: {
             inputTokens: 8000,
             outputTokens: 1500,
-            cachedReadTokens: 4200,
-            cachedWriteTokens: 600,
+            cachedReadTokens: 3100,
+            cachedWriteTokens: 400,
           },
         })
 
+        // 4b. Single-step PromptResponse (total <= used * 1.15) with no stream cache cleanly adopts single-call cache hit.
+        received.length = 0
+        emitSessionUpdate({
+          sessionId: 's-single',
+          update: { sessionUpdate: 'usage_update', used: 9500, size: 200000 },
+        })
+        emitPromptResponseUsage('s-single', {
+          stopReason: 'end_turn',
+          usage: {
+            total_tokens: 9500,
+            input_tokens: 8000,
+            output_tokens: 1500,
+            cache_read_input_tokens: 4200,
+            cache_creation_input_tokens: 600,
+          },
+        })
+        expect(received.at(-1)?.update).toMatchObject({
+          sessionUpdate: 'usage_update',
+          used: 9500,
+          size: 200000,
+          cachedReadTokens: 4200,
+          cachedWriteTokens: 600,
+        })
+        releaseAcpSession('s-single')
+
         // 5. Silent auto-compaction: sharp drop in streaming usage_update (519k -> 47.6k) synthesizes compaction_update,
-        // and subsequent PromptResponse.usage keeps post-compaction 47.6k instead of overwriting with cumulative 1.29M.
+        // and subsequent PromptResponse.usage keeps post-compaction 47.6k and drops cumulative cachedReadTokens (1.16M > 47.6k).
         received.length = 0
         emitSessionUpdate({
           sessionId: 's-bridge',
@@ -399,6 +424,21 @@ describe('ACP Wave 1 dialect wiring', () => {
             turnTotalTokens: 1290303,
           },
         })
+        expect(received.at(-1)?.update.cachedReadTokens).toBeUndefined()
+        expect((received.at(-1)?.update._meta as Record<string, unknown> | undefined)?.cachedReadTokens).toBeUndefined()
+
+        // 5c. Even a streaming context_usage with cumulative cachedReadTokens > used is sanitized out.
+        received.length = 0
+        emitSessionUpdate({
+          sessionId: 's-bridge',
+          update: { sessionUpdate: 'context_usage', usedTokens: 45000, maxTokens: 200000, cachedReadTokens: 450000 },
+        })
+        expect(received.at(-1)?.update).toMatchObject({
+          sessionUpdate: 'usage_update',
+          used: 45000,
+          size: 200000,
+        })
+        expect(received.at(-1)?.update.cachedReadTokens).toBeUndefined()
 
         // 5b. Even without prior streaming usage_update, cumulative PromptResponse.usage exceeding known window size
         // must not overwrite context occupancy as a fake >100% fill.
@@ -510,5 +550,40 @@ describe('ACP Wave 1 dialect wiring', () => {
 
       releaseAcpSession(sessionId)
     })
+  })
+
+  it('autoApproveAllTools 开启时 handlePermissionRequest 无需审批桥接直接放行（优先 allow_once）', async () => {
+    expect(
+      pickAutoApproveOptionId([
+        { optionId: 'deny', kind: 'reject_once' },
+        { optionId: 'always', kind: 'allow_always' },
+        { optionId: 'once', kind: 'allow_once' },
+      ]),
+    ).toBe('once')
+    expect(
+      pickAutoApproveOptionId([
+        { id: 'always-id', kind: 'allow_always' },
+        { id: 'deny-id', kind: 'reject_once' },
+      ]),
+    ).toBe('always-id')
+
+    const scope = getAcpContext('auto-approve-test')
+    try {
+      await runInAcpContext(scope, async () => {
+        const state = getAcpState(scope)
+        state.permissionBridge = null
+        state.autoApproveAllTools = true
+        const outcome = await handlePermissionRequest('sess-auto', {
+          toolCall: { title: 'Run shell command' },
+          options: [
+            { optionId: 'opt-reject', kind: 'reject_once' },
+            { optionId: 'opt-allow', kind: 'allow_once' },
+          ],
+        })
+        expect(outcome).toEqual({ outcome: 'selected', optionId: 'opt-allow' })
+      })
+    } finally {
+      forgetAcpContext(scope)
+    }
   })
 })

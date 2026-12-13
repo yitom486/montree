@@ -3,7 +3,7 @@ import { act, createElement, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AgentMessageList, formatUsageText } from './AgentMessageList'
+import { AgentMessageList, collectSupersededFailedToolIds, formatUsageText } from './AgentMessageList'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
 import { getOwnedUiContextPrompt, updateOwnedChatThreadMessages } from '@/lib/agent/chat-session-authority'
 import { getOwnedChatSessionStore, resetOwnedChatSessionStoreForTests } from '@/lib/agent/chat-session-owner'
@@ -369,5 +369,25 @@ describe('formatUsageText 用量后缀', () => {
       '已用 8.3k tokens · 思考 2.0k · 缓存命中 4.5k',
     )
     expect(formatUsageText({ used: 8281, cachedReadTokens: 0 })).toBe('已用 8.3k tokens')
+  })
+})
+
+describe('collectSupersededFailedToolIds 收拢已过时失败工具卡', () => {
+  it('同回合后续已有新工具、助手正文或新一轮用户对话时自动收拢失败工具；待审批或末端阻塞失败保留', () => {
+    const msgs = [
+      { id: 'u1', role: 'user', text: '第一轮', createdAt: 1 },
+      { id: 't-fail-1', role: 'tool', toolCallId: 'tc-1', toolTitle: 'montree_read', toolStatus: 'failed', text: '读取失败', createdAt: 2 },
+      { id: 't-ok-2', role: 'tool', toolCallId: 'tc-2', toolTitle: 'montree_read', toolStatus: 'completed', text: 'ok', createdAt: 3 },
+      { id: 'a1', role: 'agent', text: '已找到答案', createdAt: 4 },
+      { id: 'u2', role: 'user', text: '第二轮', createdAt: 5 },
+      { id: 't-fail-pending', role: 'tool', toolCallId: 'tc-pending', toolTitle: 'run_cmd', toolStatus: 'failed', text: '等待审批', createdAt: 6 },
+      { id: 't-fail-tail', role: 'tool', toolCallId: 'tc-tail', toolTitle: 'montree_edit', toolStatus: 'failed', text: '末端阻塞失败', createdAt: 7 },
+    ] as AcpChatMessage[]
+
+    const superseded = collectSupersededFailedToolIds(msgs, 'tc-pending')
+    expect(superseded.has('t-fail-1')).toBe(true)
+    // 待审批与当前末端阻塞失败保留
+    expect(superseded.has('t-fail-pending')).toBe(false)
+    expect(superseded.has('t-fail-tail')).toBe(false)
   })
 })

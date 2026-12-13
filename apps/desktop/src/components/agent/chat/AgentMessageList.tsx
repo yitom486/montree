@@ -77,6 +77,34 @@ export function formatUsageText(usage: {
   return parts.join(' · ')
 }
 
+/**
+ * 识别已被后续步骤、助手回复或新一轮对话覆盖的失败工具消息 ID：
+ * 这类过程级调用错误不再作为独立大红卡长期挂在主时间线上抢占视觉（工作记录副标题仍保留真实失败计数），
+ * 仅保留当前仍待审批、含未处理批注提议、或仍处于最新阻塞末端的失败工具卡。
+ */
+export function collectSupersededFailedToolIds(
+  messages: readonly AcpChatMessage[],
+  pendingToolCallId?: string | null,
+): Set<string> {
+  const supersededIds = new Set<string>()
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i]!
+    if (msg.role !== 'tool' || msg.toolStatus !== 'failed') continue
+    if (pendingToolCallId && msg.toolCallId === pendingToolCallId) continue
+    if (msg.markProposal && msg.markProposalStatus !== 'dismissed') continue
+    const hasLaterProgress = messages.slice(i + 1).some(
+      (later) =>
+        later.role === 'user' ||
+        later.role === 'tool' ||
+        (later.role === 'agent' && later.text.trim().length > 0),
+    )
+    if (hasLaterProgress) {
+      supersededIds.add(msg.id)
+    }
+  }
+  return supersededIds
+}
+
 interface AgentMessageListProps {
   bottomRef: RefObject<HTMLDivElement | null>
   messagesRef: RefObject<HTMLDivElement | null>
@@ -122,6 +150,10 @@ const ThreadMessageList = memo(function ThreadMessageList({
   const messages = useAcpActiveMessages()
   const displayMessages = useMemo(() => formatDisplayChatMessages(messages), [messages])
   const pendingPermission = useAcpPendingPermission()
+  const supersededFailedToolIds = useMemo(
+    () => collectSupersededFailedToolIds(displayMessages, pendingPermission?.toolCallId ?? null),
+    [displayMessages, pendingPermission?.toolCallId],
+  )
   const permissionQueueState = useAcpPendingPermissionQueue()
   const selectedRuntimeId = useAcpUiStore((s) => s.selectedRuntimeId)
   const stepPendingPermission = useAcpUiStore((s) => s.stepPendingPermission)
@@ -220,6 +252,9 @@ const ThreadMessageList = memo(function ThreadMessageList({
 
   const renderToolOverride = useCallback(
     (rawMessage: AcpChatMessage, { approvalSlot }: { approvalSlot: ReactNode }) => {
+      if (supersededFailedToolIds.has(rawMessage.id)) {
+        return <></>
+      }
       if (!rawMessage.markProposal || rawMessage.markProposalStatus === 'dismissed') return null
       return (
         <>
@@ -234,7 +269,7 @@ const ThreadMessageList = memo(function ThreadMessageList({
         </>
       )
     },
-    [adoptMarkProposal, handleResolvedProposal, markProposalError],
+    [adoptMarkProposal, handleResolvedProposal, markProposalError, supersededFailedToolIds],
   )
 
   const renderToolFailureGuide = useCallback(

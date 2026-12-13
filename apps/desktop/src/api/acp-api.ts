@@ -65,6 +65,7 @@ export type AcpConnectPayloadWithCodeMode = AcpConnectPayload & {
   mcpCodeMode?: MontreeMcpCodeMode
   generativeUiEnabled?: boolean
   antigravityTrustMontreeMcp?: boolean
+  autoApproveAllTools?: boolean
 }
 export type AcpConnectResultWithCodeMode = AcpConnectResult & {
   runtimeCommand?: string
@@ -482,6 +483,13 @@ export const acpApi = {
       return err({ code: 'API_UNAVAILABLE', message: 'ACP MCP 审批设置接口未就绪，请重启应用' })
     }
     return window.montreeAcpV1.setAntigravityMcpWriteTrust(enabled)
+  },
+
+  async setAutoApproveAllTools(enabled: boolean): Promise<Result<void, AppError>> {
+    if (typeof window === 'undefined' || !window.montreeAcpV1?.setAutoApproveAllTools) {
+      return err({ code: 'API_UNAVAILABLE', message: 'ACP 全自动审批接口未就绪，请重启应用' })
+    }
+    return window.montreeAcpV1.setAutoApproveAllTools(enabled)
   },
 
   async setMcpCodeMode(mode: MontreeMcpCodeMode): Promise<Result<{ notified: number }, AppError>> {

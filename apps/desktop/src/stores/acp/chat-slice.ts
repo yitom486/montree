@@ -660,6 +660,8 @@ export const createChatSlice: StateCreator<
       delete chatScrollByThread[threadId]
       const nextPromptingByThread = { ...s.promptingByThread }
       delete nextPromptingByThread[threadId]
+      const nextQueuedPromptsByThread = { ...(s.queuedPromptsByThread ?? {}) }
+      delete nextQueuedPromptsByThread[threadId]
       const nextPermissionQueues = { ...(s.pendingPermissionQueuesByThread ?? {}) }
       delete nextPermissionQueues[threadId]
       const nextPermissionIndices = { ...(s.activePermissionIndexByThread ?? {}) }
@@ -682,6 +684,7 @@ export const createChatSlice: StateCreator<
           threads,
           activeThreadId: fresh.id,
           promptingByThread: nextPromptingByThread,
+          queuedPromptsByThread: nextQueuedPromptsByThread,
           prompting: false,
           ...buildPermissionProjections(
             nextPermissionQueues,
@@ -700,6 +703,7 @@ export const createChatSlice: StateCreator<
         threads,
         activeThreadId,
         promptingByThread: nextPromptingByThread,
+        queuedPromptsByThread: nextQueuedPromptsByThread,
         prompting: Boolean(nextPromptingByThread[activeThreadId]),
         ...buildPermissionProjections(
           nextPermissionQueues,

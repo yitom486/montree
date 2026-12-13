@@ -39,6 +39,7 @@ vi.mock('../services/acp/acp-connection', async (importOriginal) => {
     logoutAcp: mocks.logout,
     detachSdkStreamNow: actual.detachSdkStreamNow,
     setAntigravityTrustMontreeWrites: actual.setAntigravityTrustMontreeWrites,
+    setAcpAutoApproveAllTools: actual.setAcpAutoApproveAllTools,
     setAcpMcpCodeMode: actual.setAcpMcpCodeMode,
     setAcpMcpDocumentProfile: actual.setAcpMcpDocumentProfile,
     setAcpGenerativeUiEnabled: actual.setAcpGenerativeUiEnabled,
@@ -355,6 +356,9 @@ describe('window-owned ACP IPC', () => {
     expect((await invoke(a, ACP_V1_IPC.setAntigravityMcpWriteTrust, true)).ok).toBe(true)
     expect(withAcpWindow(a.webContents, () => acpState.antigravityTrustMontreeWrites)).toBe(true)
     expect(withAcpWindow(b.webContents, () => acpState.antigravityTrustMontreeWrites)).toBe(false)
+    expect((await invoke(a, ACP_V1_IPC.setAutoApproveAllTools, true)).ok).toBe(true)
+    expect(withAcpWindow(a.webContents, () => acpState.autoApproveAllTools)).toBe(true)
+    expect(withAcpWindow(b.webContents, () => acpState.autoApproveAllTools)).toBe(false)
     expect((await invoke(a, ACP_V1_IPC.setMcpCodeMode, 'full')).ok).toBe(true)
     expect(withAcpWindow(a.webContents, () => acpState.mcpCodeMode)).toBe('full')
     expect(withAcpWindow(b.webContents, () => acpState.mcpCodeMode)).toBe('read-only')

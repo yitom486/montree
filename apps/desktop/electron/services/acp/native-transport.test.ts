@@ -565,7 +565,8 @@ describe('Wave 2: @yitom/acp-client plugin.transport 原生运行时接线', () 
               used: 1500,
               size: 200_000,
               _meta: expect.objectContaining({
-                inputTokens: 1200,
+                promptTokens: 1200,
+                inputTokens: 300,
                 outputTokens: 300,
                 cachedReadTokens: 900,
               }),

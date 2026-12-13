@@ -272,6 +272,7 @@ function buildPermissionHandler(antigravity: boolean, gen: number) {
     }
     const permSessionId = payload.sessionId
     if (
+      !acpState.autoApproveAllTools &&
       antigravity &&
       effectiveNormalized?.nonAutoApprovable !== true &&
       !effectiveNormalized?.securityWarning &&
@@ -568,11 +569,18 @@ type ConnectPayload = {
   generativeUiEnabled?: boolean
   /** Antigravity 下是否同时放行 Montree 写入类 MCP 工具（只读默认免确认）。 */
   antigravityTrustMontreeMcp?: boolean
+  /** 客户端全自动审批模式：对任意运行时的全部工具与终端审批请求自动放行（默认关闭）。 */
+  autoApproveAllTools?: boolean
 }
 
 /** 运行中热更新 Antigravity 写入类 MCP 工具免确认开关（无需重启 Agent 进程）。 */
 export function setAntigravityTrustMontreeWrites(enabled: boolean): void {
   acpState.antigravityTrustMontreeWrites = enabled === true
+}
+
+/** 运行中热更新全运行时「全自动审批」开关（即时生效，无需重启 Agent 进程）。 */
+export function setAcpAutoApproveAllTools(enabled: boolean): void {
+  acpState.autoApproveAllTools = enabled === true
 }
 
 /** 运行中热更新 Montree MCP Code Mode 并通过 MCP 2.0 通知已连接客户端刷新工具目录。 */
@@ -812,6 +820,9 @@ async function connectAcpAttempt(
     acpState.pendingCodeMode === nextCodeMode
   if (canReuseLiveTransport) {
     acpState.antigravityTrustMontreeWrites = payload.antigravityTrustMontreeMcp === true
+    if (typeof payload.autoApproveAllTools === 'boolean') {
+      acpState.autoApproveAllTools = payload.autoApproveAllTools
+    }
     acpState.pendingResumeSessionId = payload.resumeSessionId?.trim() || null
     acpState.pendingRecoverToolCallIds = (payload.recoverToolCallIds ?? [])
       .filter((id) => typeof id === 'string' && id.length <= 120)
@@ -868,6 +879,9 @@ async function connectAcpAttempt(
   acpState.mcpCodeMode = normalizeMontreeMcpCodeMode(payload.mcpCodeMode)
   acpState.generativeUiEnabled = normalizeMontreeGenerativeUiEnabled(payload.generativeUiEnabled)
   acpState.antigravityTrustMontreeWrites = payload.antigravityTrustMontreeMcp === true
+  if (typeof payload.autoApproveAllTools === 'boolean') {
+    acpState.autoApproveAllTools = payload.autoApproveAllTools
+  }
   acpState.pendingResumeSessionId = payload.resumeSessionId?.trim() || null
   acpState.pendingRecoverToolCallIds = (payload.recoverToolCallIds ?? []).filter(id => typeof id === 'string' && id.length <= 120).slice(-20)
   // 空线程提示直达 openSessionAfterAuth 的 arm 决策（缺省 null = 未知，按非空照常压制）

@@ -2,7 +2,7 @@
 import { PromptInput, PromptInputTextarea, PromptInputFooter, PromptInputSubmit, PromptInputAttachmentBridge, PromptInputAttachments, PromptInputAttachment } from '@/components/ai-elements/prompt-input'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useChatComposerController } from '@yitom/chat-ui'
-import { useAcpUiStore } from '@/stores/acp-ui-store'
+import { useAcpUiStore, type AcpQueuedPrompt } from '@/stores/acp-ui-store'
 import { fileApi } from '@/api/file-api'
 import { getDroppedFilePath } from '@/api/file-drop-api'
 import { extractClipboardImage } from '@/lib/editor/codemirror-paste-image'
@@ -31,7 +31,7 @@ import { cn } from '@/lib/utils'
 import { isOk } from '@montree/contracts'
 import type { AcpContentBlock, AcpPromptCapabilities } from '@yitom/contracts'
 import { toast } from 'sonner'
-import { ArrowUp, CornerDownLeft, Loader2, Square } from 'lucide-react'
+import { ArrowUp, CornerDownLeft, ListPlus, Loader2, Pencil, Square, X, Zap } from 'lucide-react'
 import { AgentContextMenu } from '@/components/agent/chat/AgentContextMenu'
 import type { AcpAvailableCommandItem } from '../../../contracts/acp'
 import {
@@ -50,13 +50,21 @@ interface AgentComposerProps {
   disabled: boolean
   prompting: boolean
   canSteer?: boolean
+  canQueue?: boolean
+  canInterruptSteer?: boolean
   workspaceRoot?: string
   promptCapabilities: AcpPromptCapabilities
   availableCommands?: readonly AcpAvailableCommandItem[]
+  queuedPrompts?: readonly AcpQueuedPrompt[]
   draft: string
   onDraftChange: (value: string) => void
   onSubmit: (payload: AgentComposerSubmitPayload) => void
   onSteer?: (payload: AgentComposerSubmitPayload) => boolean | void | Promise<boolean | void>
+  onQueue?: (payload: AgentComposerSubmitPayload) => boolean | void
+  onPromoteQueued?: (id: string) => boolean | void | Promise<boolean | void>
+  onEditQueued?: (id: string) => void
+  onRemoveQueued?: (id: string) => void
+  onClearQueued?: () => void
   onCancel: () => void
   toolbarStart: ReactNode
 }
@@ -65,13 +73,21 @@ export function AgentComposer({
   disabled,
   prompting,
   canSteer = false,
+  canQueue = false,
+  canInterruptSteer = false,
   workspaceRoot,
   promptCapabilities,
   availableCommands = [],
+  queuedPrompts = [],
   draft,
   onDraftChange,
   onSubmit,
   onSteer,
+  onQueue,
+  onPromoteQueued,
+  onEditQueued,
+  onRemoveQueued,
+  onClearQueued,
   onCancel,
   toolbarStart,
 }: AgentComposerProps) {
@@ -122,13 +138,57 @@ export function AgentComposer({
     promptCapabilities,
   ])
 
+  const hasDraftContent = draft.trim().length > 0 || attachments.length > 0
+
   const hasSteerableDraft =
     prompting &&
     canSteer &&
     !disabled &&
     !steering &&
     Boolean(onSteer) &&
-    (draft.trim().length > 0 || attachments.length > 0)
+    hasDraftContent
+
+  const hasInterruptSteerableDraft =
+    prompting &&
+    !canSteer &&
+    canInterruptSteer &&
+    !disabled &&
+    !steering &&
+    Boolean(onSteer) &&
+    hasDraftContent
+
+  const hasQueueableDraft =
+    prompting &&
+    canQueue &&
+    !disabled &&
+    !steering &&
+    Boolean(onQueue) &&
+    hasDraftContent
+
+  const submitQueue = useCallback(() => {
+    if (!onQueue || disabled || steeringRef.current) return false
+    const submittedDraft = draft
+    const submittedAttachments = attachments
+    const prompt = buildAcpPromptBlocks({
+      text: submittedDraft,
+      attachments: submittedAttachments,
+      promptCapabilities,
+    })
+    if (prompt.length === 0) return false
+    const result = onQueue({
+      text: submittedDraft.trim(),
+      prompt,
+      messageAttachments: submittedAttachments.map(attachmentToMessageMeta),
+    })
+    if (result !== false) {
+      if (draftRef.current === submittedDraft) onDraftChange('')
+      if (submittedAttachments.length > 0) {
+        const ids = new Set(submittedAttachments.map((a) => a.id))
+        setAttachments((prev) => prev.filter((a) => !ids.has(a.id)))
+      }
+    }
+    return result !== false
+  }, [attachments, disabled, draft, onDraftChange, onQueue, promptCapabilities])
 
   const submitSteer = useCallback(() => {
     if (!onSteer || disabled || steeringRef.current) return false
@@ -465,6 +525,104 @@ export function AgentComposer({
 
 
   return (
+    <div className="space-y-1.5">
+      {queuedPrompts.length > 0 ? (
+        <div
+          data-slot="agent-queued-prompts"
+          aria-label="待发送队列"
+          className="rounded-xl border border-border/70 bg-muted/30 px-2.5 py-1.5 text-[11px]"
+        >
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+            <span className="flex items-center gap-1.5 font-medium text-foreground/85">
+              <span>待发送队列（{queuedPrompts.length}）</span>
+              <span className="font-normal text-muted-foreground">
+                {prompting ? '当前回复结束后自动发送' : '已暂停 · 可手动发送'}
+              </span>
+            </span>
+            {queuedPrompts.length > 1 && onClearQueued ? (
+              <button
+                type="button"
+                onClick={onClearQueued}
+                className="cursor-pointer rounded px-1 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                清空
+              </button>
+            ) : null}
+          </div>
+          <div className="max-h-32 space-y-1 overflow-y-auto">
+            {queuedPrompts.map((item, idx) => {
+              const preview =
+                item.text.trim() ||
+                (item.messageAttachments.length > 0
+                  ? `[${item.messageAttachments.length} 个附件]`
+                  : '（空消息）')
+              const promoteTitle = prompting
+                ? canSteer
+                  ? '立即插队：从队列摘出并注入当前回合'
+                  : '立即插队：从队列摘出、打断当前回合并立即发送'
+                : '立即发送此排队消息'
+              return (
+                <div
+                  key={item.id}
+                  data-queued-id={item.id}
+                  className="flex items-center justify-between gap-1.5 rounded-lg border border-border/50 bg-background/80 px-2 py-1"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      #{idx + 1}
+                    </span>
+                    <span className="truncate text-[11px] text-foreground" title={preview}>
+                      {preview}
+                    </span>
+                    {item.text.trim() && item.messageAttachments.length > 0 ? (
+                      <span className="shrink-0 rounded bg-muted px-1 py-0.2 text-[9.5px] text-muted-foreground">
+                        +{item.messageAttachments.length} 附件
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {onPromoteQueued ? (
+                      <button
+                        type="button"
+                        disabled={disabled || steering}
+                        aria-label={prompting ? '插队此消息' : '立即发送此消息'}
+                        title={promoteTitle}
+                        onClick={() => void onPromoteQueued(item.id)}
+                        className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-primary transition-colors hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-40"
+                      >
+                        <Zap className="size-2.5" />
+                        <span>{prompting ? '插队' : '发送'}</span>
+                      </button>
+                    ) : null}
+                    {onEditQueued ? (
+                      <button
+                        type="button"
+                        aria-label="编辑排队消息"
+                        title="退回输入框编辑"
+                        onClick={() => onEditQueued(item.id)}
+                        className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Pencil className="size-2.5" />
+                      </button>
+                    ) : null}
+                    {onRemoveQueued ? (
+                      <button
+                        type="button"
+                        aria-label="移除排队消息"
+                        title="从队列移除"
+                        onClick={() => onRemoveQueued(item.id)}
+                        className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ) : null}
     <AgentContextMenu textareaRef={textareaRef} onDraftChange={onDraftChange}>
     <PromptInput onSubmit={() => { submit() }}
       data-slot="agent-composer"
@@ -572,10 +730,26 @@ export function AgentComposer({
         onKeyDownCapture={(e) => {
           if (e.nativeEvent.isComposing) return
           if (!slashMenuOpen) {
-            if (e.key === 'Enter' && !e.shiftKey && hasSteerableDraft) {
-              e.preventDefault()
-              e.stopPropagation()
-              submitSteer()
+            if (e.key === 'Enter' && !e.shiftKey) {
+              if (hasSteerableDraft) {
+                if ((e.altKey || e.ctrlKey || e.metaKey) && hasQueueableDraft) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  submitQueue()
+                } else {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  submitSteer()
+                }
+              } else if (hasInterruptSteerableDraft && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault()
+                e.stopPropagation()
+                submitSteer()
+              } else if (hasQueueableDraft) {
+                e.preventDefault()
+                e.stopPropagation()
+                submitQueue()
+              }
             }
             return
           }
@@ -614,12 +788,16 @@ export function AgentComposer({
           disabled
             ? '暂不可发送（等待连接或认证完成）'
             : prompting && canSteer
-              ? '正在回复中… 输入内容按 Enter 可中途补充引导，或点击右侧停止'
-              : workspaceRoot?.trim()
-                ? availableCommands.length > 0
-                  ? '发送消息… 输入 / 查看命令，可拖入文件或粘贴图片'
-                  : '发送消息… 可拖入文件或粘贴图片'
-                : '发送消息… 可直接提问当前网页'
+              ? canQueue
+                ? '正在回复中… Enter 中途引导，Alt+Enter 排队发送，或点击右侧停止'
+                : '正在回复中… 输入内容按 Enter 可中途补充引导，或点击右侧停止'
+              : prompting && canQueue
+                ? '正在回复中… Enter 加入排队，Ctrl+Enter 立即插队，或点击右侧停止'
+                : workspaceRoot?.trim()
+                  ? availableCommands.length > 0
+                    ? '发送消息… 输入 / 查看命令，可拖入文件或粘贴图片'
+                    : '发送消息… 可拖入文件或粘贴图片'
+                  : '发送消息… 可直接提问当前网页'
         }
         value={draft}
         disabled={disabled}
@@ -639,6 +817,17 @@ export function AgentComposer({
         {/* 控件不可溢出到发送按钮上（Windows 1x 窄聊天栏时下拉触发器曾盖住发送键） */}
         <div data-slot="agent-composer-controls" className="flex min-w-0 flex-wrap items-center gap-1 overflow-hidden">{toolbarStart}</div>
         <div className="flex items-center gap-1 self-end">
+          {hasQueueableDraft ? (
+            <button
+              type="button"
+              aria-label="排队发送"
+              title={canSteer ? '加入待发送队列 (Alt+Enter)' : '加入待发送队列 (Enter)'}
+              onClick={submitQueue}
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground transition-all active:scale-95 motion-reduce:active:scale-100 hover:bg-muted hover:text-foreground"
+            >
+              <ListPlus className="size-3.5" />
+            </button>
+          ) : null}
           {hasSteerableDraft ? (
             <button
               type="button"
@@ -648,6 +837,16 @@ export function AgentComposer({
               className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border/70 bg-background text-foreground transition-all active:scale-95 motion-reduce:active:scale-100 hover:bg-muted"
             >
               <CornerDownLeft className="size-3.5" />
+            </button>
+          ) : hasInterruptSteerableDraft ? (
+            <button
+              type="button"
+              aria-label="插队发送"
+              title="打断当前回合并立即插队发送 (Ctrl+Enter)"
+              onClick={submitSteer}
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary transition-all active:scale-95 motion-reduce:active:scale-100 hover:bg-primary/20"
+            >
+              <Zap className="size-3.5" />
             </button>
           ) : null}
           <PromptInputSubmit
@@ -683,5 +882,6 @@ export function AgentComposer({
       </PromptInputAttachmentBridge>
     </PromptInput>
     </AgentContextMenu>
+    </div>
   )
 }

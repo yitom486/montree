@@ -31,6 +31,7 @@ import {
   type AcpCompactionState,
   type AcpPendingPermission,
   type AcpProviderNoticeState,
+  type AcpQueuedPrompt,
   type AcpRuntimeSessionView,
   type AcpSubagentState,
   type AcpUiStore,
@@ -72,6 +73,7 @@ export interface SessionSlice {
   selectedRuntimeId: string
   runtimeStates: Record<string, AcpRuntimeSessionView>
   promptingByThread: Record<string, boolean>
+  queuedPromptsByThread: Record<string, AcpQueuedPrompt[]>
   lastSeenSeqBySession: Record<string, number>
   status: AcpConnectionStatus
   sessionId: string | null
@@ -104,6 +106,7 @@ export interface SessionSlice {
   /** 是否开启通用生成式 UI（持久化，默认开启）。 */
   generativeUiEnabled: boolean
   antigravityTrustMontreeMcp: boolean
+  autoApproveAllTools: boolean
   preferCodexAcpBridge: boolean
   runtimeSelectionExplicit: boolean
   preferredConfigByRuntime: AcpPreferredConfigMap
@@ -178,7 +181,16 @@ export interface SessionSlice {
   setMcpCodeMode: (mode: MontreeMcpCodeMode) => void
   setGenerativeUiEnabled: (enabled: boolean) => void
   setAntigravityTrustMontreeMcp: (enabled: boolean) => void
+  setAutoApproveAllTools: (enabled: boolean) => void
   setPrompting: (prompting: boolean, threadId?: string) => void
+  enqueuePrompt: (
+    item: Omit<AcpQueuedPrompt, 'id' | 'queuedAt'>,
+    threadId?: string,
+  ) => AcpQueuedPrompt
+  prependQueuedPrompt: (item: AcpQueuedPrompt, threadId?: string) => void
+  removeQueuedPrompt: (id: string, threadId?: string) => AcpQueuedPrompt | null
+  shiftQueuedPrompt: (threadId?: string) => AcpQueuedPrompt | null
+  clearQueuedPrompts: (threadId?: string) => void
   setModelCatalog: (runtimeId: string, catalog: string[] | null) => void
   rememberConfigPreference: (
     runtimeId: string,
@@ -206,6 +218,7 @@ export const createSessionSlice: StateCreator<
   selectedRuntimeId: DEFAULT_ACP_RUNTIME_ID,
   runtimeStates: {},
   promptingByThread: {},
+  queuedPromptsByThread: {},
   lastSeenSeqBySession: readPersistedSessionSeqMap(appApi.getWindowScopeId()),
   status: 'disconnected',
   sessionId: null,
@@ -234,6 +247,7 @@ export const createSessionSlice: StateCreator<
   mcpCodeMode: DEFAULT_MONTREE_MCP_CODE_MODE,
   generativeUiEnabled: DEFAULT_MONTREE_GENERATIVE_UI_ENABLED,
   antigravityTrustMontreeMcp: false,
+  autoApproveAllTools: false,
   preferCodexAcpBridge: false,
   runtimeSelectionExplicit: false,
   preferredConfigByRuntime: {},
@@ -779,6 +793,7 @@ export const createSessionSlice: StateCreator<
   setMcpCodeMode: (mode) => set({ mcpCodeMode: normalizeMontreeMcpCodeMode(mode) }),
   setGenerativeUiEnabled: (enabled) => set({ generativeUiEnabled: normalizeMontreeGenerativeUiEnabled(enabled) }),
   setAntigravityTrustMontreeMcp: (enabled) => set({ antigravityTrustMontreeMcp: enabled }),
+  setAutoApproveAllTools: (enabled) => set({ autoApproveAllTools: enabled }),
   setPrompting: (prompting, threadId) =>
     set((s) => {
       const tid = threadId ?? s.activeThreadId
@@ -792,6 +807,68 @@ export const createSessionSlice: StateCreator<
         promptingByThread: nextMap,
         ...(tid === s.activeThreadId ? { prompting } : {}),
       }
+    }),
+  enqueuePrompt: (item, threadId) => {
+    const tid = threadId ?? get().activeThreadId
+    const entry: AcpQueuedPrompt = {
+      ...item,
+      id: `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      queuedAt: Date.now(),
+    }
+    set((s) => ({
+      queuedPromptsByThread: {
+        ...s.queuedPromptsByThread,
+        [tid]: [...(s.queuedPromptsByThread[tid] ?? []), entry],
+      },
+    }))
+    return entry
+  },
+  prependQueuedPrompt: (item, threadId) =>
+    set((s) => {
+      const tid = threadId ?? s.activeThreadId
+      const existing = s.queuedPromptsByThread[tid] ?? []
+      if (existing.some((q) => q.id === item.id)) return s
+      return {
+        queuedPromptsByThread: {
+          ...s.queuedPromptsByThread,
+          [tid]: [item, ...existing],
+        },
+      }
+    }),
+  removeQueuedPrompt: (id, threadId) => {
+    const tid = threadId ?? get().activeThreadId
+    const current = get().queuedPromptsByThread[tid] ?? []
+    const found = current.find((q) => q.id === id) ?? null
+    if (!found) return null
+    set((s) => {
+      const nextList = (s.queuedPromptsByThread[tid] ?? []).filter((q) => q.id !== id)
+      const nextMap = { ...s.queuedPromptsByThread }
+      if (nextList.length > 0) nextMap[tid] = nextList
+      else delete nextMap[tid]
+      return { queuedPromptsByThread: nextMap }
+    })
+    return found
+  },
+  shiftQueuedPrompt: (threadId) => {
+    const tid = threadId ?? get().activeThreadId
+    const current = get().queuedPromptsByThread[tid] ?? []
+    if (current.length === 0) return null
+    const [head, ...rest] = current
+    set((s) => {
+      const nextMap = { ...s.queuedPromptsByThread }
+      if (rest.length > 0) nextMap[tid] = rest
+      else delete nextMap[tid]
+      return { queuedPromptsByThread: nextMap }
+    })
+    return head ?? null
+  },
+  clearQueuedPrompts: (threadId) =>
+    set((s) => {
+      const tid = threadId ?? s.activeThreadId
+      if (!(tid in s.queuedPromptsByThread)) return s
+      const nextMap = { ...s.queuedPromptsByThread }
+      delete nextMap[tid]
+      return { queuedPromptsByThread: nextMap }
     }),
   setModelCatalog: (runtimeId, catalog) =>
     set((s) => {

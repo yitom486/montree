@@ -24,7 +24,7 @@
     "@firecrawl/pdf-inspector-win32-x64-msvc": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-win32-x64-msvc-1.18.0.tgz",
     "@firecrawl/pdf-inspector-darwin-arm64": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-darwin-arm64-1.18.0.tgz",
     "@firecrawl/pdf-inspector-linux-x64-gnu": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-linux-x64-gnu-1.18.0.tgz",
-    "@yitom/acp-client": "0.4.7"
+    "@yitom/acp-client": "0.4.8"
   },
   "scripts": {
     "dev": "electron-vite dev --config apps/desktop/electron.vite.config.ts",
@@ -88,7 +88,7 @@
     "@vscode/markdown-it-katex": "^1.1.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
-    "@yitom/acp-client": "0.4.7",
+    "@yitom/acp-client": "0.4.8",
     "@yitom/chat": "0.5.0",
     "@yitom/chat-core": "0.5.0",
     "@yitom/chat-session": "0.5.0",

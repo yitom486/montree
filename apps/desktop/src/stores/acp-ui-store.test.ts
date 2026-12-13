@@ -1380,4 +1380,38 @@ describe('C1 协议适配分发（同一事件只应用一次、各状态不串�
     expect(forked.messages.some((m) => m.text === '第一问')).toBe(true)
     expect(forked.messages.some((m) => m.text === '第二问')).toBe(false)
   })
+
+  it('按线程维护待发送排队队列（FIFO 出队、任意摘除、失败回填队首、删线程清理）', () => {
+    const store = useAcpUiStore.getState()
+    const tid = store.activeThreadId
+
+    const first = store.enqueuePrompt(
+      { text: '第一条', prompt: [{ type: 'text', text: '第一条' }], messageAttachments: [] },
+      tid,
+    )
+    const second = store.enqueuePrompt(
+      { text: '第二条', prompt: [{ type: 'text', text: '第二条' }], messageAttachments: [] },
+      tid,
+    )
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]).toHaveLength(2)
+
+    // 任意摘除（排队后再插队）
+    const removed = store.removeQueuedPrompt(second.id, tid)
+    expect(removed?.text).toBe('第二条')
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]?.map((q) => q.id)).toEqual([first.id])
+
+    // 插队失败回填队首
+    store.prependQueuedPrompt(removed!, tid)
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]?.map((q) => q.id)).toEqual([second.id, first.id])
+
+    // FIFO 出队
+    expect(store.shiftQueuedPrompt(tid)?.id).toBe(second.id)
+    expect(store.shiftQueuedPrompt(tid)?.id).toBe(first.id)
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]).toBeUndefined()
+
+    // 删除线程时一并清理队列
+    store.enqueuePrompt({ text: '待删', prompt: [{ type: 'text', text: '待删' }], messageAttachments: [] }, tid)
+    store.deleteThread(tid)
+    expect(useAcpUiStore.getState().queuedPromptsByThread[tid]).toBeUndefined()
+  })
 })

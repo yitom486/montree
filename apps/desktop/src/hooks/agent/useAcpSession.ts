@@ -469,6 +469,7 @@ export function useAcpSession(workspaceRoot?: string) {
       mcpCodeMode: activeMcpCodeMode(),
       generativeUiEnabled: activeGenerativeUiEnabled(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
+      autoApproveAllTools: useAcpUiStore.getState().autoApproveAllTools,
       recoverToolCallIds: presentRecoveryToolCallIds(targetThread?.messages ?? []),
     })
     // 滞后响应：连接期间同一运行时开启了新连接或已断开，一律丢弃
@@ -773,6 +774,7 @@ export function useAcpSession(workspaceRoot?: string) {
       mcpCodeMode: activeMcpCodeMode(),
       generativeUiEnabled: activeGenerativeUiEnabled(),
       antigravityTrustMontreeMcp: useAcpUiStore.getState().antigravityTrustMontreeMcp,
+      autoApproveAllTools: useAcpUiStore.getState().autoApproveAllTools,
       recoverToolCallIds: presentRecoveryToolCallIds(
         useAcpUiStore.getState().threads.find((t) => t.id === targetThreadId)?.messages ?? [],
       ),
@@ -934,23 +936,43 @@ export function useAcpSession(workspaceRoot?: string) {
     }
   }, [appendSystemMessage, setSession, syncAgentSessionToActiveThread, workspaceRoot])
 
+  const sendPromptRef = useRef<
+    (payload: {
+      text: string
+      prompt: AcpContentBlock[]
+      messageAttachments?: AcpMessageAttachment[]
+      threadId?: string
+    }) => Promise<void>
+  >(async () => undefined)
+  /** 用户手动点击「停止」或发起打断插队时，暂禁该线程当前收尾回合的自动出队，避免误发队列下一条。 */
+  const suppressAutoDrainByThreadRef = useRef<Set<string>>(new Set())
+
   const sendPrompt = useCallback(
     async (payload: {
       text: string
       prompt: AcpContentBlock[]
       messageAttachments?: AcpMessageAttachment[]
+      threadId?: string
     }) => {
       if (!payload.prompt.length) return
-      if (useAcpUiStore.getState().prompting) {
+      const targetThreadId = payload.threadId ?? useAcpUiStore.getState().activeThreadId
+      const isBackgroundThread = Boolean(payload.threadId && payload.threadId !== useAcpUiStore.getState().activeThreadId)
+      if (useAcpUiStore.getState().promptingByThread[targetThreadId]) {
         toast.info('上一轮还没结束，请稍候或取消后再发送')
         return
       }
-      const initial = captureAcpTurnIdentity()
+      suppressAutoDrainByThreadRef.current.delete(targetThreadId)
+      const initial = captureAcpTurnIdentity(targetThreadId)
       const controller = getAcpTurnController(initial.threadId)
       await controller.send({
         onBusy: () => toast.info('上一轮还没结束，请稍候或取消后再发送'),
         prepare: async () => {
-          if (!useAcpUiStore.getState().sessionId) {
+          const currentState = useAcpUiStore.getState()
+          const currentSid = isBackgroundThread
+            ? captureAcpTurnIdentity(initial.threadId).sessionId
+            : currentState.sessionId
+          if (!currentSid) {
+            if (isBackgroundThread) return null
             acpDevLog('sendPrompt: offline, auto-connect before send')
             const ok = await syncAgentSessionToActiveThread()
             if (!isAcpTurnRouteCurrent(initial)) return null
@@ -959,7 +981,7 @@ export function useAcpSession(workspaceRoot?: string) {
               return null
             }
           }
-          if (!isAcpTurnRouteCurrent(initial)) return null
+          if (isBackgroundThread ? !isAcpTurnTargetCurrent(initial) : !isAcpTurnRouteCurrent(initial)) return null
           const identity = captureAcpTurnIdentity(initial.threadId)
           if (!identity.sessionId) return null
           const keepIds =
@@ -1097,6 +1119,30 @@ export function useAcpSession(workspaceRoot?: string) {
               appendSystemMessage('回合结束：' + reason, tid)
             }
           }
+          // 回合自然结束（非取消、非拒绝、非失败且未被手动停止抑制）时，按 FIFO 自动发出队列下一条
+          const allowAutoDrain =
+            isOk(result) &&
+            result.value.stopReason !== 'cancelled' &&
+            result.value.stopReason !== 'refusal' &&
+            !suppressAutoDrainByThreadRef.current.has(tid) &&
+            isAcpTurnTargetCurrent(target.identity)
+          if (allowAutoDrain) {
+            const storeNow = useAcpUiStore.getState()
+            const runtimeStatus = getRuntimeSessionView(storeNow, target.identity.runtimeId).status
+            if (runtimeStatus === 'connected' && (storeNow.queuedPromptsByThread[tid]?.length ?? 0) > 0) {
+              const next = storeNow.shiftQueuedPrompt(tid)
+              if (next) {
+                queueMicrotask(() => {
+                  void sendPromptRef.current({
+                    text: next.text,
+                    prompt: next.prompt,
+                    messageAttachments: next.messageAttachments,
+                    threadId: tid,
+                  })
+                })
+              }
+            }
+          }
         },
         onError: (target, error) => {
           if (target ? !isAcpTurnTargetCurrent(target.identity) : !isAcpTurnRouteCurrent(initial)) {
@@ -1123,16 +1169,21 @@ export function useAcpSession(workspaceRoot?: string) {
     [appendSystemMessage, appendUserMessage, beginAgentReply, finishStreaming, setPrompting, setStatus, syncAgentSessionToActiveThread, flushBufferedChunks],
   )
 
-  /** 清空时间线等于重新开场：turn-context 与渲染速览计数一并归零 */
+  sendPromptRef.current = sendPrompt
+
+  /** 清空时间线等于重新开场：turn-context、待发队列与渲染速览计数一并归零 */
   const clearMessages = useCallback(() => {
-    resetTurnContextTracker(useAcpUiStore.getState().activeThreadId)
-    resetRenderHintRefresh(useAcpUiStore.getState().activeThreadId)
+    const tid = useAcpUiStore.getState().activeThreadId
+    resetTurnContextTracker(tid)
+    resetRenderHintRefresh(tid)
+    useAcpUiStore.getState().clearQueuedPrompts(tid)
     clearMessagesInStore()
   }, [clearMessagesInStore])
 
   const cancel = useCallback(async () => {
     const identity = captureAcpTurnIdentity()
     if (!identity.sessionId) return
+    suppressAutoDrainByThreadRef.current.add(identity.threadId)
     const controller = getAcpTurnController(identity.threadId)
     await controller.cancel({
       prepare: () => identity,
@@ -1190,7 +1241,11 @@ export function useAcpSession(workspaceRoot?: string) {
   )
 
   const steerPrompt = useCallback(
-    async (payload: { text: string; prompt: AcpContentBlock[] }): Promise<boolean> => {
+    async (payload: {
+      text: string
+      prompt: AcpContentBlock[]
+      messageAttachments?: AcpMessageAttachment[]
+    }): Promise<boolean> => {
       const state = useAcpUiStore.getState()
       const sid = state.sessionId
       const threadId = state.activeThreadId
@@ -1202,6 +1257,24 @@ export function useAcpSession(workspaceRoot?: string) {
       if (!state.prompting) {
         toast.error('当前没有进行中的回答，无需中途引导')
         return false
+      }
+      // 不支持原生 session/steer RPC 的运行时（steeringMode === 'queue'，如 Antigravity / OpenCode / Gemini）：
+      // 自动取消当前回合后立即发出该消息，提供跨运行时一致的「插队」体验。
+      if (state.steeringMode !== 'inject') {
+        suppressAutoDrainByThreadRef.current.add(threadId)
+        await cancel()
+        const after = useAcpUiStore.getState()
+        if (after.status !== 'connected' || after.activeThreadId !== threadId || after.promptingByThread[threadId]) {
+          return false
+        }
+        toast.success('已打断当前回合并立即插队发送')
+        void sendPromptRef.current({
+          text: payload.text,
+          prompt: payload.prompt,
+          messageAttachments: payload.messageAttachments,
+          threadId,
+        })
+        return true
       }
       const result = await acpApi.steerSession({ sessionId: sid, prompt: payload.prompt, runtimeId })
       if (!isOk(result)) {
@@ -1223,7 +1296,66 @@ export function useAcpSession(workspaceRoot?: string) {
       toast.success('已注入补充引导')
       return true
     },
+    [cancel],
+  )
+
+  const queuePrompt = useCallback(
+    (payload: {
+      text: string
+      prompt: AcpContentBlock[]
+      messageAttachments?: AcpMessageAttachment[]
+    }): boolean => {
+      if (!payload.prompt.length) return false
+      const state = useAcpUiStore.getState()
+      if (state.status !== 'connected' || !state.sessionId) {
+        toast.error('请先连接 Agent')
+        return false
+      }
+      state.enqueuePrompt(
+        {
+          text: payload.text,
+          prompt: payload.prompt,
+          messageAttachments: payload.messageAttachments ?? [],
+        },
+        state.activeThreadId,
+      )
+      return true
+    },
     [],
+  )
+
+  /** 排队后再插队：将队列中指定消息摘出并立即插队（回复中走 steerPrompt，暂停/空闲时直接发送）；失败则放回队首。 */
+  const promoteQueuedPrompt = useCallback(
+    async (queuedId: string): Promise<boolean> => {
+      const state = useAcpUiStore.getState()
+      const threadId = state.activeThreadId
+      const item = state.removeQueuedPrompt(queuedId, threadId)
+      if (!item) return false
+      if (state.prompting) {
+        const ok = await steerPrompt({
+          text: item.text,
+          prompt: item.prompt,
+          messageAttachments: item.messageAttachments,
+        })
+        if (!ok) {
+          useAcpUiStore.getState().prependQueuedPrompt(item, threadId)
+        }
+        return ok
+      }
+      if (state.status !== 'connected' || !state.sessionId) {
+        useAcpUiStore.getState().prependQueuedPrompt(item, threadId)
+        toast.error('请先连接 Agent')
+        return false
+      }
+      void sendPromptRef.current({
+        text: item.text,
+        prompt: item.prompt,
+        messageAttachments: item.messageAttachments,
+        threadId,
+      })
+      return true
+    },
+    [steerPrompt],
   )
 
   const compactSession = useCallback(
@@ -1396,6 +1528,8 @@ export function useAcpSession(workspaceRoot?: string) {
     syncAgentSessionToActiveThread,
     sendPrompt,
     steerPrompt,
+    queuePrompt,
+    promoteQueuedPrompt,
     compactSession,
     forkSession,
     rewindSession,
