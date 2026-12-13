@@ -45,6 +45,7 @@
 | `markdown-it-wikilinks` | 双向链接 `[[target\|label]]` markdown-it 扩展 |
 | `markdown-it-page-marker` | OCR 页标记 chip 插件（独立成行 `<!-- Page N -->`→分页 chip，`data-page` 预留跳原图页） |
 | `markdown-it-alerts` / `.test.ts` | 社区 `@mdit/plugin-alert` 接入：GitHub 风格提示卡片与嵌套支持 |
+| `mdx-components` / `.test.ts` | Markdown 衍生文档（MDX / MDsveX / Markdoc / Quarto / R Markdown）可扩展组件注册表、高频文档组件渲染、ESM 折叠、围栏容器与未内置组件安全原文兜底 |
 | `wikilink-completion` | CodeMirror 6 `[[` 实时自动补全源 |
 | `inline-completion/` | AI 行内补全 ghost text：debounce、Tab/Esc/逐词/候选切换、IME 与在途请求取消；补全专用 provider（API Key/ChatGPT OAuth）与文档标题、标题路径、Markdown 块类型提示、CJK/单行清洗 |
 | `markdown-it-artifacts` | Markdown 数据组件入口：montree-diagram/montree-ui 围栏或静态图片＋隐藏 JSON 注释；保留源行映射，64KiB 限制，参数经组件二次校验 |

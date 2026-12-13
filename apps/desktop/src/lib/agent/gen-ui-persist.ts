@@ -2,12 +2,11 @@ import { getDocumentKind, isReaderDocumentKind } from '@montree/contracts'
 import { getDocumentTools } from './context/document-tool-registry'
 
 /**
- * 判断路径是否为支持 Markdown 内容插入的文本编辑器文档（`.md` / `.markdown` / `.mdx` / `.txt`）。
+ * 判断路径是否为支持 Markdown 内容插入的文本编辑器文档（`.md` / `.markdown` / `.mdx` / `.mdoc` / `.svx` / `.qmd` / `.rmd` / `.txt` 等）。
  */
 export function isEditableMarkdownOrTextPath(filePath: string | null | undefined): boolean {
   if (!filePath || typeof filePath !== 'string') return false
-  if (getDocumentKind(filePath) === 'markdown') return true
-  return /\.mdx$/i.test(filePath.trim())
+  return getDocumentKind(filePath.trim()) === 'markdown'
 }
 
 /**

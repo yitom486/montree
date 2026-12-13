@@ -6,6 +6,11 @@
 
 ## [未发布]
 
+- **Markdown 衍生文档全面支持（MDX / MDsveX / Markdoc / Quarto / R Markdown）与可扩展组件渲染**：
+  - **扩展名与工作区全链路打通**：新增 `.mdx`、`.svx`（MDsveX）、`.mdoc`（Markdoc）、`.qmd`（Quarto）、`.rmd`（R Markdown）以及 `.mkd` / `.mdown` / `.mkdn` 衍生格式识别，统一纳入侧栏文件树、文件打开/保存对话框、本机与远端工作区检索、双向链接解析与底部状态栏方言显示（`MDX` / `Markdoc` / `Quarto` / `R Markdown` / `MDsveX`）；
+  - **高频文档组件内置渲染 + 未知组件安全原文兜底**：内置跨生态常用文档组件（`Callout`/`Admonition`/`Aside`/`Note`/`Tip`/`Info`/`Warning`/`Caution`/`Danger`、`Accordion`/`Details`、`Card`/`CardGroup`、`Steps`/`Step`、`Badge`、`Kbd`），并原生兼容 Docusaurus/VitePress/Quarto `:::` 围栏容器、Markdoc `{% tag %}` 标签与 Quarto/R Markdown ```` ```{lang, opts} ```` 代码块头；未内置的 JSX / Markdoc 组件（含未闭合标签与行内组件）自动按原文安全展示，不再被消毒器静默吞掉；MDX 顶层 `import`/`export` 模块声明默认折叠为可展开源码块，`{/* ... */}` 注释自动剥离；
+  - **声明式可扩展组件注册表**：提供 `registerMdxComponent` 零 `eval` 注册接口，预览与 HTML/PDF 导出同源渲染，便于后续随时扩充更多自定义渲染组件。
+
 ---
 
 ## [0.5.17] - 2026-12-11

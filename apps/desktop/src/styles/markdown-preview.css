@@ -704,6 +704,305 @@
   color: #ef4444;
 }
 
+/* MDX / Markdoc / Quarto 衍生文档内置组件与未内置组件原文兜底 */
+.markdown-preview .mdx-raw-component {
+  margin: 1.15rem 0;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: color-mix(in oklch, var(--muted) 28%, transparent);
+}
+
+.markdown-preview .mdx-raw-component-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px dashed var(--border);
+  background-color: color-mix(in oklch, var(--muted) 48%, transparent);
+  font-size: 0.75rem;
+}
+
+.markdown-preview .mdx-raw-component-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.markdown-preview .mdx-raw-component-hint {
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+}
+
+.markdown-preview .mdx-raw-component-code {
+  margin: 0 !important;
+  padding: 0.75rem 0.9rem !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font-size: 0.83rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.markdown-preview .mdx-raw-inline {
+  padding: 0.12em 0.42em;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  background-color: color-mix(in oklch, var(--muted) 40%, transparent);
+  font-size: 0.85em;
+}
+
+.markdown-preview details.mdx-esm-block {
+  margin: 0.75rem 0 1.1rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: color-mix(in oklch, var(--muted) 25%, transparent);
+  font-size: 0.82rem;
+}
+
+.markdown-preview details.mdx-esm-block > summary.mdx-esm-summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  user-select: none;
+}
+
+.markdown-preview details.mdx-esm-block > pre.mdx-esm-code {
+  margin: 0.5rem 0 0.2rem;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.78rem;
+}
+
+.markdown-preview details.mdx-accordion {
+  margin: 0.9rem 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.95rem;
+  background-color: color-mix(in oklch, var(--muted) 20%, transparent);
+}
+
+.markdown-preview details.mdx-accordion > summary.mdx-accordion-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--foreground);
+  user-select: none;
+}
+
+.markdown-preview .mdx-accordion-body {
+  margin-top: 0.6rem;
+}
+
+.markdown-preview .mdx-accordion-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-preview .mdx-accordion-body > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-preview .mdx-accordion-group > details.mdx-accordion {
+  margin: 0.5rem 0;
+}
+
+.markdown-preview .mdx-card-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin: 1.15rem 0;
+}
+
+.markdown-preview .mdx-card-group[data-cols='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.markdown-preview .mdx-card-group[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.markdown-preview .mdx-card-group[data-cols='4'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .markdown-preview .mdx-card-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.markdown-preview .mdx-card {
+  display: block;
+  margin: 0.85rem 0;
+  padding: 0.9rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: color-mix(in oklch, var(--muted) 22%, transparent);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.markdown-preview .mdx-card-group .mdx-card {
+  margin: 0;
+}
+
+.markdown-preview a.mdx-card-link:hover {
+  border-color: var(--primary);
+  background-color: color-mix(in oklch, var(--primary) 6%, transparent);
+  text-decoration: none;
+}
+
+.markdown-preview .mdx-card-title {
+  font-weight: 650;
+  font-size: 0.96em;
+  color: var(--foreground);
+  margin-bottom: 0.35rem;
+}
+
+.markdown-preview .mdx-card-description {
+  margin: 0 0 0.35rem;
+  font-size: 0.88em;
+  color: var(--muted-foreground);
+}
+
+.markdown-preview .mdx-card-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-preview .mdx-card-body > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-preview .mdx-steps {
+  counter-reset: mdx-step;
+  margin: 1.25rem 0;
+  padding-left: 1.4rem;
+  border-left: 2px solid var(--border);
+}
+
+.markdown-preview .mdx-step {
+  position: relative;
+  counter-increment: mdx-step;
+  margin-bottom: 1.1rem;
+  padding-left: 0.35rem;
+}
+
+.markdown-preview .mdx-step:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-preview .mdx-step::before {
+  content: counter(mdx-step);
+  position: absolute;
+  left: -2.18rem;
+  top: 0.05rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 9999px;
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.markdown-preview .mdx-step-title {
+  font-weight: 650;
+  margin-bottom: 0.3rem;
+  color: var(--foreground);
+}
+
+.markdown-preview .mdx-step-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-preview .mdx-step-body > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-preview .mdx-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08em 0.5em;
+  border-radius: 9999px;
+  font-size: 0.78em;
+  font-weight: 600;
+  line-height: 1.4;
+  vertical-align: baseline;
+  border: 1px solid var(--border);
+  background-color: color-mix(in oklch, var(--muted) 45%, transparent);
+  color: var(--foreground);
+}
+
+.markdown-preview .mdx-badge-note,
+.markdown-preview .mdx-badge-info {
+  border-color: color-mix(in oklch, #3b82f6 35%, transparent);
+  background-color: color-mix(in oklch, #3b82f6 12%, transparent);
+  color: #3b82f6;
+}
+
+.markdown-preview .mdx-badge-tip,
+.markdown-preview .mdx-badge-success {
+  border-color: color-mix(in oklch, #10b981 35%, transparent);
+  background-color: color-mix(in oklch, #10b981 12%, transparent);
+  color: #10b981;
+}
+
+.markdown-preview .mdx-badge-warning {
+  border-color: color-mix(in oklch, #f59e0b 35%, transparent);
+  background-color: color-mix(in oklch, #f59e0b 12%, transparent);
+  color: #f59e0b;
+}
+
+.markdown-preview .mdx-badge-caution,
+.markdown-preview .mdx-badge-danger {
+  border-color: color-mix(in oklch, #ef4444 35%, transparent);
+  background-color: color-mix(in oklch, #ef4444 12%, transparent);
+  color: #ef4444;
+}
+
+.markdown-preview kbd.mdx-kbd {
+  display: inline-block;
+  padding: 0.1em 0.42em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8em;
+  line-height: 1.35;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background-color: color-mix(in oklch, var(--muted) 45%, transparent);
+  color: var(--foreground);
+}
+
+.markdown-preview .mdx-fenced-div {
+  margin: 1.1rem 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: color-mix(in oklch, var(--muted) 18%, transparent);
+}
+
+.markdown-preview .mdx-fenced-div-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  margin-bottom: 0.45rem;
+}
+
+.markdown-preview .mdx-fenced-div-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-preview .mdx-fenced-div-body > :last-child {
+  margin-bottom: 0;
+}
+
 /* 脚注 Footnotes 与上下标样式 */
 .markdown-preview .footnotes-sep {
   margin: 2.5rem 0 1rem;

@@ -76,6 +76,11 @@ describe('StatusBar', () => {
     expect(container.textContent).toContain('markdown')
   })
 
+  it('衍生 Markdown 文档展示子方言标签（如 MDX / Quarto）', () => {
+    renderBar({ activeFilePath: 'D:/docs/guide.mdx' })
+    expect(container.textContent).toContain('MDX')
+  })
+
   it('识别 WSL 路径并展示 WSL: <distro> 徽章', () => {
     renderBar({ workspaceRoot: '\\\\wsl.localhost\\Ubuntu\\home\\tomy\\blog' })
 

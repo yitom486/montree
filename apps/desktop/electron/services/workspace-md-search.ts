@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, realpathSync, statSync, type Dirent } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
+import { MARKDOWN_DOCUMENT_EXTENSION_SET } from '@montree/contracts'
 import { assertInsideWorkspace } from './workspace-fs'
 
 /**
@@ -8,7 +9,7 @@ import { assertInsideWorkspace } from './workspace-fs'
  * 硬边界：
  * - root 由调用方（渲染端文件树状态）给出，模型碰不到；每个候选仍过
  *   assertInsideWorkspace，且用 realpath 防 symlink 逃出根；
- * - 只认 .md / .markdown（大小写不敏感）；跳过点开头目录/文件、
+ * - 认 Markdown 及衍生文档后缀（.md / .markdown / .mdx / .mdoc / .svx / .qmd / .rmd / .mkd / .mdown / .mkdn，大小写不敏感）；跳过点开头目录/文件、
  *   node_modules、.git、.montree、dist、out、release；
  * - 字面匹配（toLowerCase + includes），无正则、无 shell、无 spawn；
  * - 最多读 200 文件、单文件 256KB（超则跳过）、内部命中最多 100 条；
@@ -53,13 +54,12 @@ export function paginateWorkspaceHits(
   return { hits: page, nextOffset: start + size < hits.length ? start + size : null }
 }
 
-const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown'])
 const SKIP_DIRECTORIES = new Set(['node_modules', '.git', '.montree', 'dist', 'out', 'release'])
 
 function isMarkdownFile(name: string): boolean {
   const dot = name.lastIndexOf('.')
   if (dot < 0) return false
-  return MARKDOWN_EXTENSIONS.has(name.slice(dot).toLowerCase())
+  return MARKDOWN_DOCUMENT_EXTENSION_SET.has(name.slice(dot).toLowerCase())
 }
 
 function toPosixRelative(root: string, abs: string): string {

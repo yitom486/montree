@@ -1,5 +1,19 @@
-/** 编辑器支持的 Markdown 相关扩展名（不含点） */
-export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'txt'] as const
+/** Markdown 及其衍生文档扩展名（不含点、不含纯文本 `.txt`） */
+export const MARKDOWN_DOCUMENT_EXTENSIONS = [
+  'md',
+  'markdown',
+  'mdx',
+  'mdoc',
+  'svx',
+  'qmd',
+  'rmd',
+  'mkd',
+  'mdown',
+  'mkdn',
+] as const
+
+/** 编辑器支持的 Markdown 及纯文本相关扩展名（不含点） */
+export const MARKDOWN_EXTENSIONS = [...MARKDOWN_DOCUMENT_EXTENSIONS, 'txt'] as const
 
 /** Typst 排版源码（不含点） */
 export const TYPST_EXTENSIONS = ['typ'] as const
@@ -16,6 +30,11 @@ export const OFFICE_EXTENSIONS = ['docx', 'xlsx', 'pptx'] as const
 
 /** HTML 网页与静态文档支持的扩展名（不含点） */
 export const HTML_EXTENSIONS = ['html', 'htm'] as const
+
+/** 带点号的 Markdown 文档扩展名集合（不含 `.txt`，供检索与双链解析） */
+export const MARKDOWN_DOCUMENT_EXTENSION_SET = new Set<string>(
+  MARKDOWN_DOCUMENT_EXTENSIONS.map((ext) => `.${ext}`),
+)
 
 /** 带点号的扩展名集合，用于工作区扫描 */
 export const MARKDOWN_EXTENSION_SET = new Set<string>(

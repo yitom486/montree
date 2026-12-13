@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify'
 import { fileApi } from '@/api/file-api'
 import { workspaceApi } from '@/api/workspace-api'
-import { isOk } from '@montree/contracts'
+import { getMarkdownFlavor, isOk } from '@montree/contracts'
 import { renderMarkdown, type MarkdownRenderEnv } from '@/lib/editor/markdown'
 import { resolveLocalImagePath, resolveWorkspaceImageRef } from '@/lib/editor/markdown-images'
 import { PREVIEW_SANITIZE_OPTIONS } from './preview-sanitize'
@@ -16,7 +16,8 @@ export interface PreviewWorkspaceRef {
 }
 
 export async function renderPreview(source: string, filePath?: string, env?: PreviewRenderEnv, renderedHtml?: string, workspaceRef?: PreviewWorkspaceRef): Promise<string> {
-  const html = String(DOMPurify.sanitize(`<div>${renderedHtml ?? renderMarkdown(source, env ? { ...env } : undefined)}</div>`, PREVIEW_SANITIZE_OPTIONS))
+  const flavor = getMarkdownFlavor(filePath)
+  const html = String(DOMPurify.sanitize(`<div>${renderedHtml ?? renderMarkdown(source, env ? { ...env } : undefined, { flavor })}</div>`, PREVIEW_SANITIZE_OPTIONS))
   const container = document.createElement('div')
   container.innerHTML = html
   const pending = new Map<string, Promise<string | undefined>>()

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GitBranch, Loader2, RefreshCw, Terminal, UploadCloud } from 'lucide-react'
-import { isWslPath, parseWslPath, getDocumentKind } from '@montree/contracts'
+import { isWslPath, parseWslPath, getDocumentKind, getMarkdownFlavor, getMarkdownFlavorLabel } from '@montree/contracts'
 import { useGitStatus } from '@/hooks/workspace/useGitStatus'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -35,6 +35,12 @@ export function StatusBar({
 
   const wslInfo = workspaceRoot && isWslPath(workspaceRoot) ? parseWslPath(workspaceRoot) : null
   const documentKind = activeFilePath ? getDocumentKind(activeFilePath) : null
+  const formatLabel =
+    documentKind === 'markdown'
+      ? getMarkdownFlavor(activeFilePath) === 'markdown'
+        ? 'markdown'
+        : getMarkdownFlavorLabel(activeFilePath)
+      : documentKind
 
   // 推送三态：无上游且分支可发布 → 发布分支；有上游且有待推送 → 一键推送；
   // 有上游且已同步 → 禁用（空转报成功比报错更糟）；游离 HEAD 无分支名可发 → 禁用。
@@ -210,9 +216,9 @@ export function StatusBar({
             <TooltipContent side="top">终端 (Ctrl+`)</TooltipContent>
           </Tooltip>
           {activeFilePath && (documentKind === 'markdown' || documentKind === 'typst') && <InlineCompletionToggle filePath={activeFilePath} />}
-          {documentKind && (
+          {formatLabel && (
             <span className="uppercase tracking-wider text-[10px] font-mono text-muted-foreground/80">
-              {documentKind}
+              {formatLabel}
             </span>
           )}
           <span className="font-mono text-[10px] text-muted-foreground/80">UTF-8</span>

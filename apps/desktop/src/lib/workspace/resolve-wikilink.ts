@@ -1,4 +1,4 @@
-import type { FileTreeNode } from '@montree/contracts'
+import { MARKDOWN_DOCUMENT_EXTENSIONS, type FileTreeNode } from '@montree/contracts'
 import { flattenFileTree } from './quick-open'
 
 export interface WikilinkResolvedTarget {
@@ -10,6 +10,17 @@ export interface WikilinkResolvedTarget {
 }
 
 const BOOK_EXTENSIONS = ['.pdf', '.epub', '.mobi', '.azw3']
+const WIKILINK_MD_SUFFIXES = MARKDOWN_DOCUMENT_EXTENSIONS.map((ext) => `.${ext}`)
+
+function matchesMarkdownTarget(candidate: string, normPath: string): boolean {
+  if (candidate === normPath) return true
+  return WIKILINK_MD_SUFFIXES.some((suffix) => candidate === `${normPath}${suffix}`)
+}
+
+function endsWithMarkdownTarget(candidate: string, normPath: string): boolean {
+  if (candidate.endsWith(`/${normPath}`)) return true
+  return WIKILINK_MD_SUFFIXES.some((suffix) => candidate.endsWith(`/${normPath}${suffix}`))
+}
 
 /**
  * 在工作区文件树中解析双向链接指向的目标文件与锚点
@@ -31,11 +42,16 @@ export function resolveWikilinkTarget(
   const items = flattenFileTree(fileTree, workspaceRoot)
   const normPath = rawPath.replace(/\\/g, '/').toLowerCase()
 
-  // 1. 尝试精确匹配 relativePath
+  // 1. 尝试精确匹配 relativePath（优先 .md，再兼容 .mdx/.mdoc/.qmd 等衍生后缀）
   let matched = items.find((item) => {
     const rel = item.relativePath.replace(/\\/g, '/').toLowerCase()
     return rel === normPath || rel === `${normPath}.md`
   })
+  if (!matched) {
+    matched = items.find((item) =>
+      matchesMarkdownTarget(item.relativePath.replace(/\\/g, '/').toLowerCase(), normPath),
+    )
+  }
 
   // 2. 尝试匹配文件名 name
   if (!matched) {
@@ -44,6 +60,9 @@ export function resolveWikilinkTarget(
       return name === normPath || name === `${normPath}.md`
     })
   }
+  if (!matched) {
+    matched = items.find((item) => matchesMarkdownTarget(item.name.toLowerCase(), normPath))
+  }
 
   // 3. 尝试匹配末尾路径段
   if (!matched) {
@@ -51,6 +70,11 @@ export function resolveWikilinkTarget(
       const rel = item.relativePath.replace(/\\/g, '/').toLowerCase()
       return rel.endsWith(`/${normPath}`) || rel.endsWith(`/${normPath}.md`)
     })
+  }
+  if (!matched) {
+    matched = items.find((item) =>
+      endsWithMarkdownTarget(item.relativePath.replace(/\\/g, '/').toLowerCase(), normPath),
+    )
   }
 
   if (matched) {
@@ -71,7 +95,10 @@ export function resolveWikilinkTarget(
     }
   }
 
-  const defaultMdName = rawPath.toLowerCase().endsWith('.md') ? rawPath : `${rawPath}.md`
+  const hasKnownMdSuffix = WIKILINK_MD_SUFFIXES.some((suffix) =>
+    rawPath.toLowerCase().endsWith(suffix),
+  )
+  const defaultMdName = hasKnownMdSuffix ? rawPath : `${rawPath}.md`
   return {
     status: 'missing-note',
     targetName: defaultMdName,

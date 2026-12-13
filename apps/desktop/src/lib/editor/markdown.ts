@@ -18,8 +18,10 @@ import { buildCodeBlockCopyButtonHtml, escapeCodeBlockLangLabel } from '@/lib/pr
 import { markdownItWikilinks } from '@/lib/editor/markdown-it-wikilinks'
 import { markdownItPageMarker } from '@/lib/editor/markdown-it-page-marker'
 import { markdownItAlerts } from '@/lib/editor/markdown-it-alerts'
+import type { MarkdownFlavor } from '@montree/contracts'
 import { markdownItArtifacts, markdownArtifactPlaceholder, MARKDOWN_ARTIFACT_KINDS } from './markdown-it-artifacts'
 import { readFrontmatter } from './markdown-frontmatter'
+import { transformMarkdownDerivatives } from './mdx-components'
 
 /**
  * 文档首部 YAML frontmatter：在 Markdown 解析层整段吞掉，避免阅读预览出现
@@ -232,15 +234,34 @@ export type MarkdownRenderEnv = {
 export interface MarkdownRenderOptions {
   /** 是否开启严格安全模式（禁止裸 HTML 解析，聊天气泡专用） */
   strictSafe?: boolean
+  /** Markdown 子方言（按扩展名区分 .mdx / .mdoc / .qmd / .rmd / .md 等衍生语法） */
+  flavor?: MarkdownFlavor
 }
 
-/** 预览 / Agent / 导出共用的 Markdown 渲染入口（含 LaTeX 与裸 SVG 定界符规范化）。 */
+function renderMarkdownInternal(
+  source: string,
+  env: MarkdownRenderEnv | undefined,
+  flavor: MarkdownFlavor,
+  depth: number,
+): string {
+  const transformed = transformMarkdownDerivatives(source, {
+    flavor,
+    depth,
+    renderInner: (inner) => renderMarkdownInternal(inner, env, flavor, depth + 1),
+  })
+  const normalized = normalizeLatexDelimiters(normalizeRawSvgDataUriImages(transformed.markdown))
+  return transformed.restore(markdownParser.render(normalized, env))
+}
+
+/** 预览 / Agent / 导出共用的 Markdown 渲染入口（含衍生语法、LaTeX 与裸 SVG 定界符规范化）。 */
 export function renderMarkdown(
   source: string,
   env?: MarkdownRenderEnv,
   options?: MarkdownRenderOptions,
 ): string {
-  const normalized = normalizeLatexDelimiters(normalizeRawSvgDataUriImages(source))
-  const parser = options?.strictSafe ? strictMarkdownParser : markdownParser
-  return parser.render(normalized, env)
+  if (options?.strictSafe) {
+    const normalized = normalizeLatexDelimiters(normalizeRawSvgDataUriImages(source))
+    return strictMarkdownParser.render(normalized, env)
+  }
+  return renderMarkdownInternal(source, env, options?.flavor ?? 'markdown', 0)
 }

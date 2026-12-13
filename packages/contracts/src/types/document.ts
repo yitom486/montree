@@ -29,6 +29,9 @@ export type DocumentKind =
 /** 走阅读器而不是 Markdown 编辑器的本地电子书 */
 export type ReaderDocumentKind = Extract<DocumentKind, 'pdf' | 'epub' | 'mobi'>
 
+/** Markdown 文档子方言（用于区分 MDX / Markdoc / Quarto 等衍生扩展渲染策略） */
+export type MarkdownFlavor = 'markdown' | 'mdx' | 'mdoc' | 'quarto' | 'text'
+
 export function isWebDocumentPath(path: string): boolean {
   try {
     const url = new URL(path)
@@ -42,6 +45,28 @@ export function getFileExtension(filePath: string): string {
   const index = filePath.lastIndexOf('.')
   if (index === -1) return ''
   return filePath.slice(index).toLowerCase()
+}
+
+export function getMarkdownFlavor(filePath?: string): MarkdownFlavor {
+  if (!filePath) return 'markdown'
+  const extension = getFileExtension(filePath)
+  if (extension === '.mdx' || extension === '.svx') return 'mdx'
+  if (extension === '.mdoc') return 'mdoc'
+  if (extension === '.qmd' || extension === '.rmd') return 'quarto'
+  if (extension === '.txt') return 'text'
+  return 'markdown'
+}
+
+export function getMarkdownFlavorLabel(filePath?: string): string {
+  if (!filePath) return 'Markdown'
+  const extension = getFileExtension(filePath)
+  if (extension === '.mdx') return 'MDX'
+  if (extension === '.svx') return 'MDsveX'
+  if (extension === '.mdoc') return 'Markdoc'
+  if (extension === '.qmd') return 'Quarto'
+  if (extension === '.rmd') return 'R Markdown'
+  if (extension === '.txt') return 'TXT'
+  return 'Markdown'
 }
 
 export function getDocumentKind(filePath: string): DocumentKind {

@@ -135,7 +135,7 @@ export function useFileTreeActions({
         return null
       }
       if (getDocumentKind(result.value.path) === 'unknown') {
-        toast.message('已创建，但该后缀不在侧栏扫描范围（建议 .md / .txt / .typ）')
+        toast.message('已创建，但该后缀不在侧栏扫描范围（建议 .md / .mdx / .txt / .typ）')
       } else {
         toast.success('已创建文件')
       }

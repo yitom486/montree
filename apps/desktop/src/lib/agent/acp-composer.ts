@@ -1,6 +1,7 @@
 import {
   IMAGE_EXTENSION_BY_MIME,
   IMAGE_MIME_BY_EXTENSION,
+  MARKDOWN_DOCUMENT_EXTENSION_SET,
 } from '@montree/contracts'
 import type { AcpContentBlock, AcpPromptCapabilities } from '@yitom/contracts'
 import type { ComposerAttachmentKind } from '@yitom/chat-core'
@@ -86,7 +87,7 @@ export function mimeFromFileName(fileName: string): string {
     : ''
   if (IMAGE_MIME_BY_EXTENSION[ext]) return IMAGE_MIME_BY_EXTENSION[ext]!
   if (AUDIO_MIME_BY_EXTENSION[ext]) return AUDIO_MIME_BY_EXTENSION[ext]!
-  if (ext === '.md' || ext === '.markdown') return 'text/markdown'
+  if (MARKDOWN_DOCUMENT_EXTENSION_SET.has(ext)) return 'text/markdown'
   if (ext === '.json') return 'application/json'
   if (ext === '.ts' || ext === '.tsx') return 'text/typescript'
   if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') {

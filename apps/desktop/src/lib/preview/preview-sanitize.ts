@@ -21,5 +21,7 @@ export const PREVIEW_SANITIZE_OPTIONS: Config = {
     'height',
     'viewBox',
     'fill',
+    'data-mdx-component',
+    'data-cols',
   ],
 }

@@ -446,6 +446,118 @@ body {
   flex: 1;
   border-top: 1px dashed #d0d7de;
 }
+
+/* GitHub Alert 与 MDX/Markdoc/Quarto 衍生组件导出样式 */
+.markdown-preview .markdown-alert {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #d0d7de;
+  border-radius: 6px;
+  background: #f6f8fa;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.markdown-preview .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 700;
+  margin: 0 0 0.4rem;
+}
+.markdown-preview .markdown-alert-note { border-left-color: #0969da; background: #eff6ff; }
+.markdown-preview .markdown-alert-note .markdown-alert-title { color: #0969da; }
+.markdown-preview .markdown-alert-tip { border-left-color: #1a7f37; background: #ecfdf5; }
+.markdown-preview .markdown-alert-tip .markdown-alert-title { color: #1a7f37; }
+.markdown-preview .markdown-alert-important { border-left-color: #8250df; background: #f5f3ff; }
+.markdown-preview .markdown-alert-important .markdown-alert-title { color: #8250df; }
+.markdown-preview .markdown-alert-warning { border-left-color: #9a6700; background: #fffbeb; }
+.markdown-preview .markdown-alert-warning .markdown-alert-title { color: #9a6700; }
+.markdown-preview .markdown-alert-caution { border-left-color: #cf222e; background: #fef2f2; }
+.markdown-preview .markdown-alert-caution .markdown-alert-title { color: #cf222e; }
+.markdown-preview .mdx-raw-component {
+  margin: 1rem 0;
+  border: 1px dashed #d0d7de;
+  border-radius: 6px;
+  background: #f6f8fa;
+  overflow: hidden;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.markdown-preview .mdx-raw-component-header {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.35rem 0.7rem;
+  border-bottom: 1px dashed #d0d7de;
+  background: #eef1f4;
+  font-size: 0.78em;
+}
+.markdown-preview .mdx-raw-component-code {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.markdown-preview .mdx-card-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.markdown-preview .mdx-card {
+  display: block;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #f6f8fa;
+  color: inherit;
+  text-decoration: none;
+}
+.markdown-preview .mdx-card-title { font-weight: 700; margin-bottom: 0.25rem; }
+.markdown-preview .mdx-steps {
+  counter-reset: mdx-step;
+  margin: 1rem 0;
+  padding-left: 1.25rem;
+  border-left: 2px solid #d0d7de;
+}
+.markdown-preview .mdx-step {
+  position: relative;
+  counter-increment: mdx-step;
+  margin-bottom: 0.85rem;
+}
+.markdown-preview .mdx-step::before {
+  content: counter(mdx-step);
+  position: absolute;
+  left: -1.95rem;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 9999px;
+  background: #0969da;
+  color: #ffffff;
+  font-size: 0.72em;
+  font-weight: 700;
+}
+.markdown-preview .mdx-step-title { font-weight: 700; margin-bottom: 0.2rem; }
+.markdown-preview .mdx-badge {
+  display: inline-block;
+  padding: 0.05em 0.45em;
+  border: 1px solid #d0d7de;
+  border-radius: 9999px;
+  font-size: 0.8em;
+  font-weight: 600;
+}
+.markdown-preview kbd.mdx-kbd {
+  padding: 0.08em 0.38em;
+  border: 1px solid #d0d7de;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #f6f8fa;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82em;
+}
 `
 
 /** 导出前去掉交互控件，避免 PDF 里出现复制按钮占位 */

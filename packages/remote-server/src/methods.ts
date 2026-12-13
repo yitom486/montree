@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, sep } from "node:path";
 import type { AppError } from "@yitom/contracts/core/errors";
+import { MARKDOWN_DOCUMENT_EXTENSION_SET } from "@montree/contracts";
 import type { GitCommitOptions, GitPushOptions } from "@montree/contracts/types/git";
 import type { Result } from "@yitom/contracts/core/result";
 import { err, ok } from "@yitom/contracts/core/result";
@@ -396,7 +397,7 @@ export async function readResource(
 }
 
 const SEARCH_SKIP_DIRS = new Set(["node_modules", ".git", ".montree", "dist", "out", "release"]);
-const SEARCH_EXTENSIONS = new Set([".md", ".markdown"]);
+const SEARCH_EXTENSIONS = MARKDOWN_DOCUMENT_EXTENSION_SET;
 
 /** 远端 Markdown 字面检索（本机 workspace-md-search 语义，沿 limits 集中限额）。 */
 export async function searchMarkdown(

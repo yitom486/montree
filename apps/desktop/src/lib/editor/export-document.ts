@@ -1,4 +1,4 @@
-import DOMPurify, { type Config } from 'dompurify'
+import DOMPurify from 'dompurify'
 import { fileApi } from '@/api/file-api'
 import {
   EXPORT_DOCUMENT_STYLES,
@@ -10,14 +10,8 @@ import {
   replaceImageSrcInHtml,
 } from '@/lib/editor/markdown-images'
 import { renderMarkdown } from '@/lib/editor/markdown'
-import { isOk } from '@montree/contracts'
-
-const PREVIEW_SANITIZE_OPTIONS: Config = {
-  ALLOWED_URI_REGEXP:
-    /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|data):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
-  ADD_TAGS: ['input'],
-  ADD_ATTR: ['type', 'checked', 'disabled'],
-}
+import { PREVIEW_SANITIZE_OPTIONS } from '@/lib/preview/preview-sanitize'
+import { getMarkdownFlavor, isOk } from '@montree/contracts'
 
 async function resolveLocalImagesInHtml(
   html: string,
@@ -46,7 +40,7 @@ export async function buildExportHtml(content: string, filePath?: string): Promi
   const env: { headingSlugCounts: Map<string, number> } = {
     headingSlugCounts: new Map(),
   }
-  const raw = renderMarkdown(content, env)
+  const raw = renderMarkdown(content, env, { flavor: getMarkdownFlavor(filePath) })
   const withImages = await resolveLocalImagesInHtml(raw, filePath)
   const sanitized = String(DOMPurify.sanitize(withImages, PREVIEW_SANITIZE_OPTIONS))
   const body = stripExportChrome(sanitized)
