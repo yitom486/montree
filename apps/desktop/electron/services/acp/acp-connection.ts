@@ -85,7 +85,7 @@ import { antigravityMontreeMcpApproval, buildAgyMissingCliMessage } from './runt
 import {
   acpState, armSuppressSettle, claimAcpSession, disarmSuppressSettle, getAcpSessionJournal,
   getTerminalSessionSignal, pauseAcpSessionActivity, PROTOCOL_VERSION, releaseAcpSessionTerminals,
-  releaseAllAcpTerminals, setActiveAcpSession, setStatus, touchAcpSessionActivity,
+  releaseAllAcpTerminals, setActiveAcpSession, setStatus, syncSessionAudioPromptCapability, touchAcpSessionActivity,
 } from './acp-state'
 import { cancelElicitations, completeElicitation, requestElicitation } from './elicitation'
 import {
@@ -494,6 +494,7 @@ async function openSessionAfterAuth(
     acpState.lastPromptMode = modeDecision.mode
     acpState.lastPromptModeReason = modeDecision.reason
     acpState.lastModelCatalog = modelCatalog
+    syncSessionAudioPromptCapability(opened.sessionId)
     acpState.lastActiveAt = Date.now()
     void getAcpSessionJournal().hydrateSession(acpState.runtimeId, opened.sessionId).catch(() => undefined)
 

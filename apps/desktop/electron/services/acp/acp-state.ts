@@ -622,6 +622,20 @@ export function getAcpCompactCommand(): string | undefined {
   return undefined
 }
 
+/**
+ * 同步原生传输层当前会话的音频输入能力（`@yitom/acp-client@0.4.7` `transportConn.audioInputFor(sessionId)`），
+ * 使建会话、切会话与切模型后 `promptCapabilities.audio` 始终与当前模型能力对齐。
+ */
+export function syncSessionAudioPromptCapability(sessionId?: string): void {
+  const audioInputFor = acpState.transportConn?.audioInputFor
+  if (typeof audioInputFor !== 'function') return
+  const support = audioInputFor(sessionId)
+  acpState.cachedPromptCapabilities = {
+    ...acpState.cachedPromptCapabilities,
+    audio: support === 'supported',
+  }
+}
+
 function clearSettleTimer(): void {
   if (acpState.settleTimer) {
     clearTimeout(acpState.settleTimer)

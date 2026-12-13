@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+- **升级 `@yitom/acp-client@0.4.7`、`@agentclientprotocol/sdk@2.15.0` 与 `@anthropic-ai/claude-agent-sdk@0.3.346`**：
+  - 接入 Pi 原生扩展会话级 MCP 工具与 Code Mode 映射（`0.4.6`）、Antigravity 原生 `/compact` 方言与会话级 `audioPromptSupport` 能力探测（`0.4.7`）；
+  - 宿主在建会话、切换会话及切换模型时同步消费 `transportConn.audioInputFor(sessionId)` 刷新 `promptCapabilities.audio`，确保多模态音频输入能力随当前模型实时对齐。
+
 ---
 
 ## [0.5.18] - 2026-12-13

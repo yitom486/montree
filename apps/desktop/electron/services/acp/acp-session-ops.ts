@@ -41,6 +41,7 @@ import {
   releaseAcpSessionTerminals,
   setActiveAcpSession,
   setStatus,
+  syncSessionAudioPromptCapability,
 } from './acp-state'
 import {
   emitPromptResponseUsage,
@@ -134,6 +135,7 @@ export async function loadAcpSession(payload: {
     })
     if (!secondary) {
       if (parsedConfigOptions.length > 0) acpState.configOptions = parsedConfigOptions
+      syncSessionAudioPromptCapability(id)
       acpState.lastActiveAt = Date.now()
     }
     return ok({
@@ -244,6 +246,9 @@ export async function setAcpConfigOption(payload: {
       updateTrackedModelVariantSelection(payload.sessionId, wire.configId, String(wire.value))
     } else if (payload.sessionId === acpState.sessionId) {
       acpState.configOptions = parsed
+    }
+    if (payload.sessionId === acpState.sessionId) {
+      syncSessionAudioPromptCapability(payload.sessionId)
     }
     acpState.lastActiveAt = Date.now()
     return ok({ configOptions: parsed })

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SpawnedAcpProcess } from './process-manager'
 import { getAcpContext, runInAcpContext, forgetAcpContext } from './acp-context'
-import { getAcpState } from './acp-state'
+import { getAcpState, syncSessionAudioPromptCapability } from './acp-state'
 import { McpConnectionHealth } from './mcp/connection-health'
 import { restoreOrCreateAcpSession as restoreSession, type RuntimeErrorClassifier } from '@yitom/acp-client/plugin'
 import { bindSessionMcp, getSessionMcpBinding, type McpProcessRestartInput } from './mcp-session-recovery'
@@ -901,6 +901,35 @@ describe('ACP reconnect', () => {
       unsub()
       await runInAcpContext(scope, () => disconnectAcp(undefined, { killProcess: true }))
       releaseAcpSession('cap-title-session')
+    }
+  })
+
+  it('按会话同步原生传输层 audioInputFor 能力至 cachedPromptCapabilities', () => {
+    const scope = getAcpContext('audio-sync-test')
+    try {
+      runInAcpContext(scope, () => {
+        const state = getAcpState(scope)
+        state.cachedPromptCapabilities = { image: true, audio: false }
+        let mode: 'supported' | 'unsupported' | 'unknown' | 'transport-unavailable' = 'supported'
+        state.transportConn = {
+          endpoint: {} as never,
+          audioInputFor: () => mode,
+          close: () => {},
+        }
+
+        syncSessionAudioPromptCapability('sess-audio')
+        expect(state.cachedPromptCapabilities.audio).toBe(true)
+
+        mode = 'unsupported'
+        syncSessionAudioPromptCapability('sess-audio')
+        expect(state.cachedPromptCapabilities.audio).toBe(false)
+
+        mode = 'transport-unavailable'
+        syncSessionAudioPromptCapability('sess-audio')
+        expect(state.cachedPromptCapabilities.audio).toBe(false)
+      })
+    } finally {
+      forgetAcpContext(scope)
     }
   })
 
