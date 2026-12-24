@@ -9,17 +9,7 @@ import { seedMockChatThread } from './helpers/seed-chat'
 // 新用例不允许靠重试掩盖抖动（全局 CI retries=1 对本文件关闭）
 test.describe.configure({ retries: 0 })
 
-/**
- * ACP v1 协议能力与聊天交互卡片端到端回归（真实 Electron + mock stdio ACP peer，零真实模型）：
- * 1. 可交互计划卡（ChatPlanCard 步骤触发、关联工具展开与 toolLocations 行号跳转）与 PlanMarkdown 文件打开；
- * 2. 并发多审批排队（< 1/N > 翻页逐条审批）+ 跨对话保活提问（切换线程不取消、历史「待回答」徽标、切回续交）；
- * 3. 内嵌实时终端（ToolCallContent type=terminal）实时输出/运行中终止 + terminal/release 后快照保留；
- * 4. ACP v1 能力握手、状态条（compaction/subagent requires_action/StopReason 继续生成）、顶栏上下文占用预警与按指令压缩、
- *    远端会话 nextCursor 分页加载、消息级回退/分叉与子代理会话切入；
- * 5. AuthMethodTerminal 一键拉起内置终端登录（非阻塞浮动条 + PTY 真实执行 + 完成连接）；
- * 6. 同消息多张内联 gen-ui 卡片 sharedScope 0ms 跨卡联动 + ChatRichBlocks 富媒体资源链接。
- */
-
+// 真实 Electron + mock stdio ACP peer。各场景及覆盖范围见本目录 README。
 test.describe('ACP v1 协议能力与聊天交互卡片 E2E', () => {
   test('可交互计划卡：步骤重试回传、关联工具展开跳文件行号与 PlanMarkdown 文件打开', async () => {
     test.setTimeout(90_000)
