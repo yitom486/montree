@@ -151,6 +151,7 @@ test.describe('ACP v1 协议能力与聊天交互卡片 E2E', () => {
       const page = await app.firstWindow()
       await page.waitForLoadState('domcontentloaded')
       await connectMockAgent(page, 'embed-term-thread')
+      await page.setViewportSize({ width: 1280, height: 560 })
 
       const chat = page.getByRole('region', { name: 'Agent 聊天' })
 
@@ -172,9 +173,17 @@ test.describe('ACP v1 协议能力与聊天交互卡片 E2E', () => {
       await liveTerminal.getByRole('button', { name: '终止终端进程', exact: true }).click()
       await expect(chat.getByText(/EMBED_LIVE_DONE:/)).toBeVisible({ timeout: 15_000 })
 
+      // 保持在上一轮展开的终端处。新一轮工具和最终回执都必须进入列表，不能抢走阅读位置。
+      const viewport = chat.getByTestId('chat-viewport')
+      await viewport.hover()
+      await page.mouse.wheel(0, -120)
+      const toBottom = chat.getByRole('button', { name: '回到底部' })
+      await expect(toBottom).toBeVisible()
+
       // 2) 短命令完成后立即 terminal/release：再展开工具卡仍能看到完整退出码与输出快照
       await sendToAgent(page, 'embedded-terminal-done')
       await expect(chat.getByText('EMBED_SNAPSHOT_DONE')).toBeVisible({ timeout: 15_000 })
+      await expect(toBottom).toBeVisible()
 
       const doneCardToggle = chat.locator('[data-acp-probe="tool"]').filter({ hasText: '短命令终端回执' }).locator('button').first()
       await expect(doneCardToggle).toBeVisible({ timeout: 10_000 })

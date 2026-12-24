@@ -1,5 +1,5 @@
 diff --git a/dist/chat/chat-message-list.js b/dist/chat/chat-message-list.js
-index dbc4c4137718f1d4e7a9beaa61b649fbec963ea9..93abc4595d0a6b30ec643a60da27d41d409282c7 100644
+index dbc4c4137718f1d4e7a9beaa61b649fbec963ea9..d83c9be711e48f6103023e89fb77e1c9f86ffee6 100644
 --- a/dist/chat/chat-message-list.js
 +++ b/dist/chat/chat-message-list.js
 @@ -144,6 +144,7 @@ export const ChatMessageList = memo(function ChatMessageList(props) {
@@ -20,7 +20,7 @@ index dbc4c4137718f1d4e7a9beaa61b649fbec963ea9..93abc4595d0a6b30ec643a60da27d41d
          if (scrolledUp && distance > 2 && Date.now() >= programmaticScrollUntilRef.current) {
              userScrolledUpRef.current = true;
              programmaticScrollUntilRef.current = 0;
-@@ -229,13 +231,48 @@ export const ChatMessageList = memo(function ChatMessageList(props) {
+@@ -229,20 +231,60 @@ export const ChatMessageList = memo(function ChatMessageList(props) {
                  programmaticScrollUntilRef.current = 0;
              }
          };
@@ -67,6 +67,32 @@ index dbc4c4137718f1d4e7a9beaa61b649fbec963ea9..93abc4595d0a6b30ec643a60da27d41d
          };
 -    }, []);
 +    }, [checkNearBottom]);
++    const submittedWhileReading = useRef(false);
      useEffect(() => {
-         if (lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current && userScrolledUpRef.current) {
-             // 用户正在看历史：不滚动，只把冻结窗口向后扩到最新，新提问可见而阅读位置不动。
+-        if (lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current && userScrolledUpRef.current) {
+-            // 用户正在看历史：不滚动，只把冻结窗口向后扩到最新，新提问可见而阅读位置不动。
+-            const total = messagesLengthRef.current;
+-            setChatWindow((prev) => (prev.start === null ? prev : { ...prev, count: Math.max(prev.count, total - prev.start) }));
++        const newTurn = lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current;
++        if (newTurn)
++            submittedWhileReading.current = userScrolledUpRef.current;
++        // Grow the frozen window through the whole submitted turn, including late tools and replies.
++        if (submittedWhileReading.current && userScrolledUpRef.current) {
++            setChatWindow((prev) => prev.start === null || prev.start + prev.count >= messages.length
++                ? prev
++                : { ...prev, count: messages.length - prev.start });
+         }
+-        else if (lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current) {
++        else if (newTurn) {
+             // 新提问属于用户主动开始的新回合，恢复最新窗口（用户正在看历史时不抢位置）。
+             isNearBottomRef.current = true;
+             programmaticScrollUntilRef.current = Date.now() + 800;
+@@ -254,7 +296,7 @@ export const ChatMessageList = memo(function ChatMessageList(props) {
+             }
+         }
+         prevUserMsgIdRef.current = lastUserMsgId;
+-    }, [lastUserMsgId]);
++    }, [lastUserMsgId, messages.length]);
+     useEffect(() => {
+         if (prompting && isNearBottomRef.current && !userScrolledUpRef.current) {
+             const el = viewportRef.current;
