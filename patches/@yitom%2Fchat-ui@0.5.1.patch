@@ -1,0 +1,72 @@
+diff --git a/dist/chat/chat-message-list.js b/dist/chat/chat-message-list.js
+index dbc4c4137718f1d4e7a9beaa61b649fbec963ea9..93abc4595d0a6b30ec643a60da27d41d409282c7 100644
+--- a/dist/chat/chat-message-list.js
++++ b/dist/chat/chat-message-list.js
+@@ -144,6 +144,7 @@ export const ChatMessageList = memo(function ChatMessageList(props) {
+     const streamingAnyRef = useRef(streamingAny);
+     streamingAnyRef.current = streamingAny;
+     const prevScrollTopRef = useRef(null);
++    const draggingScrollbarRef = useRef(false);
+     const programmaticScrollUntilRef = useRef(0);
+     const onScrollSnapshotRef = useRef(onScrollSnapshot);
+     onScrollSnapshotRef.current = onScrollSnapshot;
+@@ -160,7 +161,8 @@ export const ChatMessageList = memo(function ChatMessageList(props) {
+         const curTop = el.scrollTop;
+         prevScrollTopRef.current = curTop;
+         const distance = el.scrollHeight - curTop - el.clientHeight;
+-        const scrolledUp = prevTop !== null && curTop < prevTop - 1;
++        // Card reflow and focus changes also move scrollTop up. Only freeze on user input.
++        const scrolledUp = prevTop !== null && curTop < prevTop - 1 && draggingScrollbarRef.current;
+         if (scrolledUp && distance > 2 && Date.now() >= programmaticScrollUntilRef.current) {
+             userScrolledUpRef.current = true;
+             programmaticScrollUntilRef.current = 0;
+@@ -229,13 +231,48 @@ export const ChatMessageList = memo(function ChatMessageList(props) {
+                 programmaticScrollUntilRef.current = 0;
+             }
+         };
++        // The custom ResizeObserver must respect disclosure clicks just like ThreadPrimitive.Viewport.
++        let disclosureFrame = null;
++        const onDisclosure = (event) => {
++            const control = event.target.closest?.('summary, [aria-expanded]');
++            if (!control?.closest('[data-message-id]') || control.hasAttribute('aria-haspopup'))
++                return;
++            const opening = control.matches('summary') ? !control.parentElement.open : control.getAttribute('aria-expanded') === 'false';
++            if (opening) {
++                userScrolledUpRef.current = true;
++                programmaticScrollUntilRef.current = 0;
++            }
++            if (disclosureFrame !== null)
++                cancelAnimationFrame(disclosureFrame);
++            disclosureFrame = requestAnimationFrame(checkNearBottom);
++        };
++        const onPointerDown = (event) => {
++            draggingScrollbarRef.current = event.target === el && event.clientX >= el.getBoundingClientRect().left + el.clientWidth;
++        };
++        const endDrag = () => { draggingScrollbarRef.current = false; };
++        const onKey = (event) => {
++            if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey))
++                mark(event);
++        };
++        el.addEventListener('pointerdown', onPointerDown, true);
++        window.addEventListener('pointerup', endDrag, true);
++        window.addEventListener('pointercancel', endDrag, true);
++        el.addEventListener('keydown', onKey);
++        el.addEventListener('click', onDisclosure, true);
+         el.addEventListener('wheel', mark, { passive: true, capture: true });
+         el.addEventListener('touchmove', mark, { passive: true });
+         return () => {
++            if (disclosureFrame !== null)
++                cancelAnimationFrame(disclosureFrame);
++            el.removeEventListener('pointerdown', onPointerDown, true);
++            window.removeEventListener('pointerup', endDrag, true);
++            window.removeEventListener('pointercancel', endDrag, true);
++            el.removeEventListener('keydown', onKey);
++            el.removeEventListener('click', onDisclosure, true);
+             el.removeEventListener('wheel', mark, { capture: true });
+             el.removeEventListener('touchmove', mark);
+         };
+-    }, []);
++    }, [checkNearBottom]);
+     useEffect(() => {
+         if (lastUserMsgId && lastUserMsgId !== prevUserMsgIdRef.current && userScrolledUpRef.current) {
+             // 用户正在看历史：不滚动，只把冻结窗口向后扩到最新，新提问可见而阅读位置不动。

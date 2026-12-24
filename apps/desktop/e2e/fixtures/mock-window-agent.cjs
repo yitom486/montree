@@ -680,17 +680,28 @@ async function handle(message) {
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' } } })
       }
       output = `WORKLOG:${sessionId}|done`
-    } else if (command === 'stream') {      const parts = ['# 流式报告\n\n首段中文正文。\n\n', '表格如下：\n\n| 甲 | 乙 |\n|---|---|\n| 1 | 2 |\n\n', '```ts\nconst answer = 42\n```\n\n', '公式 $2x+1$ 与 [链接](https://example.com/a)。\n\n', '```mermaid\ngraph TD; A-->B\n```\n\n尾段收束。脚注[^1]\n\n[^1]: 脚注证据内容']
+    } else if (command === 'stream' || command === 'stream-paced') {
+      const waitForStream = async suffix => {
+        const gate = process.env.E2E_ACP_STREAM_GATE
+        const deadline = Date.now() + 30000
+        while (gate && !existsSync(gate + suffix)) {
+          if (Date.now() > deadline) throw new Error('stream gate timeout: ' + suffix)
+          await new Promise(resolve => setTimeout(resolve, 20))
+        }
+      }
+      const parts = ['# 流式报告\n\n首段中文正文。\n\n', '表格如下：\n\n| 甲 | 乙 |\n|---|---|\n| 1 | 2 |\n\n', '```ts\nconst answer = 42\n```\n\n', '公式 $2x+1$ 与 [链接](https://example.com/a)。\n\n', '```mermaid\ngraph TD; A-->B\n```\n\n尾段收束。脚注[^1]\n\n[^1]: 脚注证据内容']
       for (const part of parts) {
         await new Promise((resolve) => setTimeout(resolve, 200))
         text(sessionId, part)
         if (part === parts[0] && process.env.E2E_ACP_STREAM_GATE) {
           // 首段中间态由测试确认后再续流，避免慢 CI 的懒加载吞掉观察窗口。
-          const deadline = Date.now() + 30000
-          while (!existsSync(process.env.E2E_ACP_STREAM_GATE)) {
-            if (Date.now() > deadline) throw new Error('stream gate timeout')
-            await new Promise((resolve) => setTimeout(resolve, 20))
+          if (command === 'stream-paced') {
+            await waitForStream('-paced')
+            text(sessionId, '逐步显示的正文'.repeat(12))
+            await waitForStream('-reduced')
+            text(sessionId, '\n\n减少动态效果的正文' + '应当立即完整显示'.repeat(12) + '\n\n')
           }
+          await waitForStream('')
         }
       }
       output = `STREAM:${sessionId}|done`

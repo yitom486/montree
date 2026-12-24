@@ -11,7 +11,8 @@
     "packages/*"
   ],
   "patchedDependencies": {
-    "react-dom@19.2.8": "patches/react-dom@19.2.8.patch"
+    "react-dom@19.2.8": "patches/react-dom@19.2.8.patch",
+    "@yitom/chat-ui@0.5.1": "patches/@yitom%2Fchat-ui@0.5.1.patch"
   },
   "overrides": {
     "@firecrawl/pdf-inspector": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-1.18.0.tgz",

@@ -195,6 +195,20 @@ async function openPanel(page: Page) {
   return panel.first()
 }
 
+async function loadSeededHistory(panel: ReturnType<Page['locator']>) {
+  const loadMore = panel.getByTestId('chat-load-more')
+  const firstQuestion = panel.getByText('这一章的核心观点是什么')
+  await expect(loadMore.or(firstQuestion).first()).toBeVisible()
+  // 种子含 11 条，首屏和每次前补各 5 条。切换主题后可能已经加载完毕。
+  for (let page = 0; page < 2 && await loadMore.count(); page++) {
+    const label = await loadMore.innerText()
+    await loadMore.dispatchEvent('click')
+    await expect.poll(() => loadMore.allInnerTexts()).not.toEqual([label])
+  }
+  await expect(loadMore).toHaveCount(0)
+  await expect(firstQuestion).toBeVisible()
+}
+
 async function expectSeededTimeline(
   panel: ReturnType<Page['locator']>,
   info: TestInfo,
@@ -217,13 +231,7 @@ async function expectSeededTimeline(
         rows,
       }
     })
-  // 历史窗口初始只看末尾 N 条：先加载更多，再做完整断言（同时覆盖历史加载回归）。
-  // 列表顶部按钮可能被粘性头遮挡命中检测，用 DOM 点击。
-  const loadMore = panel.getByTestId('chat-load-more')
-  if ((await loadMore.count()) > 0) {
-    await loadMore.first().dispatchEvent('click')
-  }
-  await expect(panel.getByText('这一章的核心观点是什么')).toBeVisible({ timeout: 10_000 })
+  await loadSeededHistory(panel)
 
   // BUI 壳：用户分支走 BuiMessage（思考默认收进工作记录，展开后见 BuiThinking 壳，见下）
   await expect(panel.locator('[data-bui-message="user"]').first()).toBeVisible()
@@ -518,11 +526,7 @@ test.describe('聊天展示层 R2', () => {
         )
         .toBe('thread-r2-seed')
       const panel = await openPanel(window)
-      const loadMore = panel.getByTestId('chat-load-more')
-      if ((await loadMore.count()) > 0) {
-        await loadMore.first().dispatchEvent('click')
-      }
-      await expect(panel.getByText('这一章的核心观点是什么')).toBeVisible({ timeout: 10_000 })
+      await loadSeededHistory(panel)
 
       const measure = () =>
         panel.evaluate((el) => Math.round(el.getBoundingClientRect().width))

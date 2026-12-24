@@ -185,6 +185,7 @@
     },
   },
   "patchedDependencies": {
+    "@yitom/chat-ui@0.5.1": "patches/@yitom%2Fchat-ui@0.5.1.patch",
     "react-dom@19.2.8": "patches/react-dom@19.2.8.patch",
   },
   "overrides": {

@@ -113,20 +113,7 @@ test.describe('Streamdown 正文 S1', () => {
       // A raw IPC prompt bypasses that completion handler and leaves buttons disabled forever.
       await seedMockChatThread(window, { id: 'stream-ui', title: '流式回归' })
       const panel = await openPanel(window)
-      await window.evaluate(() => {
-        const probe = { samples: [] as number[], names: [] as string[] }
-        ;(window as unknown as { nativeStreamProbe: typeof probe }).nativeStreamProbe = probe
-        document.addEventListener('animationstart', event => {
-          const target = event.target
-          if (!(target instanceof HTMLElement) || !target.matches('.agent-md [data-sd-animate]') || probe.samples.length >= 64) return
-          probe.names.push(event.animationName)
-          probe.samples.push(Number(getComputedStyle(target).opacity))
-          requestAnimationFrame(() => {
-            if (target.isConnected) probe.samples.push(Number(getComputedStyle(target).opacity))
-          })
-        })
-      })
-      await panel.locator('textarea').fill('stream')
+      await panel.locator('textarea').fill('stream-paced')
       await panel.getByRole('button', { name: '发送', exact: true }).click()
 
       // 中间态：首段已到、尾段未到；确认后放行，独立于 CI 懒加载速度。
@@ -134,18 +121,35 @@ test.describe('Streamdown 正文 S1', () => {
       await expect(panel.getByText('尾段收束')).toHaveCount(0)
       // 空行/新块到达不应把已显示正文从尾渲染器搬到头渲染器。
       const firstParagraph = await panel.locator('.agent-md p').filter({ hasText: '首段中文正文' }).elementHandle()
-      await expect(panel.locator('.agent-md [data-sd-animate]').first()).toBeAttached()
-      const nativeAnimation = await window.evaluate(() => (window as unknown as {
-        nativeStreamProbe: { samples: number[]; names: string[] }
-      }).nativeStreamProbe)
-      expect(nativeAnimation.names).toContain('sd-fadeIn')
-      expect(nativeAnimation.samples.some(opacity => opacity > 0 && opacity < 1)).toBe(true)
+      // 每次只放行一个长文本块。记录真实段落的中间值，避免依赖旧版逐字 span。
+      const sampleAppend = async (suffix: string, expected: string) => {
+        const markdown = panel.locator('.agent-md').last()
+        const probe = await markdown.evaluateHandle(root => {
+          const samples = new Set<string>()
+          const observer = new MutationObserver(() => {
+            const text = Array.from(root.querySelectorAll('p')).at(-1)?.textContent
+            if (text) samples.add(text)
+          })
+          observer.observe(root, { childList: true, subtree: true, characterData: true })
+          return { samples, observer }
+        })
+        writeFileSync(streamGate + suffix, 'continue')
+        await expect(markdown).toContainText(expected)
+        const samples = await probe.evaluate(({ observer, samples }) => {
+          observer.disconnect()
+          return [...samples]
+        })
+        await probe.dispose()
+        return samples.filter(text => expected.startsWith(text))
+      }
+      const paced = '逐步显示的正文'.repeat(12)
+      const samples = await sampleAppend('-paced', paced)
+      expect(samples.some(text => text.length < paced.length)).toBe(true)
+      expect(samples.at(-1)).toBe(paced)
       await expect(panel.locator('.agent-block-in')).toHaveCount(0)
       await window.emulateMedia({ reducedMotion: 'reduce' })
-      const reduced = await panel.locator('.agent-md [data-sd-animate]').first().evaluate(el => ({
-        duration: getComputedStyle(el).animationDuration, delay: getComputedStyle(el).animationDelay,
-      }))
-      expect(reduced).toEqual({ duration: '0s', delay: '0s' })
+      const reduced = '减少动态效果的正文' + '应当立即完整显示'.repeat(12)
+      expect(await sampleAppend('-reduced', reduced)).toEqual([reduced])
       await window.emulateMedia({ reducedMotion: 'no-preference' })
       // 流式气泡挂翡翠光环（落定即卸）；旧顶栏扫光条已删除
       await expect(panel.locator('.agent-beam-ring-emerald').first()).toBeVisible()
