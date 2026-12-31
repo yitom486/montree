@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.22] - 2026-12-31
+
 - **AI 伴读支持动态阅读计划**。告诉伴读还剩多少页、每天想读多少页，就能在交互卡片中调整阅读量和周末安排。预计周数在本地更新，展开到宽画布或复制 Markdown 时保留当前选择。
 - **阅读报告会标明数据范围**。记录超出上限时，图表区分原始数量和实际展示数量，导出的 Markdown 也会保留提示。计算遇到除零等问题时，卡片会提示检查输入，修正后自动重算。
 - **改善聊天与历史卡片兼容性**。升级至 Chat 0.6.0 和 GenUI 0.1.8，支持自动修正部分图表类型和列名，保留旧卡片中的原文证据和改写预览。上翻阅读时，新回合的工具结果和最终回复也会保留。
@@ -1113,7 +1117,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.21...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.22...HEAD
+[0.5.22]: https://github.com/yitom486/montree/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/yitom486/montree/compare/v0.5.20...v0.5.21
 [0.5.20]: https://github.com/yitom486/montree/compare/v0.5.19...v0.5.20
 [0.5.19]: https://github.com/yitom486/montree/compare/v0.5.18...v0.5.19
