@@ -59,6 +59,12 @@ test.describe('双屏对照（顶栏开关 + 右键在副屏打开）', () => {
       const savedPrimary = await readFile(primaryPath, 'utf8')
       expect(savedPrimary).toContain('Primary body text.')
 
+      // 窄窗口中保存提示会遮住副屏工具栏，悬停还会暂停自动消失。
+      const saved = window.getByText('已保存', { exact: true })
+      await expect(saved).toBeVisible()
+      await window.mouse.move(1, 1)
+      await expect(saved).toBeHidden({ timeout: 10_000 })
+
       // 5. 切换副屏预览模式与主副屏互换
       await secondaryPane.getByRole('button', { name: '副屏预览模式' }).click()
       await expect(secondaryPane.getByText('Added in secondary pane.')).toBeVisible()
