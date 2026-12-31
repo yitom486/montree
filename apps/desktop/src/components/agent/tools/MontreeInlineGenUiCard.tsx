@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ChevronDown, ChevronUp, Loader2, Wrench, X } from 'lucide-react'
 import type { InlineGenUiRenderProps } from '@yitom/chat-ui'
-import { DEFAULT_GEN_UI_CATALOG, GenUiCard } from '@yitom/chat-ui/gen-ui'
-import { GenUiSource } from '@yitom/genui-react'
+import { DEFAULT_GEN_UI_CATALOG, InlineGenUiCard } from '@yitom/chat-ui/gen-ui'
 import { Button } from '@/components/ui/button'
 import { analyzeInlineGenUiHealth, buildGenUiRepairPayload } from '@/lib/agent/gen-ui-repair'
 import { useGenUiCanvasStore } from '@/stores/gen-ui-canvas-store'
@@ -173,31 +172,23 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
 
   return (
     <div className="min-w-0 space-y-1.5">
-      <GenUiSource cardId={cardId} raw={raw} closed={closed} patches={patches} autoRepair>
-        {(present) => (
-          <GenUiCard
-            result={present}
-            threadId={threadId}
-            streaming={!closed && streaming}
-            prompting={prompting}
-            onSubmit={onSubmit}
-            chrome={present.chrome ?? 'minimal'}
-            strictComputed
-            zoomable={false}
-            catalog={MONTREE_GEN_UI_HOST_CATALOG}
-            renderHeaderActions={!closed && streaming ? undefined : ({ result, state }) => (
-              <GenUiPersistActions
-                result={result}
-                state={state}
-                isCanvasOpen={isCanvasOpen}
-                onOpenInCanvas={() =>
-                  useGenUiCanvasStore.getState().toggleCard({ cardId: result.id, threadId, result, onSubmit })
-                }
-              />
-            )}
+      <InlineGenUiCard
+        {...props}
+        autoRepair
+        strictComputed
+        zoomable={false}
+        catalog={MONTREE_GEN_UI_HOST_CATALOG}
+        renderHeaderActions={({ result, state }) => (
+          <GenUiPersistActions
+            result={result}
+            state={state}
+            isCanvasOpen={isCanvasOpen}
+            onOpenInCanvas={() =>
+              useGenUiCanvasStore.getState().toggleCard({ cardId: result.id, threadId, result, onSubmit })
+            }
           />
         )}
-      </GenUiSource>
+      />
       {health.status === 'degraded' && !dismissedDegraded ? (
         <div
           role="status"
