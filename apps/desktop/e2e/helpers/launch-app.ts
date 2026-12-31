@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { _electron as electron, type ElectronApplication } from '@playwright/test'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const MAIN_ENTRY = path.join(__dirname, '../../../../out/main/main.js')
+// Electron resolves package.json#main. A JS file argument is also picked up
+// by Montree's document open queue and can cover the toolbar with an error.
+const APP_ROOT = path.resolve(__dirname, '../../../..')
 
 export async function launchBuiltApp(
   extraEnv: Record<string, string> = {},
@@ -17,15 +19,14 @@ export async function launchBuiltApp(
   const scale = process.env.E2E_DEVICE_SCALE_FACTOR?.trim()
   if (scale) electronTestArgs.push(`--force-device-scale-factor=${scale}`, '--high-dpi-support=1')
   const packagedExecutable = process.env.E2E_PACKAGED_EXE?.trim()
+  const env = { ...process.env, ...extraEnv }
+  delete env.ELECTRON_RUN_AS_NODE
   const app = await electron.launch({
     ...(packagedExecutable ? { executablePath: path.resolve(packagedExecutable) } : {}),
     // E2E exercises DOM/IPC behavior and must also run on Windows hosts without
     // a usable GPU/sandbox runtime; keep the test target deterministic there.
-    args: [...electronTestArgs, ...(packagedExecutable ? [] : [MAIN_ENTRY]), `--user-data-dir=${userDataDir}`],
-    env: {
-      ...process.env,
-      ...extraEnv,
-    },
+    args: [...electronTestArgs, ...(packagedExecutable ? [] : [APP_ROOT]), `--user-data-dir=${userDataDir}`],
+    env,
   })
 
   app.on('close', () => {

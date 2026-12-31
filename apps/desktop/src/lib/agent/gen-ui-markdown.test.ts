@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PresentGenUi } from '@yitom/contracts'
 import { buildMarkdownFromGenUi } from './gen-ui-markdown'
+import { normalizeGenUiSpec } from '@yitom/genui-core'
 
 function makeGenUi(overrides: Partial<PresentGenUi> = {}): PresentGenUi {
   return {
@@ -18,6 +19,51 @@ function makeGenUi(overrides: Partial<PresentGenUi> = {}): PresentGenUi {
 }
 
 describe('buildMarkdownFromGenUi', () => {
+  it('keeps the original count and both axes when exporting state-bound reading data', () => {
+    const parsed = normalizeGenUiSpec({
+      type: 'Chart', props: { data: '{{days}}', xKey: 'day', yKey: 'pages' },
+      state: { days: Array.from({ length: 501 }, (_, day) => ({ day, pages: day + 10 })) },
+    })
+    if (!parsed.ok) throw Error(parsed.error)
+    const markdown = buildMarkdownFromGenUi(makeGenUi({ spec: parsed.value }))
+    expect(markdown).toContain('输入 501 项，仅保留 500 项')
+    expect(markdown).toContain('| 499 | 509 |')
+    expect(markdown).not.toContain('| 500 | 510 |')
+  })
+
+  it('distinguishes invalid estimates from zero and recovers with a live input', () => {
+    const card = makeGenUi({ spec: {
+      root: 'days', state: { pages: 0 }, computed: { days: 'ceil(300 / pages)' },
+      elements: { days: { type: 'Metric', props: { label: '阅读天数', value: '{{days}}' } } },
+    } })
+    const bad = buildMarkdownFromGenUi(card)
+    expect(bad).toContain('部分指标暂时无法计算')
+    expect(bad).not.toContain('**阅读天数**: 0')
+    const fixed = buildMarkdownFromGenUi(card, { pages: 15 })
+    expect(fixed).toContain('**阅读天数**: 20')
+    expect(fixed).not.toContain('无法计算')
+  })
+  it('exports host aliases and computed values using the same defaults as the rendered card', () => {
+    const ui = makeGenUi({
+      spec: {
+        root: 'root',
+        computed: { next: 'page + 1' },
+        elements: {
+          root: { type: 'Stack', children: ['page', 'evidence', 'draft'] },
+          page: { type: 'Slider', props: { id: 'page', defaultValue: 5 } },
+          evidence: { type: 'Evidence', props: { label: '章节甲', quote: '第 {{page}} 页', comment: '原文' } },
+          draft: { type: 'DocPatchPreview', props: { original: '待改', content: '接第 {{next}} 页' } },
+        },
+      },
+    })
+    const markdown = buildMarkdownFromGenUi(ui)
+    expect(markdown).toContain('> **章节甲**')
+    expect(markdown).toContain('> 第 5 页')
+    expect(markdown).toContain('接第 6 页')
+    expect(markdown).not.toContain('待改')
+    expect(buildMarkdownFromGenUi(ui, { page: 10 })).toContain('接第 11 页')
+  })
+
   it('resolves state, computed expressions, tables, checklists, metrics, and timelines', () => {
     const ui = makeGenUi({
       spec: {

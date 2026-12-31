@@ -154,6 +154,7 @@ export function GenUiCanvasPane() {
         <div className="mx-auto w-full max-w-5xl min-w-0">
           <ChatUiProvider value={chatUiValue}>
             <GenUiCardLazy
+              strictComputed
               key={activeCard.cardId}
               result={activeCard.result}
               threadId={activeCard.threadId}

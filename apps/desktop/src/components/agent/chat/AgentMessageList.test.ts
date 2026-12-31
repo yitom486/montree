@@ -254,6 +254,27 @@ describe('AgentMessageList 宿主接线', () => {
     expect(uiPrompt).toContain('enabled=false')
   })
 
+  it('阅读计划输入修正后清除计算错误和过期的修复提示', async () => {
+    const text = [
+      '```gen-ui',
+      '{"state":{"enabled":false},"computed":{"weeks":"ceil(300 / (enabled ? 75 : 0))"}}',
+      '{"type":"Switch","props":{"id":"enabled","label":"启用计划"}}',
+      '{"type":"Metric","props":{"label":"预计用时","value":"{{weeks}}"}}',
+      '```',
+    ].join('\n')
+    seedThread('t-estimate', [
+      { id: 'u1', role: 'user', text: '阅读计划', createdAt: 1 },
+      { id: 'a1', role: 'agent', text, createdAt: 2, streaming: false },
+    ] as AcpChatMessage[])
+    await renderList()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
+    expect(container.textContent).toContain('部分指标暂时无法计算')
+    await act(async () => { container.querySelector<HTMLElement>('[role="switch"]')!.click() })
+    expect(container.querySelector('[data-testid="gen-ui-metric"]')?.textContent).toContain('4')
+    expect(container.textContent).not.toContain('部分指标暂时无法计算')
+    expect(container.querySelector('[data-testid="gen-ui-inline-degraded"]')).toBeNull()
+  })
+
   it('正文内联 gen-ui 卡片闭合后渲染 GenUiPersistActions（复制/持久化动作组）', async () => {
     const inlineFence = [
       '```gen-ui',

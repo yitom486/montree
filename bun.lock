@@ -43,11 +43,13 @@
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
         "@yitom/acp-client": "0.4.11",
-        "@yitom/chat": "0.5.1",
-        "@yitom/chat-core": "0.5.1",
-        "@yitom/chat-session": "0.5.1",
-        "@yitom/chat-ui": "0.5.1",
-        "@yitom/contracts": "0.5.1",
+        "@yitom/chat": "0.6.0",
+        "@yitom/chat-core": "0.6.0",
+        "@yitom/chat-session": "0.6.0",
+        "@yitom/chat-ui": "0.6.0",
+        "@yitom/contracts": "0.6.0",
+        "@yitom/genui-core": "0.1.8",
+        "@yitom/genui-react": "0.1.8",
         "ai": "^7.0.137",
         "codemirror": "^6.0.2",
         "codemirror-lang-typst": "0.6.0",
@@ -185,8 +187,8 @@
     },
   },
   "patchedDependencies": {
-    "@yitom/chat-ui@0.5.1": "patches/@yitom%2Fchat-ui@0.5.1.patch",
     "react-dom@19.2.8": "patches/react-dom@19.2.8.patch",
+    "@yitom/chat-ui@0.6.0": "patches/@yitom%2Fchat-ui@0.6.0.patch",
   },
   "overrides": {
     "@agentclientprotocol/sdk": "2.15.0",
@@ -195,11 +197,13 @@
     "@firecrawl/pdf-inspector-linux-x64-gnu": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-linux-x64-gnu-1.18.0.tgz",
     "@firecrawl/pdf-inspector-win32-x64-msvc": "https://github.com/yitom486/pdf-inspector/releases/download/inkdown-napi-v1.18.0/firecrawl-pdf-inspector-win32-x64-msvc-1.18.0.tgz",
     "@yitom/acp-client": "0.4.11",
-    "@yitom/chat": "0.5.1",
-    "@yitom/chat-core": "0.5.1",
-    "@yitom/chat-session": "0.5.1",
-    "@yitom/chat-ui": "0.5.1",
-    "@yitom/contracts": "0.5.1",
+    "@yitom/chat": "0.6.0",
+    "@yitom/chat-core": "0.6.0",
+    "@yitom/chat-session": "0.6.0",
+    "@yitom/chat-ui": "0.6.0",
+    "@yitom/contracts": "0.6.0",
+    "@yitom/genui-core": "0.1.8",
+    "@yitom/genui-react": "0.1.8",
   },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
@@ -289,6 +293,10 @@
     "@base-ui-components/react": ["@base-ui-components/react@1.0.0-rc.0", "", { "dependencies": { "@babel/runtime": "^7.28.4", "@base-ui-components/utils": "0.2.2", "@floating-ui/react-dom": "^2.1.6", "@floating-ui/utils": "^0.2.10", "reselect": "^5.1.1", "tabbable": "^6.3.0", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "@types/react": "^17 || ^18 || ^19", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-9lhUFbJcbXvc9KulLev1WTFxS/alJRBWDH/ibKSQaNvmDwMFS2gKp1sTeeldYSfKuS/KC1w2MZutc0wHu2hRHQ=="],
 
     "@base-ui-components/utils": ["@base-ui-components/utils@0.2.2", "", { "dependencies": { "@babel/runtime": "^7.28.4", "@floating-ui/utils": "^0.2.10", "reselect": "^5.1.1", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "@types/react": "^17 || ^18 || ^19", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-rNJCD6TFy3OSRDKVHJDzLpxO3esTV1/drRtWNUpe7rCpPN9HZVHUCuP+6rdDYDGWfXnQHbqi05xOyRP2iZAlkw=="],
+
+    "@base-ui/react": ["@base-ui/react@1.10.0", "", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@base-ui/utils": "0.6.0", "@floating-ui/react-dom": "^2.1.9", "@floating-ui/utils": "^0.2.12", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@date-fns/tz": "^1.2.0", "@types/react": "^17 || ^18 || ^19", "date-fns": "^4.0.0", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@date-fns/tz", "@types/react", "date-fns"] }, "sha512-2Q9d8oJc8kLosXENpQrEknEKWq21CRn/Ow9IPR1JeCWryZAse3mnfzLnKIhH4qbePSenfFP8rUuSG8lhCknBBg=="],
+
+    "@base-ui/utils": ["@base-ui/utils@0.6.0", "", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@floating-ui/utils": "^0.2.12", "reselect": "^5.3.0", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@types/react": "^17 || ^18 || ^19", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-zLmpsv3so/UFg9AwCFWKUHKQFwltkotaozIlfOYgSqlyIwTyaMwHijpcLZicXcuxiz5hxeeIVBA4IGjoRQ/vhQ=="],
 
     "@braintree/sanitize-url": ["@braintree/sanitize-url@7.1.2", "", {}, "sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA=="],
 
@@ -1098,15 +1106,19 @@
 
     "@yitom/acp-client": ["@yitom/acp-client@0.4.11", "", { "dependencies": { "@agentclientprotocol/sdk": "^2.15.0" }, "peerDependencies": { "@anthropic-ai/claude-agent-sdk": "^0.3.346" }, "optionalPeers": ["@anthropic-ai/claude-agent-sdk"], "bin": { "acp-engine": "dist/sidecar.cjs" } }, "sha512-zbR9vEr2Pd4thV6BjgW5FDKSMJ1EPQtu7QBcBSM+hDXHZPjU2pr4hqMY5EgsRgmGc04ChY/H7nTQgbA7izJ/+g=="],
 
-    "@yitom/chat": ["@yitom/chat@0.5.1", "", { "dependencies": { "@yitom/chat-core": "^0.5.1", "@yitom/chat-session": "^0.5.1", "@yitom/chat-ui": "^0.5.1", "@yitom/contracts": "^0.5.1" }, "peerDependencies": { "@openuidev/react-lang": "^1.2.1", "react": "^19.2.0", "react-dom": "^19.2.0" }, "optionalPeers": ["@openuidev/react-lang", "react", "react-dom"] }, "sha512-Lrw3UmyqXPAh1jx16N6xX7RyRazIWEmgBGRO37aXElVU6ufZoJ7aAZMALH0NsLdPAM0tHqpn5OWmtk8ZDYHYMw=="],
+    "@yitom/chat": ["@yitom/chat@0.6.0", "", { "dependencies": { "@yitom/chat-core": "^0.6.0", "@yitom/chat-session": "^0.6.0", "@yitom/chat-ui": "^0.6.0", "@yitom/contracts": "^0.6.0" }, "peerDependencies": { "@openuidev/react-lang": "^1.2.1", "react": "^19.2.0", "react-dom": "^19.2.0" }, "optionalPeers": ["@openuidev/react-lang", "react", "react-dom"] }, "sha512-cmcqKrn+ny4G0SAj8zXItLLIFexZTIFA3xlMyX58/x8t4sbSWH3TPy+CeexLqwZqWNBlBPJz0fboiFRYl4Kbww=="],
 
-    "@yitom/chat-core": ["@yitom/chat-core@0.5.1", "", { "dependencies": { "@yitom/contracts": "^0.5.1", "hast-util-sanitize": "^5.0.2", "remark-github-blockquote-alert": "^2.1.0" } }, "sha512-EeIdiBHJrxelfOI2YADi1bDEXrhBB0dgRrDfRhUUhKswDchdVRRWVubBJhSkezKHQbOinUH8SV0xuLrUCKTgIw=="],
+    "@yitom/chat-core": ["@yitom/chat-core@0.6.0", "", { "dependencies": { "@yitom/contracts": "^0.6.0", "hast-util-sanitize": "^5.0.2", "remark-github-blockquote-alert": "^2.1.0" } }, "sha512-UKSnV/1dP6nkgbgR8UKH4lbdhLtkxZXSCn54GmhP8erLLlofy5+STxCCa834sbJ1pqLMz3xEDq+2+m8RB42FuQ=="],
 
-    "@yitom/chat-session": ["@yitom/chat-session@0.5.1", "", { "dependencies": { "@agentclientprotocol/sdk": "^1.9.0", "@yitom/chat-core": "^0.5.1", "@yitom/chat-ui": "^0.5.1", "@yitom/contracts": "^0.5.1" }, "peerDependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-a/dgkpIBSFcVnwB4ClQuh5+jLclvkkUS1g+OiYfM7e3rcou/lPbzwHXR4jVpW3RPfsQWBHhw47U8/YNwOH/IBA=="],
+    "@yitom/chat-session": ["@yitom/chat-session@0.6.0", "", { "dependencies": { "@agentclientprotocol/sdk": "^1.9.0", "@yitom/chat-core": "^0.6.0", "@yitom/chat-ui": "^0.6.0", "@yitom/contracts": "^0.6.0" }, "peerDependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-QpFQB7fX/nlyTsPY+8EK3/sHpM95G597VNDR6o6OKWL7AjlCcwugL8nywvvgHLRlLFRFvy3g9SATVcvq7QLCbA=="],
 
-    "@yitom/chat-ui": ["@yitom/chat-ui@0.5.1", "", { "dependencies": { "@assistant-ui/react": "^0.15.27", "@base-ui-components/react": "^1.0.0-rc.0", "@streamdown/cjk": "^1.0.4", "@streamdown/code": "2.0.0", "@streamdown/math": "^1.0.3", "@streamdown/mermaid": "1.0.3", "@yitom/chat-core": "^0.5.1", "@yitom/contracts": "^0.5.1", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "katex": "^0.16.47", "lucide-react": "^1.35.0", "mermaid": "^11.17.2", "rehype-raw": "^7.0.0", "rehype-sanitize": "^6.0.0", "remark-breaks": "^4.0.0", "remark-gfm": "^4.0.1", "streamdown": "^2.7.0", "tailwind-merge": "^3.6.0" }, "peerDependencies": { "@openuidev/react-lang": "^1.2.1", "react": "^19.2.0", "react-dom": "^19.2.0" }, "optionalPeers": ["@openuidev/react-lang"] }, "sha512-SF/LfmwNiuGlYbDftmHctcMcJxazBIwCjJkPp15r3YyUmCNpGXbnKvcHx4+0JoZ5NeoSkw4cJjj6dX3IvSbVEQ=="],
+    "@yitom/chat-ui": ["@yitom/chat-ui@0.6.0", "", { "dependencies": { "@assistant-ui/react": "^0.15.27", "@base-ui-components/react": "^1.0.0-rc.0", "@streamdown/cjk": "^1.0.4", "@streamdown/code": "2.0.0", "@streamdown/math": "^1.0.3", "@streamdown/mermaid": "1.0.3", "@yitom/chat-core": "^0.6.0", "@yitom/contracts": "^0.6.0", "@yitom/genui-core": "^0.1.0", "@yitom/genui-react": "^0.1.0", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "katex": "^0.16.47", "lucide-react": "^1.35.0", "mermaid": "^11.17.2", "rehype-raw": "^7.0.0", "rehype-sanitize": "^6.0.0", "remark-breaks": "^4.0.0", "remark-gfm": "^4.0.1", "streamdown": "^2.7.0", "tailwind-merge": "^3.6.0" }, "peerDependencies": { "@openuidev/react-lang": "^1.2.1", "react": "^19.2.0", "react-dom": "^19.2.0" }, "optionalPeers": ["@openuidev/react-lang"] }, "sha512-YtH3hLe3fCA5eE8jN6WfAun+Vi9k1x6n2wswiv69SDxptmVmt6LUAzAxIawijgIgN6TSDlwA1VKozgGH4Iz4tg=="],
 
-    "@yitom/contracts": ["@yitom/contracts@0.5.1", "", {}, "sha512-AmJjRGtCmHb64I8rQUxRLz//u14BCRIF/9aDCcibAD5+zvhX3zA3MuK2NWAFtPMGL6C7ajlXed+MdIDWczKspQ=="],
+    "@yitom/contracts": ["@yitom/contracts@0.6.0", "", { "dependencies": { "@yitom/genui-core": "^0.1.0" } }, "sha512-UzGK5Q6DKyFjearE73VuB6GG7MMtIvv77Pc+8pyjZ0d1sYsJqUMYS2rJZDjBa5BEDimSZnXuS8NfqXClHQjshQ=="],
+
+    "@yitom/genui-core": ["@yitom/genui-core@0.1.8", "", {}, "sha512-WMtNGaWPg1ltsBzpKFQh6LM/GlhorUYQe76X4AtaGuBwCs7WLAk5G76uN94IqgrqyapTn16qOGT9YSfo1ty20A=="],
+
+    "@yitom/genui-react": ["@yitom/genui-react@0.1.8", "", { "dependencies": { "@base-ui/react": "^1.10.0", "@yitom/genui-core": "^0.1.8", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "katex": "^0.16.47", "lucide-react": "^1.35.0", "tailwind-merge": "^3.6.0" }, "peerDependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-XRyYgaHDbIGOGITkKQ2JtUh5L+J+Uvw+kM4xwIGGj8TTGU8w2PkIxpGfxDZDbXebzoWTqq1Jd6H+NsxjNEMGKQ=="],
 
     "abbrev": ["abbrev@4.0.0", "", {}, "sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA=="],
 

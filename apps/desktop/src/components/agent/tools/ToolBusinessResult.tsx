@@ -576,6 +576,7 @@ export function ToolBusinessResult({ message, compactResults, threadId, promptin
       {presentPayload?.kind === 'gen-ui' ? (
         <div className="mt-1">
           <GenUiCardLazy
+            strictComputed
             key={presentPayload.id}
             result={presentPayload}
             threadId={threadId ?? ''}

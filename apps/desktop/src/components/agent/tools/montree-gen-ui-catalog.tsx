@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { BookOpen, Check, Copy, FilePlus2, MapPin } from 'lucide-react'
-import { resolveGenUiValue, type GenUiCatalog, type GenUiComponentProps } from '@yitom/chat-ui/gen-ui'
+import { createGenUiCatalog, type GenUiCatalog, type GenUiComponentProps } from '@yitom/genui-react'
+import { hostProps, MONTREE_GEN_UI_LIBRARY, type MontreeGenUiProps } from '../../../../contracts/gen-ui'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { locateDocumentExcerpt } from '@/lib/agent/card-host-bridge'
@@ -11,24 +12,18 @@ import {
 } from '@/lib/agent/gen-ui-persist'
 import { useActiveDocumentStore } from '@/stores/active-document-store'
 
-function resolveText(value: unknown, scope: Record<string, unknown>): string {
-  const resolved = resolveGenUiValue(value, scope)
-  if (typeof resolved === 'string') return resolved.trim()
-  if (typeof resolved === 'number' || typeof resolved === 'boolean') return String(resolved)
-  return ''
-}
+type CardProps<K extends keyof typeof MONTREE_GEN_UI_LIBRARY.definitions> =
+  Omit<GenUiComponentProps, 'props'> & { props: MontreeGenUiProps<K> }
 
 /**
  * 宿主扩展组件 `Evidence`：原文摘录 + 章节标牌 + 一键校验并高亮定位当前文档原文。
  */
-export function EvidenceGenUiComp({ props, runtime }: GenUiComponentProps) {
-  const scope = runtime.resolvedState
-  const excerpt = resolveText(props.excerpt ?? props.quote ?? props.text ?? props.content, scope)
-  const chapterLabel = resolveText(props.chapterLabel ?? props.chapter ?? props.label, scope)
-  const chapterKey = resolveText(props.chapterKey, scope)
-  const note = resolveText(props.note ?? props.comment, scope)
-  const rawIndex = resolveGenUiValue(props.flatIndex, scope)
-  const explicitFlatIndex = typeof rawIndex === 'number' && Number.isInteger(rawIndex) ? rawIndex : undefined
+function EvidenceGenUiComp({ props, runtime }: CardProps<'Evidence'>) {
+  const excerpt = props.excerpt.trim()
+  const chapterLabel = props.chapterLabel?.trim() ?? ''
+  const chapterKey = props.chapterKey?.trim() ?? ''
+  const note = props.note?.trim()
+  const explicitFlatIndex = Number.isInteger(props.flatIndex) ? props.flatIndex : undefined
   const [locating, setLocating] = useState(false)
 
   if (!excerpt) return null
@@ -87,12 +82,11 @@ export function EvidenceGenUiComp({ props, runtime }: GenUiComponentProps) {
 /**
  * 宿主扩展组件 `DocPatchPreview`：文档改写/新增片段预览 + 一键插入当前打开的 Markdown/文本编辑器。
  */
-export function DocPatchPreviewGenUiComp({ props, runtime }: GenUiComponentProps) {
-  const scope = runtime.resolvedState
-  const title = resolveText(props.title, scope)
-  const before = resolveText(props.before ?? props.original, scope)
-  const after = resolveText(props.after ?? props.content ?? props.text, scope)
-  const note = resolveText(props.note ?? props.summary, scope)
+function DocPatchPreviewGenUiComp({ props, runtime }: CardProps<'DocPatchPreview'>) {
+  const title = props.title?.trim()
+  const before = props.before?.trim()
+  const after = props.after.trim()
+  const note = props.note?.trim()
   const activeFilePath = useActiveDocumentStore((s) => s.filePath)
   const canInsert = useSyncExternalStore(
     subscribeDocumentTools,
@@ -174,8 +168,12 @@ export function DocPatchPreviewGenUiComp({ props, runtime }: GenUiComponentProps
   )
 }
 
-/** Montree 宿主注册到 GenUiCard / InlineGenUiCard 的专属扩展组件目录。 */
-export const MONTREE_GEN_UI_HOST_CATALOG: GenUiCatalog = {
+const { Evidence, DocPatchPreview } = createGenUiCatalog(MONTREE_GEN_UI_LIBRARY, {
   Evidence: EvidenceGenUiComp,
   DocPatchPreview: DocPatchPreviewGenUiComp,
+})
+
+export const MONTREE_GEN_UI_HOST_CATALOG: GenUiCatalog = {
+  Evidence: ({ props, ...ctx }) => <Evidence {...ctx} props={hostProps('Evidence', props)} />,
+  DocPatchPreview: ({ props, ...ctx }) => <DocPatchPreview {...ctx} props={hostProps('DocPatchPreview', props)} />,
 }

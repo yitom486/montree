@@ -63,6 +63,27 @@ describe('MONTREE_GEN_UI_HOST_CATALOG', () => {
     container.remove()
   })
 
+  it('renders old aliases and native expressions while isolating an invalid extension', () => {
+    const result: PresentGenUi = {
+      schemaVersion: 1, kind: 'gen-ui', id: 'compat', title: '兼容扩展',
+      spec: {
+        root: 'group', state: { quote: '兼容摘录', chapter: 2, draft: '修改稿' },
+        elements: {
+          group: { type: 'Stack', children: ['ev', 'patch', 'bad'] },
+          ev: { type: 'Evidence', props: { quote: '{{quote}}', chapter: '第 {{chapter}} 章' } },
+          patch: { type: 'DocPatchPreview', props: { original: '原稿', content: '{{draft}}' } },
+          bad: { type: 'DocPatchPreview', props: { after: ['invalid'] } },
+        },
+      },
+    }
+    act(() => root.render(createElement(GenUiCard, { result, catalog: MONTREE_GEN_UI_HOST_CATALOG })))
+    expect(container.textContent).toContain('兼容摘录')
+    expect(container.textContent).toContain('第 2 章')
+    expect(container.textContent).toContain('原稿')
+    expect(container.textContent).toContain('修改稿')
+    expect(container.textContent).toContain('DocPatchPreview 参数不完整或类型不匹配')
+  })
+
   it('renders Evidence and DocPatchPreview via host catalog and invokes locate / insert handlers', async () => {
     const res: PresentGenUi = {
       schemaVersion: 1,

@@ -1,8 +1,14 @@
 import { type MontreeSnapshotArgs, type MontreeSnapshotResource } from '@montree/contracts'
 import { DIAGRAM_TYPES, diagramDesignGuide, MARKDOWN_COMPONENT_GUIDE } from '@yitom/contracts'
+import { MONTREE_GEN_UI_LIBRARY } from '../../../../contracts/gen-ui'
 
 export const PRESENT_GUIDE_TOPICS = [
   'all',
+  'reading-plan',
+  'dashboard',
+  'comparison',
+  'form',
+  'guide',
   'preset',
   'chapter-comparison',
   'html-artifact',
@@ -77,7 +83,30 @@ const REACT_ARTIFACT_GUIDE = [
   '- 若需与宿主或当前会话交互，可在用户触发的事件处理器中调用 `window.montreeArtifact`：`requestAnalysis(text)`（预填待确认追问，≤ 1536 UTF-8 字节）、`hostAction(action, payload?)`（支持 `copy` / `toast` / `open-link` / `locate`({ excerpt, chapterKey?, chapterLabel?, flatIndex? }) / `insert-markdown`({ markdown }) / `save-card`({ title?, summary?, markdown, tags? })）、`callTool(toolName, args?)`（受控只读白名单：`montree_read` / `montree_get_selection` / `montree_list_marks` / `montree_inspect_content` / `montree_focused` / `montree_text_read` / `montree_table_read` / `montree_docx_read` / `montree_ppt_read`，拒绝任何写/终端工具）、`updateModelContext({ state?, summary? })`（上报轻量交互状态供后续回合可见）、`openLink(url)`（通过宿主打开外链）。',
 ].join('\n')
 
-const TOPIC_SECTION: Record<Exclude<PresentGuideTopic, 'all'>, string> = {
+function readingPlanGuide(args?: Record<string, string>) {
+  const remaining = args ? Number(args.remaining) : 300
+  const pages = Number(args?.pages?.trim() || '15')
+  if (!Number.isSafeInteger(remaining) || remaining < 1 || !Number.isSafeInteger(pages) || pages < 1) {
+    return '请先询问剩余页数和每日阅读目标，两项都应是正整数。确认后再制作阅读计划。'
+  }
+  return [
+    args
+      ? `我的剩余页数为 ${remaining}，每日目标为 ${pages} 页。请在正文中按下方数据生成可交互的阅读计划。`
+      : '以下为阅读计划示例，请改用读者的实际剩余页数和每日目标。缺少页数时先询问，不要从阅读百分比推测总页数。',
+    '按整周估算，向上取整。确保每日目标在滑块范围内。无需提交或调用工具。',
+    '```gen-ui',
+    JSON.stringify({ meta: { title: '阅读计划' } }),
+    JSON.stringify({ state: { remaining, pages, weekends: false }, computed: {
+      weekly: 'pages * (weekends ? 7 : 5)', weeks: 'ceil(remaining / weekly)',
+    } }),
+    JSON.stringify({ type: 'Slider', props: { id: 'pages', label: '每天阅读', min: 1, max: Math.max(100, pages), step: 1, unit: '页' } }),
+    JSON.stringify({ type: 'Switch', props: { id: 'weekends', label: '周末也读' } }),
+    JSON.stringify({ type: 'Metric', props: { label: '预计用时', value: '{{weeks}} 周', hint: '剩余 {{remaining}} 页，每周 {{weekly}} 页' } }),
+    '```',
+  ].join('\n')
+}
+
+const TOPIC_SECTION = {
   preset: PRESET_GUIDE,
   'chapter-comparison': CHAPTER_COMPARISON_GUIDE,
   'html-artifact': HTML_ARTIFACT_GUIDE,
@@ -86,8 +115,12 @@ const TOPIC_SECTION: Record<Exclude<PresentGuideTopic, 'all'>, string> = {
 
 /** 按需返回 `montree_present` 的完整参数与安全规范，避免巨型说明常驻 tools/list。 */
 export function presentDesignGuide(topic?: unknown): string {
-  if (typeof topic === 'string' && topic !== 'all' && topic in TOPIC_SECTION) {
-    return `${COMMON_PRESENT_RULES}\n\n${TOPIC_SECTION[topic as Exclude<PresentGuideTopic, 'all'>]}`
+  if (topic === 'dashboard' || topic === 'comparison' || topic === 'form' || topic === 'guide') {
+    return MONTREE_GEN_UI_LIBRARY.promptFor({ intent: topic })
+  }
+  if (topic === 'reading-plan') return readingPlanGuide()
+  if (typeof topic === 'string' && Object.hasOwn(TOPIC_SECTION, topic)) {
+    return `${COMMON_PRESENT_RULES}\n\n${TOPIC_SECTION[topic as keyof typeof TOPIC_SECTION]}`
   }
   return [
     COMMON_PRESENT_RULES,
@@ -146,7 +179,7 @@ export const MONTREE_MCP_RESOURCE_TEMPLATES: readonly MontreeMcpResourceTemplate
     uriTemplate: 'montree://guides/present/{topic}',
     name: 'montree_present_guide_by_topic',
     title: 'Montree 交互展示单项规范',
-    description: `按 topic（${PRESENT_GUIDE_TOPICS.join(' / ')}）读取 montree_present 对应模式的参数规范。`,
+    description: `按 topic（${PRESENT_GUIDE_TOPICS.join(' / ')}）读取 GenUI 示例或 montree_present 参数规范。`,
     mimeType: 'text/markdown',
     match: (uri) => {
       const m = PRESENT_TEMPLATE_RE.exec(uri)
@@ -198,6 +231,19 @@ export function createMontreeDocumentResources(context: {
 }
 
 export const MONTREE_MCP_PROMPTS: readonly MontreeMcpPromptDefinition[] = [
+  {
+    name: 'montree_reading_plan',
+    title: '制定阅读计划',
+    description: '按剩余页数和每日目标估算完成时间，可在卡片内调整阅读节奏。',
+    arguments: [
+      { name: 'remaining', description: '剩余页数', required: true },
+      { name: 'pages', description: '每天阅读页数，默认 15 页', required: false },
+    ],
+    buildMessages: (args) => [{
+      role: 'user',
+      content: { type: 'text', text: readingPlanGuide(args) },
+    }],
+  },
   {
     name: 'montree_compare_chapters',
     title: '多章节深度对比',

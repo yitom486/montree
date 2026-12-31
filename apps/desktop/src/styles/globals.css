@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import '@yitom/genui-react/styles.css';
 @import 'tw-animate-css';
 @import 'tw-shimmer';
 

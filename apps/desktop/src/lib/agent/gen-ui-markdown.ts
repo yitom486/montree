@@ -1,9 +1,11 @@
 import type { PresentGenUi } from '@yitom/contracts'
 import {
-  evaluateGenUiComputed,
+  collectInitialGenUiState,
+  evaluateGenUiComputedDetailed,
   evaluateGenUiCondition,
   resolveGenUiValue,
-} from '@yitom/chat-ui'
+} from '@yitom/genui-core'
+import { hostProps, MONTREE_GEN_UI_LIBRARY } from '../../../contracts/gen-ui'
 
 type Obj = Record<string, unknown>
 
@@ -67,6 +69,13 @@ function renderChildren(
   return blocks
 }
 
+function resolveDataRows(value: unknown, scope: Obj): Obj[] {
+  const rows = resolveGenUiValue(value, scope)
+  return Array.isArray(rows)
+    ? rows.filter((row): row is Obj => !!row && typeof row === 'object' && !Array.isArray(row))
+    : []
+}
+
 function renderMarkdownTable(
   headers: Array<{ key: string; label: string }>,
   rows: Obj[],
@@ -92,7 +101,7 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
   if (!id || ctx.visited.has(id)) return ''
   const el = ctx.elements[id]
   if (!el) return ''
-  if (el.visibleWhen && !evaluateGenUiCondition(el.visibleWhen, ctx.scope)) {
+  if (!evaluateGenUiCondition(el.visibleWhen ?? el.props?.visibleWhen, ctx.scope)) {
     return ''
   }
 
@@ -284,7 +293,7 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
 
       case 'Table': {
         const rawCols = Array.isArray(props.columns) ? props.columns : []
-        const rawRows = Array.isArray(props.rows) ? (props.rows as Obj[]) : []
+        const rawRows = resolveDataRows(props.rows, scope)
         const headers =
           rawCols.length > 0
             ? rawCols.map((c) => {
@@ -302,7 +311,7 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
 
       case 'Chart': {
         const title = rStr(props.title, scope).trim()
-        const rawData = Array.isArray(props.data) ? (props.data as Obj[]) : []
+        const rawData = resolveDataRows(props.data, scope)
         const series = Array.isArray(props.series) ? (props.series as Obj[]) : []
         const xKey = str(props.xKey).trim()
         if (rawData.length === 0 && props.value !== undefined) {
@@ -314,11 +323,15 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
         }
         let headers: Array<{ key: string; label: string }> = []
         if (rawData[0]) {
-          if (xKey || series.length > 0) {
+          const yKey = str(props.yKey).trim()
+          if (yKey || series.length > 0) {
             const keys = new Set<string>()
             if (xKey) {
               keys.add(xKey)
               headers.push({ key: xKey, label: xKey })
+            }
+            if (yKey && !series.length && !keys.has(yKey)) {
+              headers.push({ key: yKey, label: yKey })
             }
             for (const s of series) {
               const key = str(s?.key).trim()
@@ -472,10 +485,11 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
       }
 
       case 'Evidence': {
-        const excerpt = rStr(props.excerpt ?? props.quote ?? props.text ?? props.content, scope).trim()
-        if (!excerpt) return ''
-        const chapter = rStr(props.chapterLabel ?? props.chapter ?? props.chapterKey, scope).trim()
-        const note = rStr(props.note ?? props.comment, scope).trim()
+        const fields = MONTREE_GEN_UI_LIBRARY.resolveProps('Evidence', hostProps('Evidence', props), scope)
+        if (!fields?.excerpt.trim()) return ''
+        const excerpt = fields.excerpt.trim()
+        const chapter = fields.chapterLabel?.trim() || fields.chapterKey?.trim()
+        const note = fields.note?.trim()
         const lines: string[] = []
         if (chapter) lines.push(`> **${chapter}**`)
         lines.push(...excerpt.split(/\r?\n/).map((line) => `> ${line}`))
@@ -484,9 +498,10 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
       }
 
       case 'DocPatchPreview': {
-        const title = rStr(props.title, scope).trim()
-        const after = rStr(props.after ?? props.content ?? props.text, scope).trim()
-        if (!after) return ''
+        const fields = MONTREE_GEN_UI_LIBRARY.resolveProps('DocPatchPreview', hostProps('DocPatchPreview', props), scope)
+        if (!fields?.after.trim()) return ''
+        const title = fields.title?.trim()
+        const after = fields.after.trim()
         const parts: string[] = []
         if (title) parts.push(heading(headingLevel, title))
         parts.push(after)
@@ -652,13 +667,20 @@ export function buildMarkdownFromGenUi(
   result: PresentGenUi,
   currentState?: Record<string, unknown>,
 ): string {
-  const state: Obj = { ...(result.spec.state ?? {}), ...(currentState ?? {}) }
-  const scope = evaluateGenUiComputed(result.spec.computed, state)
+  const state: Obj = { ...collectInitialGenUiState(result.spec), ...currentState }
+  const { scope, diagnostics } = evaluateGenUiComputedDetailed(result.spec.computed, state)
   const parts: string[] = []
 
   const title = result.title?.trim()
   const summary = result.summary?.trim()
   if (title) parts.push(`# ${title}`)
+  const limits = result.spec.truncations ?? []
+  if (limits.length) {
+    for (const message of new Set(limits.map(issue => issue.message))) {
+      parts.push(`> 数据不完整。${message}`)
+    }
+  }
+  if (diagnostics.length) parts.push('> 部分指标暂时无法计算，请检查输入后重新导出。')
   if (summary && summary !== title) parts.push(`> ${summary}`)
 
   const body = renderElement(

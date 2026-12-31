@@ -89,6 +89,47 @@ function citationGuidePresetArgs() {
 }
 
 test.describe('生成式 UI 生产链路 G4', () => {
+  test('阅读计划按周重算、复制当前结果并在宽画布保留选择', async () => {
+    const app = await launchBuiltApp({ ...MOCK_ENV, E2E_DOCUMENT_TOOLS: '1' })
+    try {
+      const window = await app.firstWindow()
+      await window.waitForLoadState('domcontentloaded')
+      const panel = await openPanel(window)
+      const floating = window.getByTestId('floating-ai-hud')
+      if (await floating.isVisible()) await floating.getByTitle('停靠到侧栏').click()
+      const sessionId = await connect(window)
+      const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint()) as McpEndpoint
+      const guide = await mcpCall(window, endpoint, 'montree_present_guide', { topic: 'reading-plan' })
+      const fence = guide.result.content[0].text.match(/```gen-ui\n[\s\S]*?\n```/)?.[0]
+      expect(fence).toBeTruthy()
+      await prompt(window, sessionId, `echo-md:${fence}`)
+      const card = panel.getByTestId('gen-ui-card').filter({ hasText: '阅读计划' })
+      const estimate = card.getByTestId('gen-ui-metric')
+      await expect(estimate).toContainText('4 周')
+      await card.getByRole('switch').click()
+      await expect(estimate).toContainText('3 周')
+      await expect(estimate).toContainText('105 页')
+      await expect(panel.getByTestId('gen-ui-inline-degraded')).toHaveCount(0)
+
+      // Intercept only the test window's write so the user's clipboard remains unchanged.
+      await window.evaluate(() => {
+        Object.defineProperty(navigator.clipboard, 'writeText', {
+          value: async (text: string) => { (window as any).__testMarkdown = text },
+        })
+      })
+      await card.getByTitle('复制结构化 Markdown（含当前交互状态）').click()
+      await expect.poll(() => window.evaluate(() => (window as any).__testMarkdown)).toContain('3 周')
+      await card.getByTestId('gen-ui-canvas-toggle').click()
+      const canvas = window.getByTestId('gen-ui-canvas-pane')
+      await expect(canvas.getByTestId('gen-ui-metric')).toContainText('3 周')
+      await canvas.getByRole('switch').click()
+      await expect(canvas.getByTestId('gen-ui-metric')).toContainText('4 周')
+      await canvas.getByTestId('gen-ui-canvas-close').click()
+    } finally {
+      await app.close()
+    }
+  })
+
   test('正文嵌入：已闭合围栏流式即嵌单卡、完成后段落间交互、重复引用与重载', async ({}, info) => {
     test.setTimeout(120_000)
     const directory = await mkdtemp(join(tmpdir(), 'montree-inline-present-'))

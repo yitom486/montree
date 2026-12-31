@@ -1,3 +1,5 @@
+import { validateMontreeGenUi } from '../../../contracts/gen-ui'
+import { repairGenUiSpec } from '@yitom/genui-core'
 import type { GenerativeSubmitPayload } from '@yitom/chat-core'
 import {
   applyPresentGenUiPatch,
@@ -59,6 +61,7 @@ export function analyzeInlineGenUiHealth({
 
   if (present && patches?.length) {
     for (const patchEnv of patches) {
+      if (patchEnv.targetId !== cardId) continue
       const applied = applyPresentGenUiPatch(present, patchEnv)
       if (applied.ok) {
         present = applied.value
@@ -75,6 +78,8 @@ export function analyzeInlineGenUiHealth({
     }
   }
 
+  const { spec } = repairGenUiSpec(present.spec)
+  if (spec !== present.spec) present = { ...present, spec }
   const unknownSet = new Set<string>()
   for (const element of Object.values(present.spec.elements)) {
     if (!knownTypes.has(element.type)) {
@@ -83,8 +88,19 @@ export function analyzeInlineGenUiHealth({
   }
   const unknownTypes = [...unknownSet]
 
-  // 若 Agent 已经通过 montree_patch_ui 成功打过补丁且未知组件已清零，不再对最初跳过行反复告警
-  const unresolvedDiagnostics = patchAppliedCount > 0 ? [] : parsed.diagnostics
+  // The renderer checks live inputs and shared state. Default values can be
+  // incomplete, so only ask the agent to repair structural or formula issues.
+  const validation = validateMontreeGenUi(present.spec).filter(d => {
+    if (d.path.endsWith('.type')) return false
+    if (d.path.startsWith('computed.') || d.path.endsWith('.visibleWhen')) {
+      return d.code !== 'DIVISION_BY_ZERO' && d.code !== 'INVALID_NUMBER' && d.code !== 'MISSING_FIELD'
+    }
+    return true
+  })
+  const unresolvedDiagnostics = [
+    ...(patchAppliedCount ? [] : parsed.diagnostics.filter(d => d.path !== '$' && !('retainedCount' in d))),
+    ...validation,
+  ]
   if (unresolvedDiagnostics.length > 0 || unknownTypes.length > 0) {
     return {
       status: 'degraded',
@@ -170,7 +186,7 @@ export function buildGenUiRepairPayload(input: GenUiRepairPayloadInput): Generat
     const diagLines = formatDiagnosticsLines(input.diagnostics)
     const issueSummaryParts: string[] = []
     if (input.diagnostics.length > 0) {
-      issueSummaryParts.push(`${input.diagnostics.length} 处行解析异常`)
+      issueSummaryParts.push(`${input.diagnostics.length} 处内容异常`)
     }
     if (input.unknownTypes.length > 0) {
       issueSummaryParts.push(`未注册组件：${input.unknownTypes.join(', ')}`)
@@ -178,7 +194,7 @@ export function buildGenUiRepairPayload(input: GenUiRepairPayloadInput): Generat
     const promptLines = [
       `[gen-ui-repair cardId=${input.cardId} mode=inline-degraded]`,
       `内联交互卡片「${cleanTitle}」（targetId=${input.cardId}）存在局部渲染降级（${issueSummaryParts.join('；')}）。`,
-      `请调用 montree_patch_ui(targetId="${input.cardId}", ...) 原地补全/替换异常元素（仅使用已注册的 34 种声明式组件），或重新输出完整合法的 \`\`\`gen-ui 卡片。`,
+      `请调用 montree_patch_ui(targetId="${input.cardId}", ...) 原地补全/替换异常元素（仅使用已注册的声明式组件），或重新输出完整合法的 \`\`\`gen-ui 卡片。`,
       ...(input.unknownTypes.length > 0
         ? [`未注册组件类型：${input.unknownTypes.join(', ')}`]
         : []),

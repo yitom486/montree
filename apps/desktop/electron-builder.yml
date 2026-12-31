@@ -100,6 +100,7 @@ files:
   - node_modules/@types/webrtc/**/*
   - node_modules/@typespec/ts-http-runtime/**/*
   - node_modules/@yitom/contracts/**/*
+  - node_modules/@yitom/genui-core/**/*
   - node_modules/agent-base/**/*
   - node_modules/base64-js/**/*
   - node_modules/bent/**/*

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { callDocumentTool, DOCUMENT_TOOLS } from './document-tools'
+import { collectInitialGenUiState, evaluateGenUiComputedDetailed, parseGenUiStream } from '@yitom/genui-core'
+import { validateMontreeGenUi } from '../../../../contracts/gen-ui'
+import { MONTREE_MCP_PROMPTS, PRESENT_GUIDE_TOPICS } from './present-guide'
 
 describe('montree_text_propose', () => {
   it('shares the montree_text_edit input schema', () => {
@@ -62,6 +65,47 @@ describe('montree_docx tools', () => {
 })
 
 describe('montree_render_ui & montree_patch_ui', () => {
+  it('offers task-specific guidance and a reading prompt with user-provided pages', async () => {
+    const context = { readSnapshot: vi.fn(async () => '') }
+    for (const [topic, component] of Object.entries({
+      dashboard: 'Chart', comparison: 'Compare', form: 'Slider', guide: 'Stepper',
+    })) {
+      expect(PRESENT_GUIDE_TOPICS).toContain(topic)
+      const response = await callDocumentTool('montree_present_guide', context, { topic })
+      expect(response.content[0].text).toContain(component)
+      expect(response.content[0].text).not.toContain('react-artifact')
+    }
+    const prompt = MONTREE_MCP_PROMPTS.find(entry => entry.name === 'montree_reading_plan')
+    const text = prompt?.buildMessages({ remaining: '156', pages: '12' })[0].content.text
+    expect(text).toContain('剩余页数为 156，每日目标为 12 页')
+    expect(text).toContain('"remaining":156,"pages":12')
+    expect(text).not.toContain('300')
+    expect(prompt?.buildMessages({ remaining: '未知' })[0].content.text).not.toContain('```gen-ui')
+  })
+  it('provides a runnable reading plan with local recalculation', async () => {
+    const readSnapshot = vi.fn(async () => '')
+    const response = await callDocumentTool('montree_present_guide', { readSnapshot }, { topic: 'reading-plan' })
+    const source = response.content[0].text.split('```gen-ui\n')[1]?.split('\n```')[0]
+    if (!source) throw Error('missing reading plan')
+    const { spec } = parseGenUiStream(source, { closed: true })
+    if (!spec) throw Error('invalid reading plan')
+    expect(validateMontreeGenUi(spec)).toEqual([])
+    const initial = collectInitialGenUiState(spec)
+    for (const [pages, weekends, weeks] of [[15, false, 4], [15, true, 3], [30, false, 2]] as const) {
+      expect(evaluateGenUiComputedDetailed(spec.computed, { ...initial, pages, weekends }))
+        .toMatchObject({ diagnostics: [], scope: { weeks } })
+    }
+    expect(readSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('asks the model to aggregate oversized reading data before a tool card is returned', async () => {
+    const context = { readSnapshot: vi.fn(async () => '') }
+    const state = { records: Array(501).fill(1) }
+    await expect(callDocumentTool('montree_render_ui', context, { title: '阅读报告', type: 'Text', state }))
+      .rejects.toThrow(/501.*500.*汇总/)
+    await expect(callDocumentTool('montree_patch_ui', context, { targetId: 'reading', state }))
+      .rejects.toThrow(/501.*500.*汇总/)
+  })
   it('montree_patch_ui exposes 35-component inline catalog description (33 builtin + 2 host) with state cheat sheet & golden examples, and montree_present exposes chrome/initialHeight', async () => {
     const readSnapshot = vi.fn(async () => '')
     const patchTool = DOCUMENT_TOOLS.find((tool) => tool.name === 'montree_patch_ui')!
@@ -89,8 +133,8 @@ describe('montree_render_ui & montree_patch_ui', () => {
     expect(patchTool.description).toContain('Tree')
     expect(patchTool.description).toContain('Segmented')
     expect(patchTool.description).toContain('Quiz')
-    expect(patchTool.description).toContain('Evidence')
-    expect(patchTool.description).toContain('DocPatchPreview')
+    expect(patchTool.description).toContain('Evidence({ excerpt: string, chapterLabel?: string')
+    expect(patchTool.description).toContain('DocPatchPreview({ title?: string, before?: string, after: string')
     expect(patchTool.description).toContain('radar')
     expect(patchTool.description).toContain('waterfall')
     expect(patchTool.description).toContain('treemap')

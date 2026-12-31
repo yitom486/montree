@@ -2,7 +2,6 @@ import type { InkdownMcpToolDefinition } from './inkdown-mcp-tools'
 import type { MontreeSnapshotResource } from '@montree/contracts'
 import type { ReaderVisualToolContext } from './reader-visual-tools'
 import {
-  buildGenUiInlinePrompt,
   buildGenUiPresentResult,
   DIAGRAM_TYPES,
   diagramDesignGuide,
@@ -14,7 +13,7 @@ import {
   PRESENT_SCHEMA_VERSION,
 } from '@yitom/contracts'
 import { PRESENT_GUIDE_TOPICS, presentDesignGuide } from './present-guide'
-import { MONTREE_GEN_UI_EXTRA_COMPONENTS } from '../../../../contracts/acp'
+import { MONTREE_GEN_UI_LIBRARY } from '../../../../contracts/gen-ui'
 
 const documentPath = { type: 'string', description: '当前文档完整路径，必须与读取结果一致' }
 const revision = { type: 'integer', minimum: 0, description: '最近读取返回的文档版本；版本过期则拒绝修改' }
@@ -55,7 +54,8 @@ const MONTREE_PATCH_UI_DESCRIPTION = [
   '参数契约：`{ targetId, title?, summary?, root?, state?, computed?, upsertElements?, removeElements?, submitLabel? }`（summary/submitLabel/computed[k] 传 null 表示删除）。',
   '',
   '【新建声明式卡片的唯一首选路径】请直接在回答正文流式输出 ```gen-ui 围栏（零工具往返、边说边长、默认 minimal 轻壳），完整组件与表达式协议如下：',
-  buildGenUiInlinePrompt(MONTREE_GEN_UI_EXTRA_COMPONENTS),
+  '阅读计划可调用 montree_present_guide(topic="reading-plan") 获取本地联动示例。超过 500 条的阅读记录请先按周或月汇总，注明统计范围。不要编造缺失的阅读数据。',
+  MONTREE_GEN_UI_LIBRARY.inlinePrompt,
 ].join('\n')
 
 const GEN_UI_SELF_HEAL_HINT =
@@ -64,7 +64,7 @@ const GEN_UI_SELF_HEAL_HINT =
 export const DOCUMENT_TOOLS: readonly InkdownMcpToolDefinition[] = [
   { name: 'montree_markdown_guide', title: 'Markdown 组件规范', description: '按需读取 Markdown 可嵌入图解与本地交互组件格式、静态降级和编辑规则（支持 montree-diagram/montree-ui JSON，非 MDX）。', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: readOnlyAnnotations },
   { name: 'montree_diagram_guide', title: '内置图解参数规范', description: '按需读取 Builtin 图解（flowchart/sequence/architecture/mindmap/swimlane/timeline/fishbone/cycle/er）参数规范，再由 montree_present(kind=preset,preset=diagram) 提交参数。', inputSchema: { type: 'object', properties: { diagramType: { type: 'string', enum: [...DIAGRAM_TYPES] } }, required: ['diagramType'], additionalProperties: false }, annotations: readOnlyAnnotations },
-  { name: 'montree_present_guide', title: '交互展示与小应用规范', description: '按需读取 montree_present 的 preset、react-artifact、html-artifact 完整参数、选型边界、体积限制与 montree-present 围栏嵌入规则。', inputSchema: { type: 'object', properties: { topic: { type: 'string', enum: [...PRESENT_GUIDE_TOPICS] } }, additionalProperties: false }, annotations: readOnlyAnnotations },
+  { name: 'montree_present_guide', title: '交互展示与小应用规范', description: '读取 GenUI 阅读计划（reading-plan）、看板（dashboard）、对比（comparison）、表单（form）、步骤（guide）示例或 montree_present 的 preset、react-artifact、html-artifact 参数与嵌入规则。', inputSchema: { type: 'object', properties: { topic: { type: 'string', enum: [...PRESENT_GUIDE_TOPICS] } }, additionalProperties: false }, annotations: readOnlyAnnotations },
   { name: 'montree_text_read', title: '读取文本源码', description: '读取当前 Markdown/TXT/Typst/HTML 内存源码（含未保存修改）。本地 HTML 的可见正文请用 montree_read；本工具返回源码缓冲，不是渲染后的纯文本。target：默认 metadata（revision、UTF-16 长度、行数、目录与选区）；document 全文；lines（1 基含端点 startLine/endLine）；range（0 基 from 含/to 不含 UTF-16）；section（flatIndex 或唯一 title）；selection；viewport（预览态返回 section-fallback）。每次最多 20,000 字，truncated=true 时按返回的 to 接续。', inputSchema: { type: 'object', properties: { documentPath, target: { type: 'string', enum: ['metadata', 'document', 'lines', 'range', 'section', 'selection', 'viewport'] }, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 }, startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 }, flatIndex: { type: 'integer', minimum: 0 }, title: { type: 'string' }, maxChars: { type: 'integer', minimum: 1, maximum: 20000 } }, required: ['documentPath'], additionalProperties: false }, annotations: readOnlyAnnotations },
   { name: 'montree_text_edit', title: '精确编辑文本', description: '原子编辑当前 Markdown/TXT/Typst/HTML 内存源码缓冲。先 read 取最新 revision；edits 每项 UTF-16 from 含/to 不含（from=to 且 expectedText="" 插入，text="" 删除），基于同一旧版本。expectedCount 须等于 edits 数（1–100，总字符≤200,000）；过期/原文/重叠/拆分代理对时整批拒绝。可传 selectionId 限定选区；审阅模式开启时返回 status=proposal_created 等待确认。不自动保存，可用 document_save/undo。', inputSchema: { type: 'object', properties: { documentPath, revision, selectionId: { type: 'string' }, expectedCount: { type: 'integer', minimum: 1, maximum: 100 }, edits: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: { from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 }, expectedText: { type: 'string' }, text: { type: 'string' } }, required: ['from', 'to', 'expectedText', 'text'], additionalProperties: false } } }, required: ['documentPath', 'revision', 'expectedCount', 'edits'], additionalProperties: false }, annotations: writeAnnotations },
   { name: 'montree_text_propose', title: '提交文本修改建议', description: '向当前 Markdown/TXT/Typst/HTML 提交行内审阅建议，不直接修改文档。参数与校验同 montree_text_edit；成功后返回 status=proposal_created 与建议 id，revision 不变（与未处理建议重叠会拒绝）。需要用户确认时优先使用本工具。', inputSchema: { type: 'object', properties: { documentPath, revision, selectionId: { type: 'string' }, expectedCount: { type: 'integer', minimum: 1, maximum: 100 }, edits: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: { from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 }, expectedText: { type: 'string' }, text: { type: 'string' } }, required: ['from', 'to', 'expectedText', 'text'], additionalProperties: false } } }, required: ['documentPath', 'revision', 'expectedCount', 'edits'], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
@@ -100,7 +100,10 @@ export async function callDocumentTool(name: string, context: ReaderVisualToolCo
   if (name === 'montree_diagram_guide') return { content: [{ type: 'text' as const, text: diagramDesignGuide(args?.diagramType) }] }
   if (name === 'montree_present_guide') return { content: [{ type: 'text' as const, text: presentDesignGuide(args?.topic) }] }
   if (name === 'montree_render_ui') {
-    const built = buildGenUiPresentResult(args ?? {})
+    const built = buildGenUiPresentResult(args ?? {}, { onTruncation: 'reject' })
+    if (!built.ok && built.diagnostics?.some(issue => 'retainedCount' in issue)) {
+      throw new Error(`${built.error}请先汇总或精简数据，再重新生成卡片。`)
+    }
     if (!built.ok) throw new Error(`${built.error}。${GEN_UI_SELF_HEAL_HINT}`)
     return { content: [{ type: 'text' as const, text: JSON.stringify(built.value) }] }
   }
@@ -115,6 +118,9 @@ export async function callDocumentTool(name: string, context: ReaderVisualToolCo
     })
     if (!envelope) {
       throw new Error('montree_patch_ui 参数无效：必须提供合法的 targetId（1–160 非空字符，不含空白）。')
+    }
+    if (envelope.patch.truncations?.length) {
+      throw new Error(`${envelope.patch.truncations[0].message}请先汇总或精简数据，再更新卡片。`)
     }
     if (Object.keys(envelope.patch).length === 0) {
       throw new Error('montree_patch_ui 至少需要提供一个更新字段（title / summary / root / state / computed / upsertElements / removeElements / submitLabel）。')

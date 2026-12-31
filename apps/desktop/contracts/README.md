@@ -1,5 +1,7 @@
 # Desktop contracts
 
+`gen-ui.ts` declares the Evidence and DocPatchPreview fields shared by MCP instructions and the React renderer. It also maps historical field names before validation.
+
 `acp-elicitation.ts` defines standard ACP form & URL elicitation IPC, request/reply types (`mode?: 'form'` | `mode: 'url'`), `openUrl` / `elicitation/complete` events and shared schema/content/URL validation (`https:` or loopback `http:`). Only renderer-opaque request IDs cross IPC to trigger `shell.openExternal`. The bridge stays local until the published contracts package exposes it.
 
 `translation.ts` defines the dedicated translation Agent IPC and preload bridge: connection/authentication, model configuration, sessions/prompts, and isolated status/stream events. The main process scopes these by trusted window and translation runtime, independently of the chat connection.
