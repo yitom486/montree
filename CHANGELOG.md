@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+---
+
+## [0.5.24] - 2026-12-31
+
 - **AI 伴读卡片支持错误恢复**。生成内容暂时无法解析或数据超限时，修正后保留仍然有效的输入。切换会话后按新会话初始化。
 - **阅读历史时更稳定**。展开卡片或用键盘上翻时保留阅读位置，继续提问后仍能查看稍后到达的回复。统一使用 Chat 0.7.0 与 GenUI 0.1.9，移除本地滚动补丁。
 
@@ -1126,7 +1130,8 @@
 
 ---
 
-[未发布]: https://github.com/yitom486/montree/compare/v0.5.23...HEAD
+[未发布]: https://github.com/yitom486/montree/compare/v0.5.24...HEAD
+[0.5.24]: https://github.com/yitom486/montree/compare/v0.5.23...v0.5.24
 [0.5.23]: https://github.com/yitom486/montree/compare/v0.5.22...v0.5.23
 [0.5.22]: https://github.com/yitom486/montree/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/yitom486/montree/compare/v0.5.20...v0.5.21
