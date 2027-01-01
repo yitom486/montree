@@ -136,6 +136,7 @@ export function usePdfRosettaIndex({
   if (rosettaMenuAction === 'build') {
     moreMenuItems.push({
       key: 'rosetta-import',
+      disabled: !ready,
       label: rosettaImport.pendingImport ? '继续罗盘入库' : '建立罗盘索引',
       title: '全书解析后建章节块索引并落盘（原生页直提、扫描页识别），之后 AI 直接读库不再现场识别',
       onSelect: () => void handleRosettaImport(),
@@ -144,6 +145,7 @@ export function usePdfRosettaIndex({
   if (rosettaMenuAction === 'rebuild' || (rosettaMenuAction === 'build' && rosettaImport.pendingImport)) {
     moreMenuItems.push({
       key: 'rosetta-rebuild',
+      disabled: !ready,
       label: '重新建立罗盘索引',
       title: '删除本书旧罗盘库与 OCR 缓存后全书重新识别（划重点/批注保留），之后 AI 直接读库',
       onSelect: () => {
@@ -240,7 +242,7 @@ export function usePdfRosettaIndex({
     } else if (rosettaImport.pendingImport) {
       const { donePages, totalPages } = rosettaImport.pendingImport
       rosettaExtraAction = <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 text-xs"
-        onClick={() => handleRosettaImport()}>
+        disabled={!ready} onClick={() => handleRosettaImport()}>
         <Database className="size-3.5" aria-hidden />继续入库 {donePages}/{totalPages}
       </Button>
     } else if (rosettaImport.info && rosettaTocStatus === 'ready') {

@@ -53,6 +53,10 @@ test.describe('PDF Agent 正文（主进程 inspector）', () => {
       await openViaQuickOpen(window, pdfName, pdfName)
       const resume = window.getByRole('button', { name: '继续入库 0/1' })
       await expect(resume).toBeVisible()
+      // A cached checkpoint can arrive before PDF.js has reported the page count.
+      expect(await resume.evaluate((button) =>
+        button.matches(':disabled') || document.querySelector('#main')?.textContent?.includes('1 / 1'),
+      )).toBe(true)
       await resume.click()
       const indexed = window.getByText('已入库', { exact: true })
       const importError = window.locator('[data-sonner-toast][data-type="error"]').filter({ hasText: /罗盘/ })
