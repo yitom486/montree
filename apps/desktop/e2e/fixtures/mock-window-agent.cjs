@@ -680,6 +680,28 @@ async function handle(message) {
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' } } })
       }
       output = `WORKLOG:${sessionId}|done`
+    } else if (command === 'history-tool-pressure') {
+      const update = update => send({ method: 'session/update', params: { sessionId, update } })
+      for (let i = 0; i < 140; i++) {
+        update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '思' } })
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      for (let i = 0; i < 24; i++) {
+        update({
+          sessionUpdate: i ? 'tool_call_update' : 'tool_call', toolCallId: 'history-tool',
+          status: i === 23 ? 'completed' : 'in_progress', title: '检查进度',
+          rawOutput: { delta: '测试' + i },
+          content: [{ type: 'content', content: { type: 'text', text: '测试' + i } }],
+        })
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      output = '工具压力测试完成'
+    } else if (command === 'stream-history-pressure') {
+      for (let i = 0; i < 817; i++) {
+        text(sessionId, String.fromCharCode(0x4e00 + i))
+        if (i % 5 === 0) await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      output = '长历史流式完成'
     } else if (command === 'stream' || command === 'stream-paced') {
       const waitForStream = async suffix => {
         const gate = process.env.E2E_ACP_STREAM_GATE

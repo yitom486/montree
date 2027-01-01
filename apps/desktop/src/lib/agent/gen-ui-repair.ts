@@ -151,7 +151,7 @@ function truncateRepairSnippet(raw: string): string {
 function formatDiagnosticsLines(diagnostics: GenUiDiagnostic[]): string[] {
   return diagnostics
     .slice(0, MAX_DIAGNOSTICS_IN_PROMPT)
-    .map((diag) => `- ${diag.path}: ${diag.message}`)
+    .map((diag) => `- ${diag.path}: ${diag.message}${diag.hint ? '。' + diag.hint : ''}`)
 }
 
 /** 组装发送给 Agent 的结构化一键修复提交负载（沿原会话 `onGenerativeSubmit` 链路发送）。 */

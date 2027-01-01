@@ -18,7 +18,8 @@ import type {
  * - 支持渲染进程刷新/重连后通过 `replaySince(runtimeId, sessionId, sinceSeq)` 补播缺口事件。
  */
 
-export const MAX_MEMORY_EVENTS_PER_SESSION = 600
+export const MAX_MEMORY_EVENTS_PER_SESSION = 4096
+const MAX_REPLAY_BYTES = 8 * 1024 * 1024
 export const MAX_DISK_LINES_BEFORE_COMPACT = 1200
 export const COMPACT_KEEP_EVENTS = 600
 export const MAX_SINGLE_EVENT_BYTES = 256 * 1024
@@ -38,6 +39,8 @@ interface SessionStreamRecord {
   updatedAt: number
   lastStopReason?: string
   events: AcpDurableSessionEvent[]
+  eventBytes: number[]
+  replayBytes: number
   diskLineCount: number
   hydrated: boolean
   writeChain: Promise<void>
@@ -176,13 +179,14 @@ export class AcpSessionJournal {
   constructor(options?: AcpSessionJournalOptions) {
     this.storage = options?.storage ?? new MemorySessionJournalStorage()
     this.maxMemoryEvents = Math.max(20, options?.maxMemoryEvents ?? MAX_MEMORY_EVENTS_PER_SESSION)
-    this.maxDiskLinesBeforeCompact = Math.max(
-      this.maxMemoryEvents,
-      options?.maxDiskLinesBeforeCompact ?? MAX_DISK_LINES_BEFORE_COMPACT,
-    )
     this.compactKeepEvents = Math.min(
       this.maxMemoryEvents,
       Math.max(20, options?.compactKeepEvents ?? COMPACT_KEEP_EVENTS),
+    )
+    // A longer live recovery window should not grow files on disk.
+    this.maxDiskLinesBeforeCompact = Math.max(
+      this.compactKeepEvents + 1,
+      options?.maxDiskLinesBeforeCompact ?? MAX_DISK_LINES_BEFORE_COMPACT,
     )
     this.now = options?.now ?? (() => Date.now())
   }
@@ -198,6 +202,8 @@ export class AcpSessionJournal {
         runState: 'idle',
         updatedAt: this.now(),
         events: [],
+        eventBytes: [],
+        replayBytes: 0,
         diskLineCount: 0,
         hydrated: false,
         writeChain: Promise.resolve(),
@@ -205,6 +211,17 @@ export class AcpSessionJournal {
       this.streams.set(key, record)
     }
     return record
+  }
+
+  private retain(record: SessionStreamRecord, event: AcpDurableSessionEvent) {
+    const bytes = Buffer.byteLength(JSON.stringify(event), 'utf8') + 1
+    record.events.push(event)
+    record.eventBytes.push(bytes)
+    record.replayBytes += bytes
+    while (record.events.length > this.maxMemoryEvents || record.replayBytes > MAX_REPLAY_BYTES) {
+      record.events.shift()
+      record.replayBytes -= record.eventBytes.shift()!
+    }
   }
 
   /** 在会话恢复或首次补播前确保磁盘历史已水合到内存，保证 seq 单调递增不回退。 */
@@ -226,7 +243,10 @@ export class AcpSessionJournal {
     for (const item of record.events) mergedBySeq.set(item.seq, item)
 
     const merged = [...mergedBySeq.values()].sort((a, b) => a.seq - b.seq)
-    record.events = merged.slice(-this.maxMemoryEvents)
+    record.events = []
+    record.eventBytes = []
+    record.replayBytes = 0
+    for (const event of merged.slice(-this.maxMemoryEvents)) this.retain(record, event)
     record.lastSeq = Math.max(record.lastSeq, maxDiskSeq)
     record.diskLineCount = Math.max(record.diskLineCount, diskEvents.length)
     return record.lastSeq
@@ -245,10 +265,7 @@ export class AcpSessionJournal {
       update,
     }
     record.updatedAt = event.ts
-    record.events.push(event)
-    if (record.events.length > this.maxMemoryEvents) {
-      record.events.splice(0, record.events.length - this.maxMemoryEvents)
-    }
+    this.retain(record, event)
     record.diskLineCount += 1
 
     const shouldCompact = record.diskLineCount >= this.maxDiskLinesBeforeCompact
@@ -336,9 +353,10 @@ export class AcpSessionJournal {
         runState: 'idle',
       }
     }
-    const earliestSeq = record.events[0]?.seq ?? 0
-    const truncated = earliestSeq > 0 && earliestSeq > safeSince + 1
     const events = record.events.filter((event) => event.seq > safeSince)
+    const truncated = record.lastSeq > safeSince && (
+      events.length !== record.lastSeq - safeSince || events.some((event, i) => event.seq !== safeSince + i + 1)
+    )
     return {
       runtimeId: cleanRuntime,
       sessionId: cleanSession,

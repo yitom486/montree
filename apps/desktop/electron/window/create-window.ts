@@ -7,6 +7,7 @@ import { basename, dirname, join } from 'path'
 import { IPC } from '@montree/contracts'
 import { APP_TITLE } from '@montree/contracts'
 import { resolveAppIconPath } from '../services/app-paths'
+import { appendRendererErrorLog } from '../services/error-log-service'
 import { shouldLogRendererConsole } from '../services/runtime-state'
 import { createWindowCloseController } from './window-close'
 import { createArtifactFrameGuard } from './artifact-navigation-guard'
@@ -147,8 +148,45 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
 
   window.once('ready-to-show', revealWindow)
 
+  // A dead renderer cannot report its own failure. Keep only the last few
+  // process samples in main, with no document paths, prompts or page contents.
+  const samples: Array<{
+    at: number
+    pid: number
+    renderer: Electron.MemoryInfo
+    main?: Electron.MemoryInfo
+    gpu?: Electron.MemoryInfo
+  }> = []
+  const sampleMemory = () => {
+    if (window.isDestroyed() || window.webContents.isDestroyed() || window.webContents.isCrashed()) return
+    try {
+      const pid = window.webContents.getOSProcessId()
+      const metrics = app.getAppMetrics()
+      const renderer = metrics.find(m => m.pid === pid)
+      if (!renderer) return
+      samples.push({
+        at: Date.now(), pid, renderer: renderer.memory,
+        main: metrics.find(m => m.pid === process.pid)?.memory,
+        gpu: metrics.find(m => m.type === 'GPU')?.memory,
+      })
+      if (samples.length > 6) samples.shift()
+    } catch {
+      // Renderer teardown can race the sample.
+    }
+  }
+  const memoryTimer = setInterval(sampleMemory, 10_000)
+  memoryTimer.unref()
   window.webContents.on('render-process-gone', (_event, details) => {
     console.error('[render-process-gone]', details.reason, details.exitCode)
+    void appendRendererErrorLog({
+      timestamp: new Date().toISOString(), source: 'render-process-gone', level: 'error',
+      message: `${details.reason} (exitCode ${details.exitCode})`,
+      data: {
+        reason: details.reason, exitCode: details.exitCode, previousHealth: session.rendererHealth,
+        version: app.getVersion(), electron: process.versions.electron, platform: process.platform,
+        windowId: window.id, memoryKiB: samples.splice(0),
+      },
+    }).catch(error => console.error('[render-process-gone] 写入日志失败', error))
     session.rendererHealth = 'crashed'
     session.closeController.clearPendingCloseTimeout()
 
@@ -177,6 +215,7 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
 
   window.webContents.on('did-finish-load', () => {
     session.rendererHealth = 'ok'
+    sampleMemory()
     // Electron 44 在部分 Linux Wayland/XWayland 环境下对含 ESM <script type="module"> 的隐藏窗口可能不触发 ready-to-show；
     // did-finish-load 后短暂兜底显窗，保留 ready-to-show 防白屏的同时避免窗口永久隐身与 rAF 停摆。
     if (!revealed && !revealFallbackTimer) {
@@ -193,6 +232,7 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
   })
 
   window.webContents.on('unresponsive', () => {
+    sampleMemory()
     session.rendererHealth = 'unresponsive'
     console.error('[renderer-unresponsive] 渲染进程无响应，可能正在处理大文件或发生死循环')
   })
@@ -216,6 +256,7 @@ export function createWindow(options: { fresh?: boolean } = {}): void {
   })
 
   window.on('closed', () => {
+    clearInterval(memoryTimer)
     clearRevealFallback()
     disposeDevIconWatcher()
     session.closeController.clearPendingCloseTimeout()

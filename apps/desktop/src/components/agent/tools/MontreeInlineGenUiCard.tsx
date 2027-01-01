@@ -112,7 +112,7 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
                 disabled={Boolean(prompting) || repairing}
                 onClick={() => void triggerRepair()}
                 data-testid="gen-ui-repair-button"
-                className="h-6 cursor-pointer gap-1 px-2 text-[11px]"
+                className="h-6 cursor-pointer gap-1 px-2 text-xs"
               >
                 {repairing ? (
                   <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
@@ -128,7 +128,7 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
               variant="ghost"
               aria-expanded={showRaw}
               onClick={() => setShowRaw((prev) => !prev)}
-              className="h-6 cursor-pointer gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+              className="h-6 cursor-pointer gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
             >
               {showRaw ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
               <span>{showRaw ? '收起片段' : '查看原始片段'}</span>
@@ -136,7 +136,7 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
           </div>
         </div>
         {firstDiagnostics.length > 0 ? (
-          <ul className="space-y-0.5 text-[11px] leading-relaxed text-muted-foreground">
+          <ul className="space-y-0.5 text-xs leading-relaxed text-muted-foreground">
             {firstDiagnostics.map((diag, idx) => (
               <li key={`${diag.path}-${idx}`} className="break-words [overflow-wrap:anywhere]">
                 <span className="font-mono text-[10px] text-foreground/75">{diag.path}</span>：{diag.message}
@@ -144,7 +144,7 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
             ))}
           </ul>
         ) : (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             未解析出有效组件元素，可一键让 Agent 修正并重新生成。
           </p>
         )}
@@ -163,7 +163,9 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
   const degradedSummary =
     health.status === 'degraded'
       ? [
-          health.diagnostics.length > 0 ? `${health.diagnostics.length} 处内容异常` : '',
+          health.diagnostics.length === 1
+            ? health.diagnostics[0]?.message
+            : health.diagnostics.length > 1 ? `${health.diagnostics.length} 处内容异常` : '',
           health.unknownTypes.length > 0 ? `未注册组件 ${health.unknownTypes.join(' / ')}` : '',
         ]
           .filter(Boolean)
@@ -193,11 +195,11 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
         <div
           role="status"
           data-testid="gen-ui-inline-degraded"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/8 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-genui-caution bg-genui-caution-surface px-2.5 py-1.5 text-xs text-card-foreground"
         >
           <span className="flex min-w-0 items-center gap-1.5">
             <AlertTriangle className="size-3 shrink-0" />
-            <span className="truncate">部分片段解析异常（{degradedSummary}）</span>
+            <span className="line-clamp-3 wrap-anywhere">{degradedSummary}</span>
           </span>
           <div className="flex shrink-0 items-center gap-1">
             {onSubmit && threadId ? (
@@ -208,7 +210,7 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
                 disabled={Boolean(prompting) || repairing}
                 onClick={() => void triggerRepair()}
                 data-testid="gen-ui-repair-button"
-                className="h-6 cursor-pointer gap-1 border-amber-500/40 bg-background/60 px-2 text-[10.5px] text-foreground hover:bg-background"
+                className="h-6 cursor-pointer gap-1 border-border bg-background px-2 text-xs text-foreground hover:bg-background"
               >
                 {repairing ? (
                   <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
@@ -222,7 +224,7 @@ export function MontreeInlineGenUiCard(props: InlineGenUiRenderProps) {
               type="button"
               aria-label="忽略异常提示"
               onClick={() => setDismissedDegraded(true)}
-              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-current/70 hover:bg-amber-500/15 hover:text-current"
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-current/70 hover:bg-muted hover:text-current"
             >
               <X className="size-3" />
             </button>

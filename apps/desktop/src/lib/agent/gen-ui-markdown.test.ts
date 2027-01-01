@@ -31,6 +31,27 @@ describe('buildMarkdownFromGenUi', () => {
     expect(markdown).not.toContain('| 500 | 510 |')
   })
 
+  it('preserves supporting notes, matrix axes and bound timeline details', () => {
+    const md = buildMarkdownFromGenUi(makeGenUi({
+      spec: {
+        root: 'root', state: { chapter: '导论' },
+        elements: {
+          root: { type: 'Stack', children: ['m', 'c', 't'] },
+          m: { type: 'Matrix', props: {
+            rows: ['{{chapter}}'], columns: ['风险'], yAxis: '章节', xAxis: '维度',
+            cells: [[{ label: '待确认', detail: '复核出处' }]],
+          } },
+          c: { type: 'Compare', props: { items: [{ aspect: '依据', left: '摘要', right: '原文', note: '见{{chapter}}' }] } },
+          t: { type: 'Timeline', props: { items: [{ time: '周一', title: '精读{{chapter}}', description: '{{chapter}}摘录' }] } },
+        },
+      },
+    }))
+    expect(md).toContain('| 章节 / 维度 | 风险 |')
+    expect(md).toContain('| 导论 | 待确认（复核出处） |')
+    expect(md).toContain('| 依据 | 摘要 | 原文 | 见导论 |')
+    expect(md).toContain('**[周一] 精读导论**\n  导论摘录')
+  })
+
   it('distinguishes invalid estimates from zero and recovers with a live input', () => {
     const card = makeGenUi({ spec: {
       root: 'days', state: { pages: 0 }, computed: { days: 'ceil(300 / pages)' },

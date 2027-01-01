@@ -3,15 +3,12 @@ export const STREAM_FLUSH_MS = 32
 
 export function isCoalescableAgentChunk(update: Record<string, unknown>): string | null {
   const kind = typeof update.sessionUpdate === 'string' ? update.sessionUpdate : ''
-  if (kind !== 'agent_message_chunk') return null
+  if (kind !== 'agent_message_chunk' && kind !== 'agent_thought_chunk') return null
   const c = update.content as unknown
   if (typeof c === 'string') return c || null
   if (Array.isArray(c)) {
-    const text = c
-      .filter((b): b is { type?: unknown; text?: unknown } => typeof b === 'object' && b !== null)
-      .filter((b) => b.type === 'text' && typeof b.text === 'string')
-      .map((b) => b.text as string)
-      .join('')
+    if (!c.every(block => block && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string')) return null
+    const text = c.map(block => block.text).join('')
     return text || null
   }
   if (typeof c === 'object' && c !== null) {

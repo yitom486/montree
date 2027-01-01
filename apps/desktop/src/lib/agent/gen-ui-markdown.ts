@@ -389,12 +389,14 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
           aspect: rStr(item.aspect ?? item.label ?? item.key, scope, `#${idx + 1}`),
           left: rStr(item.left ?? item.before, scope, '—'),
           right: rStr(item.right ?? item.after, scope, '—'),
+          note: rStr(item.note, scope),
         }))
         return renderMarkdownTable(
           [
             { key: 'aspect', label: '维度' },
             { key: 'left', label: leftLabel },
             { key: 'right', label: rightLabel },
+            ...(rows.some(row => row.note) ? [{ key: 'note', label: '说明' }] : []),
           ],
           rows,
           scope,
@@ -422,15 +424,15 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
           const obj: Obj = { __row: rowLabel }
           columns.forEach((_, ci) => {
             const rawCell = cells[ri]?.[ci]
-            obj[`c${ci}`] =
-              rawCell && typeof rawCell === 'object'
-                ? rStr((rawCell as Obj).label ?? (rawCell as Obj).text ?? (rawCell as Obj).value, scope, '—')
-                : rStr(rawCell, scope, '—')
+            const cell = rawCell && typeof rawCell === 'object' ? rawCell as Obj : null
+            const value = cell ? cell.label ?? cell.text ?? cell.value : rawCell
+            const detail = cell ? rStr(cell.detail ?? cell.note, scope) : ''
+            obj[`c${ci}`] = rStr(value, scope, '—') + (detail ? `（${detail}）` : '')
           })
           return obj
         })
         return renderMarkdownTable(
-          [{ key: '__row', label: '' }, ...columns.map((c, ci) => ({ key: `c${ci}`, label: c }))],
+          [{ key: '__row', label: [rStr(props.yAxis, scope), rStr(props.xAxis, scope)].filter(Boolean).join(' / ') }, ...columns.map((c, ci) => ({ key: `c${ci}`, label: c }))],
           tableRows,
           scope,
         )
@@ -540,10 +542,11 @@ function renderElement(id: string, ctx: RenderCtx, headingLevel: number): string
         const items = Array.isArray(props.items) ? (props.items as Obj[]) : []
         return items
           .map((item) => {
-            const title = str(item.title)
-            const time = str(item.time)
-            const subtitle = str(item.subtitle)
-            const desc = str(item.description)
+            if (!item) return ''
+            const title = rStr(item.title, scope)
+            const time = rStr(item.time, scope)
+            const subtitle = rStr(item.subtitle, scope)
+            const desc = rStr(item.description, scope)
             const head = `- **${time ? `[${time}] ` : ''}${title}**${subtitle ? ` — ${subtitle}` : ''}`
             return desc ? `${head}\n  ${desc}` : head
           })

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import { launchBuiltApp } from './helpers/launch-app'
+import { seedMockChatThread } from './helpers/seed-chat'
 
 /**
  * G4 生成式 UI 生产链路（真实 Electron + mock ACP/MCP，不调用真实模型）：
@@ -89,6 +90,112 @@ function citationGuidePresetArgs() {
 }
 
 test.describe('生成式 UI 生产链路 G4', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`阅读分析卡片在窄栏与画布保持内容和键盘操作（${theme}）`, async ({}, info) => {
+      const app = await launchBuiltApp(MOCK_ENV)
+      try {
+        const page = await app.firstWindow()
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+        await page.setViewportSize({ width: 1440, height: 1550 })
+        await seedMockChatThread(page, { id: 'analysis', title: '阅读分析' }, { theme })
+        const panel = await openPanel(page)
+        const sid = await connect(page)
+        const source = [
+          { meta: { title: '阅读笔记', summary: '从章节线索到可验证的结论' } },
+          { type: 'Stepper', props: { label: '精读练习', steps: [
+            { title: '找线索', description: '标出作者第一次提出判断的句子。' },
+            { title: '核对证据', description: '对照原文，分清事实和推断。' },
+            { title: '写下结论', description: '用自己的话概括，再回到原文检查。' },
+          ] } },
+          { type: 'Compare', props: { leftLabel: '泛读', rightLabel: '精读', items: [
+            { aspect: '阅读目标', left: '把握全貌', right: '理解论证' },
+            { aspect: '记录方式', left: '标注章节', right: '摘录并批注', highlight: 'right' },
+          ] } },
+          { type: 'Timeline', props: { items: [
+            { time: '周一', title: '通读章节', status: 'done' },
+            { time: '周三', title: '整理证据', status: 'active', description: '为每条判断补上出处。' },
+            { time: '周五', title: '回看笔记', status: 'pending' },
+          ] } },
+          { type: 'Matrix', props: { columns: ['进度', '待办'], rows: [
+            { label: '导论', cells: ['已读', '复核'] }, { label: '正文', cells: ['在读', '摘录'] },
+          ] } },
+        ].map(item => JSON.stringify(item)).join('\n')
+        await prompt(page, sid, 'echo-md:```gen-ui\n' + source + '\n```')
+        const card = panel.getByTestId('gen-ui-card').filter({ hasText: '阅读笔记' })
+        await expect(card.getByTestId('gen-ui-matrix')).toContainText('复核')
+        const steps = card.getByRole('tablist', { name: '精读练习' })
+        await steps.getByRole('tab').first().press('ArrowRight')
+        await expect(steps.getByRole('tab').nth(1)).toBeFocused()
+        await expect(card.getByRole('tabpanel')).toContainText('分清事实和推断')
+        await expect(card.getByTestId('gen-ui-compare')).toContainText('摘录并批注')
+        await expect(card.getByTestId('gen-ui-timeline')).toContainText('为每条判断补上出处')
+        await expect(card.getByTestId('gen-ui-repair-button')).toHaveCount(0)
+        await expect.poll(() => card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+        await card.scrollIntoViewIfNeeded()
+        await card.screenshot({ path: info.outputPath('sidebar.png') })
+        await card.getByTestId('gen-ui-canvas-toggle').click()
+        const canvas = page.getByTestId('gen-ui-canvas-pane')
+        await expect(canvas.getByRole('tabpanel')).toContainText('分清事实和推断')
+        await expect.poll(() => canvas.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+        await canvas.getByTestId('gen-ui-card').screenshot({ path: info.outputPath('canvas.png') })
+      } finally {
+        await app.close()
+      }
+    })
+  }
+
+  test('看板联动和阅读分析范例可直接交互', async ({}, info) => {
+    const app = await launchBuiltApp({ ...MOCK_ENV, E2E_DOCUMENT_TOOLS: '1' })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 1100 })
+      await seedMockChatThread(page, { id: 'examples', title: '范例' }, { theme: 'dark' })
+      const panel = await openPanel(page)
+      await connect(page)
+      const endpoint = await app.evaluate(async () => (globalThis as any).__montreeE2eMcpEndpoint()) as McpEndpoint
+      async function showExample(topic: string, title: string) {
+        const guide = await mcpCall(page, endpoint, 'montree_present_guide', { topic })
+        const fence = guide.result.content[0].text.match(/```gen-ui\n[\s\S]*?\n```/)?.[0]
+        expect(fence).toBeTruthy()
+        await panel.getByRole('textbox', { name: '输入消息，Enter 发送，Shift+Enter 换行' }).fill('echo-md:' + fence)
+        await panel.getByRole('button', { name: '发送', exact: true }).click()
+        const card = panel.getByTestId('gen-ui-card').filter({ hasText: title })
+        await expect(card).toBeVisible()
+        await expect(card.getByTestId('gen-ui-repair-button')).toHaveCount(0)
+        return card
+      }
+      const dashboard = await showExample('dashboard', '本周阅读')
+      const rows = dashboard.getByTestId('gen-ui-table').locator('tbody tr')
+      await expect(rows).toHaveCount(4)
+      await expect(dashboard.getByTestId('gen-ui-metric')).toContainText('87')
+      const chart = dashboard.getByRole('slider', { name: '每日阅读' })
+      await chart.press('Home')
+      await chart.press('ArrowRight')
+      await expect(rows).toHaveCount(1)
+      await expect(rows).toContainText('第一章')
+      await dashboard.screenshot({ path: info.outputPath('dashboard.png') })
+      await chart.press('Escape')
+      await expect(rows).toHaveCount(4)
+      const analysis = await showExample('analysis', '两种阅读方法')
+      await expect(analysis.getByTestId('gen-ui-compare')).toContainText('保留页码')
+      await expect(analysis.getByTestId('gen-ui-chart')).toHaveCount(0)
+      await settleFrame(page, analysis)
+      await analysis.screenshot({ path: info.outputPath('analysis.png') })
+      await analysis.getByRole('tab', { name: '核查依据' }).click()
+      await expect(analysis).toContainText('核对上下文')
+
+      const missingCells = JSON.stringify({ type: 'Matrix', props: { columns: ['风险'], rows: ['甲'] } })
+      await panel.getByRole('textbox', { name: '输入消息，Enter 发送，Shift+Enter 换行' })
+        .fill('echo-md:```gen-ui\n' + missingCells + '\n```')
+      await panel.getByRole('button', { name: '发送', exact: true }).click()
+      const warning = panel.getByTestId('gen-ui-inline-degraded')
+      await expect(warning).toContainText('矩阵没有可显示的数据')
+      await expect(warning.getByTestId('gen-ui-repair-button')).toBeEnabled()
+    } finally {
+      await app.close()
+    }
+  })
+
   test('阅读计划按周重算、复制当前结果并在宽画布保留选择', async () => {
     const app = await launchBuiltApp({ ...MOCK_ENV, E2E_DOCUMENT_TOOLS: '1' })
     try {

@@ -1,0 +1,148 @@
+diff --git a/dist/gen-ui.js b/dist/gen-ui.js
+index 8bf86495..4acd9c7f 100644
+--- a/dist/gen-ui.js
++++ b/dist/gen-ui.js
+@@ -340,5 +340,44 @@ export function normalizeGenUiElementProps(type, props, elementPath, warnings) {
+         }
+     }
++    else if (type === 'Timeline') {
++        if (next.items === undefined && Array.isArray(next.events)) {
++            next.items = next.events;
++            delete next.events;
++        }
++        if (Array.isArray(next.items)) {
++            next.items = next.items.map(item => {
++                if (typeof item === 'string')
++                    return { title: item };
++                if (!isPlainGenUiObject(item))
++                    return item;
++                const event = { ...item };
++                if (event.title === undefined && typeof event.label === 'string')
++                    event.title = event.label;
++                if (event.time === undefined && event.date !== undefined)
++                    event.time = event.date;
++                if (event.description === undefined && typeof event.text === 'string')
++                    event.description = event.text;
++                return event;
++            });
++        }
++    }
++    else if (type === 'Stepper' && Array.isArray(next.steps)) {
++        next.steps = next.steps.map(step => typeof step === 'string' ? { title: step } : step);
++    }
++    else if (type === 'Matrix' && Array.isArray(next.rows) && next.rows.some(isPlainGenUiObject)) {
++        // Older generated cards put each row's values beside its label.
++        const cells = Array.isArray(next.cells) ? next.cells.slice() : [];
++        next.rows = next.rows.map((row, index) => {
++            if (!isPlainGenUiObject(row))
++                return row;
++            if (Array.isArray(row.cells))
++                cells[index] ??= row.cells;
++            return row.label ?? '';
++        });
++        if (cells.length)
++            next.cells = cells;
++    }
+     else if (type === 'Table') {
++        // Keep keyed records and positional rows on the same rendering and export path.
+         if (next.rows === undefined && (Array.isArray(next.data) || typeof next.data === 'string')) {
+             next.rows = next.data;
+@@ -346,5 +385,12 @@ export function normalizeGenUiElementProps(type, props, elementPath, warnings) {
+         }
+         if (Array.isArray(next.columns)) {
+-            next.columns = next.columns.map((col) => typeof col === 'string' ? { key: col, label: col } : col);
++            const columns = next.columns.map((col) => typeof col === 'string' ? { key: col, label: col } : col);
++            next.columns = columns;
++            const keys = columns.map(col => isPlainGenUiObject(col) ? col.key : undefined);
++            if (Array.isArray(next.rows) && keys.length && keys.every((key) => typeof key === 'string' && Boolean(key.trim()) && !FORBIDDEN_GEN_UI_KEYS.has(key)) && new Set(keys).size === keys.length) {
++                next.rows = next.rows.map(row => Array.isArray(row) && row.length <= keys.length
++                    ? Object.fromEntries(row.map((value, index) => [keys[index], value]))
++                    : row);
++            }
+         }
+     }
+@@ -818,5 +864,5 @@ export const GEN_UI_BUILTIN_CATALOG_META = [
+     { type: 'Math', category: 'display', signature: 'Math({ content, display?: boolean, label?, caption? })', summary: 'KaTeX 公式，支持 {{expr}} 动态参数联动' },
+     { type: 'Compare', category: 'display', signature: 'Compare({ leftLabel?, rightLabel?, columns?: [{ title, badge?, tone?, summary?, points }], items?: [{ aspect, left, right, highlight?, note? }] })', summary: '左右方案/前后异同对照' },
+-    { type: 'Matrix', category: 'display', signature: 'Matrix({ xAxis?, yAxis?, quadrants?: [{ title, subtitle?, tone?, items }], rows?, columns?, cells? })', summary: '2×2 四象限或二维决策矩阵' },
++    { type: 'Matrix', category: 'display', signature: 'Matrix({ xAxis?, yAxis?, quadrants?: [{ title, subtitle?, tone?, items }], rows?: string[], columns?: string[], cells?: (string | number | { label, detail?, tone? })[][] })', summary: '四象限用 quadrants；二维矩阵用行名 rows、列名 columns 和按行排列的二维数组 cells' },
+     // data
+     { type: 'Table', category: 'data', signature: 'Table({ caption?, columns: [{ key, label, align?: "left"|"right", format?: "progress" }], rows, search?, filter?: object, pageSize?: number, sortable?: boolean })', summary: 'rows 支持绑定数组，search 可用 {{query}} 绑定输入框。长表可设置正整数 pageSize，在搜索和排序后分页。进度列使用 0–100 的数值或百分比字符串。' },
+@@ -915,4 +961,5 @@ export function buildGenUiPrompt(options, extraComponents) {
+ }
+ const GEN_UI_EXPRESSION_LINE = '本地 0ms 表达式运行时：在 `computed` 定义表达式（支持 `+ - * / % < <= > >= == != && || ! ?:` 与 `has(arr,v)/count(arr)/sum/min/max/clamp/round/abs/if`），在展示文本/数值/`Table.rows`/`Table.search`/`Table.pageSize`/`Chart.data`/`Chart.chartType`/`SvgVisual.svg` 中用 `{{expr}}` 插值，在任意元素用 `visibleWhen` 控制条件显隐。';
++const GEN_UI_COMPOSITION_LINE = '先看读者要做什么。按时间回顾用 Timeline，按维度对照用 Compare 或 Matrix，仅需逐步操作时用 Stepper。用 Tabs 切换视角，用 Accordion 展开细节。图表只用有来源的数值，定性判断保留文字。正文解释结论，卡片呈现证据或可操作的选择。';
+ const GEN_UI_LAYOUT_LINE = 'Grid 的 spans 按子项指定列宽，如 columns=3、spans=[2,1]。Metric.sparkline 使用按时间排列的数值数组。Tabs、Accordion、Stepper 可将组件或组件数组写入各项 content，或用外层 children 按顺序对应，二选一。';
+ const GEN_UI_FILTER_LINE = '图表联动表格时，可给 Chart 设置 xKey="quarter" 和 selectionKey="chosenQuarter"，给 Table 设置 filter={"quarter":"{{chosenQuarter}}"}。按可见列的原始值和类型精确匹配，清空选择恢复全部。selectionKey 使用独立的状态变量名。';
+@@ -930,4 +977,5 @@ export function buildGenUiToolDescription(extraComponents) {
+         GEN_UI_EXPRESSION_LINE,
+         GEN_UI_STATE_TYPE_LINE,
++        GEN_UI_COMPOSITION_LINE,
+         GEN_UI_LAYOUT_LINE,
+         GEN_UI_FILTER_LINE,
+@@ -950,8 +998,9 @@ export function buildGenUiInlinePrompt(extraComponents) {
+         '- 极简顺序元素行（推荐，免写 root/id/children，自动按顺序垂直排布）：`{"type":"Slider","props":{"id":"rate","label":"年化","min":1,"max":20}}`、`{"type":"Metric","props":{"label":"翻倍年数","value":"{{years}} 年"}}`',
+         '- 嵌套布局行（Grid/Tabs/Stepper 支持单行内联 `children:[{"type":"...","props":{...}}]` 自动拍平，无需手工维护 ID；也可显式写 id/children）：`{"type":"Grid","props":{"columns":2},"children":[{"type":"Metric","props":{"label":"A","value":"1"}}]}`；删除可用 `{"op":"remove","id":"a"}`',
+-        '- 黄金范例 1（零 ID 交互切换）：\n  `{"meta":{"title":"架构对比"}}`\n  `{"state":{"view":"flow"}}`\n  `{"type":"Segmented","props":{"id":"view","options":[{"value":"flow","label":"流程"},{"value":"check","label":"清单"}]}}`\n  `{"type":"Checklist","visibleWhen":"view==\'check\'","props":{"id":"c","items":["验证边界","收敛工具","补齐测试"]}}`',
++        '- 黄金范例 1（零 ID 交互切换）：\n  `{"meta":{"title":"架构对比"}}`\n  `{"state":{"view":"flow"}}`\n  `{"type":"Segmented","props":{"id":"view","options":[{"value":"flow","label":"流程"},{"value":"check","label":"清单"}]}}`\n  `{"type":"Timeline","visibleWhen":"view==\'flow\'","props":{"items":[{"title":"读取原文"},{"title":"核对出处"}]}}`\n  `{"type":"Checklist","visibleWhen":"view==\'check\'","props":{"id":"c","items":["验证边界","收敛工具","补齐测试"]}}`',
+         '- 黄金范例 2（安全内联矢量图 + 0ms 滑块联动，SVG 属性用单引号）：\n  `{"state":{"pct":60},"computed":{"w":"pct * 2"}}`\n  `{"type":"Slider","props":{"id":"pct","label":"占比","min":10,"max":100,"unit":"%"}}`\n  `{"type":"SvgVisual","props":{"svg":"<svg viewBox=\'0 0 220 36\'><rect x=\'0\' y=\'8\' width=\'{{w}}\' height=\'20\' rx=\'6\' fill=\'var(--chart-1)\'/><text x=\'8\' y=\'22\' fill=\'var(--primary-foreground)\' font-size=\'11\'>{{pct}}%</text></svg>"}}`',
+         GEN_UI_EXPRESSION_LINE,
+         GEN_UI_STATE_TYPE_LINE,
++        GEN_UI_COMPOSITION_LINE,
+         GEN_UI_LAYOUT_LINE,
+         GEN_UI_FILTER_LINE,
+diff --git a/dist/prompt-profiles.js b/dist/prompt-profiles.js
+index 943cf8a5..ff90fb17 100644
+--- a/dist/prompt-profiles.js
++++ b/dist/prompt-profiles.js
+@@ -1,13 +1,19 @@
+ const profiles = {
+     dashboard: {
+-        types: ['Grid', 'Metric', 'Progress', 'Chart', 'Table', 'Segmented', 'Tabs'],
+-        guidance: '先列关键数值，再给趋势和明细。2–4 个同级指标用等列 Grid，主图配一个指标可用 columns=3、spans=[2,1]。主指标设 featured=true，sparkline 与指标使用同一口径。时间趋势选 line，分类比较选 bar，长标签选 horizontalBar。xKey 和 series[].key 必须与数据列同名。只有提供数据时才绘图。保留原始行、键名和大小写。统计指标用 aggregate 引用明细，除 count 外须写 key，省略 value 和 valueFrom，不要手算。',
++        types: ['Stack', 'Grid', 'Metric', 'Progress', 'Chart', 'Table', 'Segmented', 'Tabs'],
++        guidance: '先列关键数值，再给趋势和明细。2–4 个同级指标用等列 Grid，主图配一个指标可用 columns=3、spans=[2,1]。主指标设 featured=true，sparkline 与指标使用同一口径。时间趋势选 line，分类比较选 bar，长标签选 horizontalBar。xKey 和 series[].key 必须与数据列同名。只有提供数据时才绘图。保留原始行、键名和大小写。用 Chart.selectionKey 联动 Table.filter，未选择时显示全部明细。统计指标用 aggregate 引用明细，除 count 外须写 key，省略 value 和 valueFrom，不要手算。',
+         example: {
+-            title: '本周阅读', root: 'layout', elements: {
++            title: '本周阅读', root: 'overview', elements: {
++                overview: { type: 'Stack', children: ['layout', 'detail'] },
+                 layout: { type: 'Grid', props: { columns: 3, spans: [2, 1] }, children: ['days', 'total'] },
+                 days: { type: 'Chart', props: {
+-                        title: '每日阅读', chartType: 'bar', xKey: 'day', unit: '页', series: [{ key: 'pages', label: '页数' }],
++                        title: '每日阅读', selectionKey: 'selectedDay', chartType: 'bar', xKey: 'day', unit: '页', series: [{ key: 'pages', label: '页数' }],
+                         data: [{ day: '周一', pages: 15 }, { day: '周二', pages: 24 }, { day: '周三', pages: 18 }, { day: '周四', pages: 30 }],
+                     } },
++                detail: { type: 'Table', props: {
++                        columns: [{ key: 'day', label: '日期' }, { key: 'chapter', label: '阅读范围' }],
++                        filter: { day: '{{selectedDay}}' },
++                        rows: [{ day: '周一', chapter: '导论' }, { day: '周二', chapter: '第一章' }, { day: '周三', chapter: '第二章' }, { day: '周四', chapter: '附录' }],
++                    } },
+                 total: { type: 'Metric', props: { label: '本周累计', unit: ' 页', aggregate: { source: 'days', op: 'sum', key: 'pages' }, featured: true } },
+             },
+diff --git a/dist/validate-builtin.js b/dist/validate-builtin.js
+index 0a2a380b..0796a8d3 100644
+--- a/dist/validate-builtin.js
++++ b/dist/validate-builtin.js
+@@ -69,4 +69,14 @@ export function validateBuiltin({ type, props: p, children }, path, state) {
+     if (type === 'Checklist' || (type === 'Select' && p.multi === true))
+         bounds('minSelected', 'maxSelected');
++    if (type === 'Matrix' && !(Array.isArray(p.quadrants) && p.quadrants.length)) {
++        const width = Array.isArray(p.columns) ? p.columns.length : 0;
++        const height = Array.isArray(p.rows) ? p.rows.length : 0;
++        if (!width || !height || !Array.isArray(p.cells) || !p.cells.slice(0, height).some(row => Array.isArray(row) && row.slice(0, width).some(cell => cell != null && cell !== ''))) {
++            warn('cells', '矩阵没有可显示的数据', '请用 rows 和 columns 指定行列名称，并在 cells 中按行填写二维数组');
++        }
++    }
++    if (type === 'Timeline' && Array.isArray(p.items) && p.items.some(item => !isPlainGenUiObject(item) || !item.title)) {
++        warn('items', '事件缺少标题', '每个事件应包含 title，可选填 time 和 description');
++    }
+     if (type !== 'Chart' && type !== 'Table')
+         return issues;
+@@ -103,4 +113,7 @@ export function validateBuiltin({ type, props: p, children }, path, state) {
+             ? new Set(p.columns.map(c => isPlainGenUiObject(c) ? c.key : c))
+             : keys;
++        if (Array.isArray(raw) && raw.length && (!rows.length || ![...keys].some(key => visible.has(key)))) {
++            warn('rows', '表格数据与列名不匹配', '请让每条记录的字段对应 columns 中的 key，或按列顺序提供等长数组');
++        }
+         const filter = resolveGenUiValue(p.filter, state);
+         if (isPlainGenUiObject(filter)) {

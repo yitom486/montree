@@ -119,6 +119,8 @@ bun run pack:linux  # Linux x64
 - 架构细则见 [AGENTS.md](./AGENTS.md)、[渲染进程说明](./apps/desktop/src/README.md) 与 [主进程说明](./apps/desktop/electron/README.md)。
 - 开发模式自动应用 [React DOM 19.2.8 兼容补丁](./patches/react-dom@19.2.8.patch)（规避开发版性能日志访问沙盒 iframe 触发 `SecurityError` 的上游问题 [React #36430](https://github.com/react/react/issues/36430)）。
 
+本仓通过 Bun 的 `patchedDependencies` 将 [GenUI 数据兼容与示例](./patches/yitom-genui-core@0.2.0.patch) 和 [GenUI 响应式布局与主题](./patches/yitom-genui-react@0.2.0.patch) 应用到 `@yitom/genui-core` 和 `@yitom/genui-react` 0.2.0。升级到包含这些修复的正式版时，移除对应补丁并复测 `agent-generative-ui.spec.ts`。
+
 ---
 
 ## 📜 许可证

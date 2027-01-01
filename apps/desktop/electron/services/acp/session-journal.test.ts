@@ -23,6 +23,21 @@ afterEach(() => {
 })
 
 describe('AcpSessionJournal', () => {
+  it('recovers a long renderer outage while bounding the bytes retained for large tools', async () => {
+    const journal = new AcpSessionJournal()
+    for (let i = 0; i < 4400; i++) journal.append('runtime', 'text', { text: String(i) })
+    const gap = await journal.replaySince('runtime', 'text', 1091)
+    expect(gap.truncated).toBe(false)
+    expect(gap.events).toHaveLength(3309)
+    expect(gap.events[0]?.seq).toBe(1092)
+    for (let i = 0; i < 64; i++) journal.append('runtime', 'tools', { text: '大'.repeat(65000) })
+    const tools = await journal.replaySince('runtime', 'tools', 0)
+    expect(tools.truncated).toBe(true)
+    expect(tools.events.at(-1)?.seq).toBe(64)
+    expect(Buffer.byteLength(JSON.stringify(tools.events))).toBeLessThanOrEqual(8 * 1024 * 1024)
+    await journal.flush()
+  })
+
   it('assigns monotonic seq per (runtimeId, sessionId) and replays strictly after sinceSeq', async () => {
     const journal = new AcpSessionJournal({
       storage: new MemorySessionJournalStorage(),

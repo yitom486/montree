@@ -68,7 +68,7 @@ describe('montree_render_ui & montree_patch_ui', () => {
   it('offers task-specific guidance and a reading prompt with user-provided pages', async () => {
     const context = { readSnapshot: vi.fn(async () => '') }
     for (const [topic, component] of Object.entries({
-      dashboard: 'Chart', comparison: 'Compare', form: 'Slider', guide: 'Stepper',
+      analysis: 'Compare', dashboard: 'Chart', comparison: 'Compare', form: 'Slider', guide: 'Stepper',
     })) {
       expect(PRESENT_GUIDE_TOPICS).toContain(topic)
       const response = await callDocumentTool('montree_present_guide', context, { topic })
@@ -82,6 +82,15 @@ describe('montree_render_ui & montree_patch_ui', () => {
     expect(text).not.toContain('300')
     expect(prompt?.buildMessages({ remaining: '未知' })[0].content.text).not.toContain('```gen-ui')
   })
+  it('provides a valid reading analysis with two usable panels', async () => {
+    const response = await callDocumentTool('montree_present_guide', { readSnapshot: vi.fn() }, { topic: 'analysis' })
+    const source = response.content[0].text.split('```gen-ui\n')[1]?.split('\n```')[0]
+    const { spec } = parseGenUiStream(source ?? '', { closed: true })
+    if (!spec) throw Error('invalid reading analysis')
+    expect(validateMontreeGenUi(spec)).toEqual([])
+    expect(Object.values(spec.elements).map(el => el.type)).toEqual(expect.arrayContaining(['Tabs', 'Compare', 'Checklist']))
+  })
+
   it('provides a runnable reading plan with local recalculation', async () => {
     const readSnapshot = vi.fn(async () => '')
     const response = await callDocumentTool('montree_present_guide', { readSnapshot }, { topic: 'reading-plan' })

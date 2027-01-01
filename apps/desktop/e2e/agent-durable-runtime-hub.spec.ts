@@ -49,11 +49,17 @@ test.describe('多运行时持久连接池与后台并发任务 E2E', () => {
     createCliShim(binDir, 'codex', codexFixture)
     const agyBin = createCliShim(binDir, 'agy', agyFixture)
 
+    // On Windows the runtime probes codex.exe across PATH before codex.cmd.
+    // Keep the real CLI out of the mock process even when the developer has it installed.
+    const fixturePath = [binDir, ...(process.env.PATH ?? '').split(delimiter).filter(dir =>
+      process.platform !== 'win32' || !existsSync(join(dir, 'codex.exe')),
+    )].join(delimiter)
     const app = await launchBuiltApp({
       E2E_AUTO_OPEN_PATH: workspace,
       CODEX_HOME: codexHome,
       AGY_BIN: agyBin,
-      PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
+      PATH: fixturePath,
+      ...(process.platform === 'win32' ? { Path: fixturePath } : {}),
       E2E_CODEX_LOG_FILE: logFile,
       E2E_CODEX_GATE_FILE: gateFile,
     })

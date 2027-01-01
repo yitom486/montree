@@ -149,8 +149,8 @@ export function GenUiPersistActions({
           data-testid="gen-ui-canvas-toggle"
           className={
             isCanvasOpen
-              ? 'h-6 cursor-pointer gap-1 px-1.5 text-[11px] font-medium text-primary hover:bg-primary/10 hover:text-primary'
-              : 'h-6 cursor-pointer gap-1 px-1.5 text-[11px] font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+              ? 'h-7 cursor-pointer gap-1 px-1.5 text-xs font-medium text-primary hover:bg-primary/10 hover:text-primary'
+              : 'h-7 cursor-pointer gap-1 px-1.5 text-xs font-normal text-genui-caption hover:bg-muted hover:text-foreground'
           }
         >
           {isCanvasOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
@@ -163,7 +163,7 @@ export function GenUiPersistActions({
         size="xs"
         title="复制结构化 Markdown（含当前交互状态）"
         onClick={() => void handleCopy()}
-        className="h-6 cursor-pointer gap-1 px-1.5 text-[11px] font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+        className="h-7 cursor-pointer gap-1 px-1.5 text-xs font-normal text-genui-caption hover:bg-muted hover:text-foreground"
       >
         {copied ? <Check className="text-primary" /> : <Copy />}
         <span>{copied ? '已复制' : '复制'}</span>
@@ -175,7 +175,7 @@ export function GenUiPersistActions({
           size="xs"
           title="插入当前打开的 Markdown / TXT 文档末尾"
           onClick={handleInsert}
-          className="h-6 cursor-pointer gap-1 px-1.5 text-[11px] font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+          className="h-7 cursor-pointer gap-1 px-1.5 text-xs font-normal text-genui-caption hover:bg-muted hover:text-foreground"
         >
           {inserted ? <Check className="text-primary" /> : <FilePlus2 />}
           <span>{inserted ? '已插入' : '插入'}</span>
@@ -189,7 +189,7 @@ export function GenUiPersistActions({
           title="存为当前图书的知识卡片（含当前交互状态）"
           onClick={() => void handleSaveAsKnowledgeCard()}
           disabled={saved}
-          className="h-6 cursor-pointer gap-1 px-1.5 text-[11px] font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:cursor-default"
+          className="h-7 cursor-pointer gap-1 px-1.5 text-xs font-normal text-genui-caption hover:bg-muted hover:text-foreground disabled:cursor-default"
         >
           {saved ? <Check className="text-primary" /> : <BookmarkPlus />}
           <span>{saved ? '已存卡' : '存卡'}</span>

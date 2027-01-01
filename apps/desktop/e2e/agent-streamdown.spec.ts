@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
@@ -20,7 +21,188 @@ async function openPanel(page: Page) {
   return panel.first()
 }
 
+const replyText = Array.from({ length: 817 }, (_, i) => String.fromCharCode(0x4e00 + i)).join('') + '长历史流式完成'
+
+async function seedLargeHistory(page: Page) {
+  await seedMockChatThread(page, { id: 'pressure', title: '流式压力回归' })
+  const historyKey = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('montree-chat-session/v1') && !k.endsWith(':last-good'))!
+    const env = JSON.parse(localStorage.getItem(key)!)
+    for (let i = 0; i < 18; i++) {
+      const id = 'old-' + i
+      const messages = Array.from({ length: 96 }, (_, n) => ({
+        id: id + '-' + n, createdAt: n + 1, text: '历史'.repeat(1610), role: 'agent', streaming: false,
+      }))
+      env.snapshot.threads.push({ id, hostThreadId: id, title: id, runtimeId: 'mock-window', feed: { messages, turnSettled: true } })
+    }
+    const raw = JSON.stringify(env)
+    localStorage.setItem(key, raw)
+    localStorage.setItem(key + ':last-good', raw)
+    Storage.prototype.setItem = () => {}
+    return key
+  })
+  await page.reload()
+  return historyKey
+}
+
 test.describe('Streamdown 正文 S1', () => {
+  test('大历史下流式回复合并快照，完成后能恢复全部会话', async () => {
+    test.setTimeout(90000)
+    const app = await launchBuiltApp({ E2E_ACP_WINDOW_TEST: '1', E2E_ACP_COMMAND: process.execPath,
+      E2E_ACP_FIXTURE: resolve('apps/desktop/e2e/fixtures/mock-window-agent.cjs') })
+    try {
+      const page = await app.firstWindow()
+      const historyKey = await seedLargeHistory(page)
+      const panel = await openPanel(page)
+      await page.evaluate(key => {
+        const stats = { writes: 0, deltas: 0, mb: 0, writeMs: 0, stalls: 0, maxDelay: 0 }
+        ;(window as any).__historyStats = stats
+        const write = Storage.prototype.setItem
+        Storage.prototype.setItem = function(k, v) {
+          const delta = k.startsWith('montree-chat-pending/v1')
+          if (!delta && k !== key && k !== key + ':last-good') return write.call(this, k, v)
+          const start = performance.now()
+          write.call(this, k, v)
+          if (delta) stats.deltas++
+          else stats.writes++
+          stats.mb += v.length * 2 / 1e6
+          stats.writeMs += performance.now() - start
+        }
+        let last = performance.now()
+        setInterval(() => {
+          const now = performance.now()
+          if (now - last > 100) stats.stalls++
+          stats.maxDelay = Math.max(stats.maxDelay, now - last)
+          last = now
+        }, 20)
+      }, historyKey)
+      await panel.locator('textarea').fill('stream-history-pressure')
+      const start = Date.now()
+      await panel.getByRole('button', { name: '发送', exact: true }).click()
+      await expect(panel.getByText(/长历史流式完成/).first()).toBeVisible({ timeout: 60000 })
+      await expect.poll(() => page.evaluate(({ key, expected }) => localStorage.getItem(key)?.includes(expected),
+        { key: historyKey, expected: replyText })).toBe(true)
+      const stats = await page.evaluate(() => (window as any).__historyStats)
+      console.log('history-pressure', Date.now() - start, stats)
+      await page.reload()
+      await expect(page.getByText(/长历史流式完成/).first()).toBeVisible()
+      const restored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).snapshot.threads.length, historyKey)
+      expect(restored).toBe(19)
+      expect(stats.deltas).toBeGreaterThan(0)
+      expect(stats.writes).toBeLessThan(14)
+      expect(stats.mb).toBeLessThan(180)
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('大历史下密集思考和工具更新不会反复保存整库', async () => {
+    const app = await launchBuiltApp({ E2E_ACP_WINDOW_TEST: '1', E2E_ACP_COMMAND: process.execPath,
+      E2E_ACP_FIXTURE: resolve('apps/desktop/e2e/fixtures/mock-window-agent.cjs') })
+    try {
+      const page = await app.firstWindow()
+      const key = await seedLargeHistory(page)
+      const panel = await openPanel(page)
+      await page.evaluate(key => {
+        const write = Storage.prototype.setItem
+        const stats = { full: 0, pending: 0 }
+        ;(window as any).__toolWrites = stats
+        Storage.prototype.setItem = function(k, v) {
+          if (k === key) stats.full++
+          if (k === 'montree-chat-pending/v1') stats.pending++
+          write.call(this, k, v)
+        }
+      }, key)
+      await app.evaluate(({ app, BrowserWindow }) => {
+        const pid = BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId()
+        const state = { peak: 0 }
+        ;(globalThis as any).__rendererSample = state
+        setInterval(() => {
+          const metric = app.getAppMetrics().find(m => m.pid === pid)
+          state.peak = Math.max(state.peak, metric?.memory.privateBytes ?? 0)
+        }, 250).unref()
+      })
+      await panel.locator('textarea').fill('history-tool-pressure')
+      await panel.getByRole('button', { name: '发送', exact: true }).click()
+      await expect(panel.getByText('工具压力测试完成', { exact: true }).first()).toBeVisible({ timeout: 20000 })
+      const stats = await page.evaluate(() => (window as any).__toolWrites)
+      const memory = await app.evaluate(() => (globalThis as any).__rendererSample.peak)
+      console.log('thought-tool-pressure', stats, 'peak private KiB', memory)
+      expect(stats.pending).toBeGreaterThan(0)
+      expect(stats.full).toBeLessThan(10)
+      const messages = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).snapshot.threads[0].feed.messages, key)
+      expect(messages).toEqual(expect.arrayContaining([
+        expect.objectContaining({ role: 'thought', text: '思'.repeat(140) }),
+        expect.objectContaining({ role: 'tool', toolStatus: 'completed', text: '测试23' }),
+      ]))
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('渲染进程意外退出后主进程留痕，重载恢复流式历史', () => verifyRecovery(0))
+  test('渲染进程意外退出后延迟重载，后台已完成的长回复完整补播', () => verifyRecovery(5500))
+
+  async function verifyRecovery(delayMs: number) {
+    const app = await launchBuiltApp({ E2E_ACP_WINDOW_TEST: '1', E2E_ACP_COMMAND: process.execPath,
+      E2E_ACP_FIXTURE: resolve('apps/desktop/e2e/fixtures/mock-window-agent.cjs') })
+    try {
+      const page = await app.firstWindow()
+      await seedLargeHistory(page)
+      const panel = await openPanel(page)
+      // Simulate the independent sessionStorage write being lost at process exit.
+      await page.evaluate(() => {
+        const write = Storage.prototype.setItem
+        Storage.prototype.setItem = function(key, raw) {
+          if (this === sessionStorage && key === 'montree-acp-seq/v1') return
+          write.call(this, key, raw)
+        }
+      })
+      await panel.locator('textarea').fill('stream-history-pressure')
+      await panel.getByRole('button', { name: '发送', exact: true }).click()
+      await expect.poll(() => page.evaluate(prefix => localStorage.getItem('montree-chat-pending/v1')?.includes(prefix),
+        replyText.slice(0, 30))).toBe(true)
+      const { log, pid } = await app.evaluate(({ app, BrowserWindow, dialog }, delay) => {
+        const win = BrowserWindow.getAllWindows()[0]!
+        const pid = win.webContents.getOSProcessId()
+        const show = dialog.showMessageBox
+        dialog.showMessageBox = async () => {
+          dialog.showMessageBox = show
+          if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+          return { response: 0, checkboxChecked: false }
+        }
+        win.webContents.forcefullyCrashRenderer()
+        return { log: app.getPath('userData'), pid }
+      }, delayMs)
+      const path = resolve(log, 'logs/renderer-errors.log')
+      await expect.poll(async () => (await readFile(path, 'utf8').catch(() => '')).includes('render-process-gone')).toBe(true)
+      const entry = (await readFile(path, 'utf8')).trim().split('\n').map(row => JSON.parse(row))
+        .find(event => event.source === 'render-process-gone')
+      expect(entry.data.memoryKiB.at(-1).pid).toBe(pid)
+      expect(entry.data.exitCode).toEqual(expect.any(Number))
+      expect(JSON.stringify(entry)).not.toContain('stream-history-pressure')
+      await expect.poll(() => app.evaluate(({ BrowserWindow }) => {
+        const contents = BrowserWindow.getAllWindows()[0]!.webContents
+        return !contents.isCrashed() && !contents.isLoading() && contents.getOSProcessId()
+      }), { timeout: 20000 }).toBeGreaterThan(0)
+      await expect.poll(() => app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(
+          "document.body.innerText.includes('长历史流式完成')",
+        )), { timeout: 15000 }).toBe(true)
+      const replies = await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(`
+          JSON.parse(localStorage.getItem('montree-chat-session/v1')).snapshot.threads
+            .find(t => t.id === 'pressure').feed.messages.filter(m => m.role === 'agent').map(m => m.text)
+        `))
+      expect(replies.map((reply: string) => [reply.length, reply.charCodeAt(0) - 0x4e00,
+        reply.slice(0, -7).split('').findIndex((char, i) => char.charCodeAt(0) !== 0x4e00 + i)]))
+        .toEqual([[replyText.length, 0, -1]])
+      expect(replies).toEqual([replyText])
+    } finally {
+      await app.close()
+    }
+  }
+
   test('agy 思考→具体绘图状态→组织回答→结束，真实 IPC 保留工具参数摘要', async ({}, info) => {
     const gate = info.outputPath('agy-status')
     const app = await launchBuiltApp({ E2E_ACP_WINDOW_TEST: '1', E2E_ACP_COMMAND: process.execPath,

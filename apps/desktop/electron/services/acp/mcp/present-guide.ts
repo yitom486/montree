@@ -5,6 +5,7 @@ import { MONTREE_GEN_UI_LIBRARY } from '../../../../contracts/gen-ui'
 export const PRESENT_GUIDE_TOPICS = [
   'all',
   'reading-plan',
+  'analysis',
   'dashboard',
   'comparison',
   'form',
@@ -114,7 +115,30 @@ const TOPIC_SECTION = {
 }
 
 /** 按需返回 `montree_present` 的完整参数与安全规范，避免巨型说明常驻 tools/list。 */
+function analysisGuide() {
+  const example = [
+    { meta: { title: '两种阅读方法', summary: '先按目标选择方法，再检查结论是否有原文支持。' } },
+    { type: 'Tabs', props: { tabs: [
+      { id: 'compare', label: '方法对照', content: {
+        type: 'Compare', props: { leftLabel: '略读', rightLabel: '精读', items: [
+          { aspect: '阅读目标', left: '定位相关章节', right: '核对作者的论证' },
+          { aspect: '记录方式', left: '标记关键词', right: '摘录并批注', note: '保留页码，区分引文与自己的解释。' },
+        ] },
+      } },
+      { id: 'check', label: '核查依据', content: {
+        type: 'Checklist', props: { id: 'verified', items: ['找到原文位置', '核对上下文', '标出仍需验证的推断'] },
+      } },
+    ] } },
+  ]
+  return [
+    '按问题选择内容。对照两种观点用 Compare，按时间回顾事件用 Timeline，多维比较用 Matrix。只有需要依次操作时才用 Stepper。',
+    '下例只演示布局。请替换为当前材料，保留出处，标明推断与未知项。不要编造引文或分数。',
+    '```gen-ui', ...example.map(row => JSON.stringify(row)), '```',
+  ].join('\n')
+}
+
 export function presentDesignGuide(topic?: unknown): string {
+  if (topic === 'analysis') return analysisGuide()
   if (topic === 'dashboard' || topic === 'comparison' || topic === 'form' || topic === 'guide') {
     return MONTREE_GEN_UI_LIBRARY.promptFor({ intent: topic })
   }

@@ -9,7 +9,10 @@ directories:
   output: release
 # 主进程仅包含运行时必需依赖（updater 与 PDF OCR 图片转换），渲染端由 Vite 打进 out/
 files:
-  - out/**/*
+  # Only ship application artifacts. Local diagnostics and Playwright traces also live under out/.
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
   - package.json
   - THIRD_PARTY_NOTICES.md
   - LICENSES/**/*

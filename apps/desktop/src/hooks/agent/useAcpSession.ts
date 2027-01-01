@@ -30,7 +30,6 @@ import { toast } from 'sonner'
 import {
   flushAcpStreamBuffer,
   registerStreamAuthReset,
-  replayDurableEventsIntoHost,
 } from '@/lib/agent/acp-stream-host'
 import { formatAcpConnectedMessage } from '@/lib/agent/acp-session-restore'
 import {
@@ -38,7 +37,6 @@ import {
   getRuntimeSessionView,
   selectActiveThreadAgentSessionId,
   selectActiveThreadHasSubstantiveMessages,
-  sessionSeqKey,
   threadAgentSessionForRuntime,
 } from '@/stores/acp-ui-store'
 import { reportAppError, reportUnknownError } from '@/lib/workspace/report-error'
@@ -51,10 +49,7 @@ import {
   isAcpTurnTargetCurrent,
   runWithAcpTurnReconnect,
 } from '@/lib/agent/acp-turn-controller'
-import { appApi } from '@/api/app-api'
 import { useAcpUiStore } from '@/stores/acp-ui-store'
-
-const hydratedWindowScopes = new Set<string>()
 
 function threadForRuntime(runtimeId: string) {
   const state = useAcpUiStore.getState()
@@ -223,60 +218,6 @@ export function useAcpSession(workspaceRoot?: string) {
       },
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // 应用启动 / 渲染进程重载：从主进程连接池水合存活运行时状态，并按游标重放遗漏的事件日志
-  useEffect(() => {
-    if (typeof acpApi.getRuntimeStates !== 'function') return
-    const scope = appApi.getWindowScopeId()
-    if (hydratedWindowScopes.has(scope)) return
-    hydratedWindowScopes.add(scope)
-
-    let cancelled = false
-    let completed = false
-    void (async () => {
-      try {
-        const res = await acpApi.getRuntimeStates()
-        if (cancelled || !isOk(res)) return
-        completed = true
-        if (res.value.length === 0) return
-        useAcpUiStore.getState().hydrateLiveRuntimes(res.value)
-        if (typeof acpApi.replaySessionEvents !== 'function') return
-        for (const snap of res.value) {
-          if (cancelled) return
-          const sessionIds = new Set<string>()
-          if (snap.sessionId) sessionIds.add(snap.sessionId)
-          for (const activeSid of snap.activePromptSessionIds ?? []) {
-            if (activeSid) sessionIds.add(activeSid)
-          }
-          for (const sid of sessionIds) {
-            const serverLastSeq = snap.lastSeqBySession?.[sid] ?? 0
-            if (serverLastSeq <= 0) continue
-            const seenSeq =
-              useAcpUiStore.getState().lastSeenSeqBySession[sessionSeqKey(snap.runtimeId, sid)] ?? 0
-            if (serverLastSeq <= seenSeq) continue
-            const replay = await acpApi.replaySessionEvents({
-              runtimeId: snap.runtimeId,
-              sessionId: sid,
-              sinceSeq: seenSeq,
-            })
-            if (cancelled) return
-            if (isOk(replay) && replay.value.events.length > 0) {
-              replayDurableEventsIntoHost(replay.value.events)
-            }
-          }
-        }
-      } catch (error) {
-        acpDevWarn('hydrate live runtimes failed', error)
-      }
-    })()
-
-    return () => {
-      cancelled = true
-      if (!completed) {
-        hydratedWindowScopes.delete(scope)
-      }
-    }
   }, [])
 
   const finalizeConnected = useCallback(

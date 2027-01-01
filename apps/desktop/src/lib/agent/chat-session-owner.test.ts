@@ -6,6 +6,7 @@ import {
   getOwnedChatSessionStore,
   OWNED_CHAT_SESSION_STORAGE_KEY,
   OWNED_CHAT_SESSION_STORAGE_VERSION,
+  persistChatEvent,
   registerOwnedChatHostSnapshotProvider,
   resetOwnedChatSessionStoreForTests,
 } from './chat-session-owner'
@@ -66,6 +67,30 @@ describe('chat-session-owner 持有单例', () => {
     expect(mocked.getItem('montree-acp-ui')).toBe(legacy)
   })
 
+  it('长会话逐块保存增量，跨重启可恢复流式正文，结束后合并并清理', () => {
+    const storage = memoryLocalStorage()
+    vi.stubGlobal('localStorage', storage)
+    const open = () => createChatSessionStore({ storage: createOwnedChatSessionStorage('main') })
+    const a = open()
+    a.appendUser('旧'.repeat(300_000))
+    const base = storage.getItem(OWNED_CHAT_SESSION_STORAGE_KEY)
+    const writes = vi.spyOn(storage, 'setItem')
+    a.beginReply()
+    for (let i = 0; i < 80; i++) a.ingestTextChunk('甲')
+    expect(writes.mock.calls.every(([, value]) => value.length < 4096)).toBe(true)
+    expect(storage.getItem(OWNED_CHAT_SESSION_STORAGE_KEY)).toBe(base)
+    const recovered = open()
+    expect(recovered.getState().threads[0]!.feed.messages.at(-1)).toMatchObject({ text: '甲'.repeat(80), streaming: false })
+    const pending = storage.getItem('montree-chat-pending/v1')!
+    a.finishTurn()
+    expect(storage.getItem('montree-chat-pending/v1')).toBeNull()
+    a.appendUser('新一轮')
+    storage.setItem('montree-chat-pending/v1', pending)
+    expect(open().getState().threads[0]!.feed.messages.at(-1)?.text).toBe('新一轮')
+    storage.setItem('montree-chat-pending/v1', '{bad')
+    expect(open().getState().threads[0]!.feed.messages.at(-1)?.text).toBe('新一轮')
+  })
+
   it('包主快照损坏时优先使用最近成功副本，保留损坏原文，绝不倒退旧宿主历史', () => {
     const mocked = memoryLocalStorage()
     vi.stubGlobal('localStorage', mocked)
@@ -103,6 +128,26 @@ describe('chat-session-owner 持有单例', () => {
     mocked.setItem('montree-acp-ui', JSON.stringify({ state: { threads: [] } }))
     const migrated = createChatSessionStore({ storage: createOwnedChatSessionStorage('main') })
     expect(migrated.getState().threads[0]!.feed.messages).toEqual([])
+  })
+
+  it('同窗口异常退出从增量恢复游标，重启主进程后不复用旧游标', () => {
+    const storage = memoryLocalStorage()
+    const session = memoryLocalStorage()
+    vi.stubGlobal('localStorage', storage)
+    vi.stubGlobal('sessionStorage', session)
+    const open = () => createChatSessionStore({ storage: createOwnedChatSessionStorage('main') })
+    const a = open()
+    a.appendUser('旧'.repeat(300_000))
+    a.beginReply()
+    expect(persistChatEvent('runtime:sid', 81, () => a.ingestTextChunk('新内容'))).toBe(true)
+    session.setItem('montree-acp-seq/v1', '{"runtime:sid":77}')
+    open()
+    expect(session.getItem('montree-acp-seq/v1')).toBe('{"runtime:sid":81}')
+    session.clear()
+    open()
+    expect(session.getItem('montree-acp-seq/v1')).toBeNull()
+    vi.spyOn(storage, 'setItem').mockImplementation(() => { throw Error('quota') })
+    expect(persistChatEvent('runtime:sid', 82, () => a.ingestTextChunk('未保存'))).toBe(false)
   })
 
   it('单例同一性：同进程同实例', () => {

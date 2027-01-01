@@ -1,0 +1,692 @@
+diff --git a/dist/gen-ui/gen-ui-card.js b/dist/gen-ui/gen-ui-card.js
+index 48be9c66..f18ce8d5 100644
+--- a/dist/gen-ui/gen-ui-card.js
++++ b/dist/gen-ui/gen-ui-card.js
+@@ -62,9 +62,9 @@ class GenUiErrorBoundary extends Component {
+         if (!this.state.failed)
+             return this.props.children;
+-        return (_jsx("p", { role: "status", className: "rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs text-muted-foreground wrap-anywhere", children: this.props.elementType ? '组件 ' + this.props.elementType + ' 暂时无法显示。' : '暂时无法渲染交互卡片。' }));
++        return (_jsx("p", { role: "status", className: "rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs text-genui-caption wrap-anywhere", children: this.props.elementType ? '组件 ' + this.props.elementType + ' 暂时无法显示。' : '暂时无法渲染交互卡片。' }));
+     }
+ }
+ function UnknownGenUiElement({ type, children }) {
+-    return (_jsxs("div", { className: "rounded-lg border border-dashed border-border/60 bg-muted/25 px-2.5 py-2 text-[11px] text-muted-foreground", "data-testid": "gen-ui-unknown", children: [_jsxs("p", { className: "font-mono text-[10px]", children: ["\u672A\u6CE8\u518C\u7EC4\u4EF6\uFF1A", type, "\uFF08\u5DF2\u5BB9\u9519\u8DF3\u8FC7\uFF09"] }), children ? _jsx("div", { className: "mt-1.5 space-y-1.5", children: children }) : null] }));
++    return (_jsxs("div", { className: "rounded-lg border border-dashed border-border/60 bg-muted/25 px-2.5 py-2 text-xs text-genui-caption", "data-testid": "gen-ui-unknown", children: [_jsxs("p", { className: "font-mono text-[10px]", children: ["\u672A\u6CE8\u518C\u7EC4\u4EF6\uFF1A", type, "\uFF08\u5DF2\u5BB9\u9519\u8DF3\u8FC7\uFF09"] }), children ? _jsx("div", { className: "mt-1.5 space-y-1.5", children: children }) : null] }));
+ }
+ function renderGenUiElement(elementId, elements, catalog, runtime, visiting, depth) {
+@@ -105,4 +105,5 @@ const SELF_FRAMED_GEN_UI_TYPES = new Set([
+     'Card',
+     'Stepper',
++    'Timeline',
+     'Accordion',
+     'Compare',
+@@ -120,5 +121,5 @@ const SELF_FRAMED_GEN_UI_TYPES = new Set([
+  * 判定根组件在 minimal 轻壳下是否已自带边框（免套外层卡片壳）：
+  * - 根本身属于 SELF_FRAMED_GEN_UI_TYPES；
+- * - 或根为 Grid 且所有直接子节点均已加载并属于 SELF_FRAMED_GEN_UI_TYPES（如多列 Card / Metric 宫格）。
++ * - 或根为 Grid / Stack 且所有直接子节点均已加载并属于 SELF_FRAMED_GEN_UI_TYPES（如多列 Card / Metric 宫格）。
+  */
+ function isSelfFramedRootElement(rootEl, elements, framedTypes) {
+@@ -128,5 +129,5 @@ function isSelfFramedRootElement(rootEl, elements, framedTypes) {
+     if (hasFrame(rootEl.type))
+         return true;
+-    if (rootEl.type === 'Grid' && rootEl.children && rootEl.children.length > 0) {
++    if ((rootEl.type === 'Grid' || rootEl.type === 'Stack') && rootEl.children && rootEl.children.length > 0) {
+         return rootEl.children.every((cid) => {
+             const child = elements[cid];
+@@ -512,5 +513,5 @@ function GenUiCardInstance({ result, streaming = false, prompting, initialState:
+                         content: partial.length === 1 ? partial[0].message
+                             : `有 ${partial.length} 组数据被截断。计算和筛选结果可能不完整。`,
+-                    } }) })) : null, loading && _jsx("p", { role: "status", className: "mb-2 text-xs text-muted-foreground", children: "\u6B63\u5728\u52A0\u8F7D\u6570\u636E\u2026" }), queryError && _jsx("p", { role: "alert", className: "mb-2 text-xs text-destructive", children: queryError }), submitError ? (_jsx("p", { role: "alert", className: "mb-2 text-xs text-destructive", children: submitError })) : null, _jsx(GenUiErrorBoundary, { children: streaming && elementCount === 0 ? (_jsxs("div", { className: "space-y-2", "data-testid": "gen-ui-streaming-skeleton", children: [_jsx("div", { className: "h-3.5 w-1/3 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" }), _jsx("div", { className: "h-9 w-full animate-pulse rounded-lg bg-muted/45 motion-reduce:animate-none" })] })) : (_jsx("div", { className: "min-w-0", ref: fields, "data-gen-ui-fields": "", children: _jsx(ShowValidation.Provider, { value: showValidation, children: renderGenUiElement(result.spec.root, result.spec.elements, mergedCatalog, runtime, new Set(), 0) }) })) })] }));
++                    } }) })) : null, loading && _jsx("p", { role: "status", className: "mb-2 text-xs text-genui-caption", children: "\u6B63\u5728\u52A0\u8F7D\u6570\u636E\u2026" }), queryError && _jsx("p", { role: "alert", className: "mb-2 text-xs text-destructive", children: queryError }), submitError ? (_jsx("p", { role: "alert", className: "mb-2 text-xs text-destructive", children: submitError })) : null, _jsx(GenUiErrorBoundary, { children: streaming && elementCount === 0 ? (_jsxs("div", { className: "space-y-2", "data-testid": "gen-ui-streaming-skeleton", children: [_jsx("div", { className: "h-3.5 w-1/3 animate-pulse rounded bg-muted/50 motion-reduce:animate-none" }), _jsx("div", { className: "h-9 w-full animate-pulse rounded-lg bg-muted/45 motion-reduce:animate-none" })] })) : (_jsx("div", { className: "min-w-0", ref: fields, "data-gen-ui-fields": "", children: _jsx(ShowValidation.Provider, { value: showValidation, children: renderGenUiElement(result.spec.root, result.spec.elements, mergedCatalog, runtime, new Set(), 0) }) })) })] }));
+     const body = enableZoom ? (_jsx(ArtifactZoomSurface, { title: result.title, children: innerContent })) : (innerContent);
+     const streamingDot = streaming ? (_jsx("span", { "data-testid": "gen-ui-streaming-footer", "aria-label": "\u6B63\u5728\u751F\u6210", className: "inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-primary/70 motion-reduce:animate-none" })) : null;
+@@ -519,6 +520,6 @@ function GenUiCardInstance({ result, streaming = false, prompting, initialState:
+     }
+     const actionsNode = renderHeaderActions || onOpenInPane ? (_jsxs("div", { className: cn('flex shrink-0 items-center gap-1', effectiveChrome === 'minimal'
+-            ? 'opacity-80 transition-opacity sm:opacity-0 sm:group-hover/genui:opacity-100 sm:group-focus-within/genui:opacity-100'
+-            : ''), children: [renderHeaderActions ? renderHeaderActions({ result, state: effectiveState, resolvedState }) : null, onOpenInPane ? (_jsxs(Button, { type: "button", size: "sm", variant: "ghost", className: "h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground", onClick: () => onOpenInPane(result), title: "\u5728\u72EC\u7ACB\u9762\u677F\u6253\u5F00", children: [_jsx(PanelRightOpen, { className: "size-3" }), _jsx("span", { children: "\u5C55\u5F00\u9762\u677F" })] })) : null] })) : null;
++            ? 'motion-safe:transition-opacity @lg:opacity-0 @lg:group-hover/genui:opacity-100 @lg:group-focus-within/genui:opacity-100'
++            : ''), children: [renderHeaderActions ? renderHeaderActions({ result, state: effectiveState, resolvedState }) : null, onOpenInPane ? (_jsxs(Button, { type: "button", size: "sm", variant: "ghost", className: "h-6 shrink-0 gap-1 px-1.5 text-xs text-genui-caption hover:text-foreground", onClick: () => onOpenInPane(result), title: "\u5728\u72EC\u7ACB\u9762\u677F\u6253\u5F00", children: [_jsx(PanelRightOpen, { className: "size-3" }), _jsx("span", { children: "\u5C55\u5F00\u9762\u677F" })] })) : null] })) : null;
+     if (effectiveChrome === 'minimal') {
+         const hasExplicitTitle = Boolean(result.title && result.title !== '交互视图');
+@@ -528,12 +529,12 @@ function GenUiCardInstance({ result, streaming = false, prompting, initialState:
+             return (_jsxs("div", { className: cn('@container group/genui min-w-0', className), "data-gen-ui-chrome": "minimal", "data-gen-ui-streaming": streaming ? 'true' : undefined, "data-testid": "gen-ui-card", "data-present-id": result.id, children: [streamingDot ? _jsx("div", { className: "mb-1 flex items-center", children: streamingDot }) : null, _jsx("div", { className: "min-w-0", inert: streaming || undefined, "aria-busy": streaming || undefined, children: body })] }));
+         }
+-        const headerRow = showHeader ? (_jsxs("div", { className: cn('flex min-w-0 items-center justify-between gap-2', isSelfFramedRoot ? 'px-0.5 pb-1.5' : 'pb-2'), children: [_jsxs("div", { className: "flex min-w-0 flex-1 items-center gap-1.5", children: [hasExplicitTitle ? (_jsx("h4", { className: "truncate text-xs font-semibold tracking-tight text-foreground/90", children: result.title })) : null, result.summary ? (_jsx("span", { className: "truncate text-[11px] text-muted-foreground", children: hasExplicitTitle ? `· ${result.summary}` : result.summary })) : null, streamingDot] }), actionsNode] })) : null;
++        const headerRow = showHeader ? (_jsxs("div", { className: "flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3", children: [hasExplicitTitle || result.summary || streamingDot ? (_jsxs("div", { className: "min-w-0 flex-auto basis-48 space-y-1 wrap-anywhere", children: [hasExplicitTitle ? (_jsx("h4", { className: "text-balance text-base font-semibold tracking-tight text-foreground", children: result.title })) : null, result.summary ? _jsx("p", { className: "text-sm leading-relaxed text-genui-caption", children: result.summary }) : null, streamingDot] })) : null, actionsNode ? _jsx("div", { className: "ml-auto min-w-0 max-w-full", children: actionsNode }) : null] })) : null;
+         // 根组件本身已带边框/底色时，不再套第二层卡片壳，彻底消除双边框套娃
+         if (isSelfFramedRoot) {
+-            return (_jsxs("div", { className: cn('@container group/genui min-w-0 animate-result-card-in', className), "data-gen-ui-chrome": "minimal", "data-gen-ui-streaming": streaming ? 'true' : undefined, "data-testid": "gen-ui-card", "data-present-id": result.id, children: [headerRow, _jsx("div", { className: "min-w-0", inert: streaming || undefined, "aria-busy": streaming || undefined, children: body })] }));
++            return (_jsxs("div", { className: cn('@container group/genui min-w-0 motion-safe:animate-result-card-in', className), "data-gen-ui-chrome": "minimal", "data-gen-ui-streaming": streaming ? 'true' : undefined, "data-testid": "gen-ui-card", "data-present-id": result.id, children: [headerRow, _jsx("div", { className: "min-w-0", inert: streaming || undefined, "aria-busy": streaming || undefined, children: body })] }));
+         }
+-        return (_jsxs("div", { className: cn('@container group/genui min-w-0 rounded-xl border border-border/45 bg-card/50 px-3 py-2.5 animate-result-card-in', className), "data-gen-ui-chrome": "minimal", "data-gen-ui-streaming": streaming ? 'true' : undefined, "data-testid": "gen-ui-card", "data-present-id": result.id, children: [headerRow, _jsx("div", { className: "min-w-0 space-y-2", inert: streaming || undefined, "aria-busy": streaming || undefined, children: body })] }));
++        return (_jsxs("div", { className: cn('@container group/genui min-w-0 rounded-xl border border-border bg-card p-3 @lg:p-4 motion-safe:animate-result-card-in', className), "data-gen-ui-chrome": "minimal", "data-gen-ui-streaming": streaming ? 'true' : undefined, "data-testid": "gen-ui-card", "data-present-id": result.id, children: [headerRow, _jsx("div", { className: "min-w-0 space-y-2", inert: streaming || undefined, "aria-busy": streaming || undefined, children: body })] }));
+     }
+-    return (_jsxs("div", { className: cn('@container group/genui', resultCardClassName(className)), "data-gen-ui-chrome": "card", "data-testid": "gen-ui-card", "data-present-id": result.id, "data-gen-ui-streaming": streaming ? 'true' : undefined, children: [_jsx("div", { className: RESULT_CARD_HEADER, children: _jsxs("div", { className: "flex min-w-0 flex-wrap items-center justify-between gap-2", children: [_jsxs("div", { className: "flex min-w-0 flex-1 items-center gap-2", children: [_jsx("div", { className: RESULT_CARD_ICON, children: _jsx(LayoutGrid, { className: "size-3.5" }) }), _jsxs("div", { className: "min-w-0 flex-1", children: [_jsxs("div", { className: "flex min-w-0 items-center gap-1.5", children: [_jsx("h4", { className: "truncate text-xs font-semibold tracking-tight text-foreground", children: result.title }), streamingDot] }), result.summary ? _jsx("p", { className: RESULT_CARD_SUMMARY, children: result.summary }) : null] })] }), actionsNode] }) }), _jsx("div", { className: "min-w-0 space-y-2 p-3", inert: streaming || undefined, "aria-busy": streaming || undefined, children: body })] }));
++    return (_jsxs("div", { className: cn('@container group/genui', resultCardClassName(className)), "data-gen-ui-chrome": "card", "data-testid": "gen-ui-card", "data-present-id": result.id, "data-gen-ui-streaming": streaming ? 'true' : undefined, children: [_jsx("div", { className: RESULT_CARD_HEADER, children: _jsxs("div", { className: "flex min-w-0 flex-wrap items-center justify-between gap-2", children: [_jsxs("div", { className: "flex min-w-0 flex-1 items-center gap-2", children: [_jsx("div", { className: RESULT_CARD_ICON, children: _jsx(LayoutGrid, { className: "size-3.5" }) }), _jsxs("div", { className: "min-w-0 flex-1", children: [_jsxs("div", { className: "flex min-w-0 items-center gap-1.5", children: [_jsx("h4", { className: "text-base wrap-anywhere font-semibold tracking-tight text-foreground", children: result.title }), streamingDot] }), result.summary ? _jsx("p", { className: RESULT_CARD_SUMMARY, children: result.summary }) : null] })] }), actionsNode] }) }), _jsx("div", { className: "min-w-0 space-y-2 p-3", inert: streaming || undefined, "aria-busy": streaming || undefined, children: body })] }));
+ }
+ //# sourceMappingURL=gen-ui-card.js.map
+\ No newline at end of file
+diff --git a/dist/gen-ui/gen-ui-chart.js b/dist/gen-ui/gen-ui-chart.js
+index 4c3d43f5..88b61f2c 100644
+--- a/dist/gen-ui/gen-ui-chart.js
++++ b/dist/gen-ui/gen-ui-chart.js
+@@ -9,9 +9,9 @@ import { cn } from '../primitives/cn.js';
+ import { GenUiExtraChart } from './gen-ui-chart-extra.js';
+ const DEFAULT_PALETTE = [
+-    'var(--chart-1, #2563eb)',
+-    'var(--chart-2, #10b981)',
+-    'var(--chart-3, #f59e0b)',
+-    'var(--chart-4, #8b5cf6)',
+-    'var(--chart-5, #ef4444)',
++    'var(--chart-1, var(--primary))',
++    'var(--chart-2, var(--primary))',
++    'var(--chart-3, var(--primary))',
++    'var(--chart-4, var(--primary))',
++    'var(--chart-5, var(--primary))',
+ ];
+ function formatNum(value) {
+@@ -94,5 +94,5 @@ export function GenUiChart(props) {
+     if (rows.length <= limit || kind === 'gauge')
+         return chart;
+-    return (_jsxs("div", { className: "min-w-0 space-y-1.5", children: [chart, _jsxs("p", { className: "text-xs text-muted-foreground", children: ["\u4EC5\u663E\u793A\u524D ", limit, " \u6761\uFF0C", props.originalCount && props.originalCount > rows.length
++    return (_jsxs("div", { className: "min-w-0 space-y-1.5", children: [chart, _jsxs("p", { className: "text-xs text-genui-caption", children: ["\u4EC5\u663E\u793A\u524D ", limit, " \u6761\uFF0C", props.originalCount && props.originalCount > rows.length
+                         ? `原始输入 ${props.originalCount} 条` : `共 ${rows.length} 条`, "\u3002\u56FE\u4E2D\u7EDF\u8BA1\u4EC5\u5305\u542B\u663E\u793A\u7684\u6570\u636E\u3002"] })] }));
+ }
+@@ -137,5 +137,5 @@ function ChartView({ kind, title, data: safeData, selectedValue, onSelectionChan
+     }
+     if (data.length === 0 || series.length === 0) {
+-        return (_jsxs("div", { className: cn('rounded-lg border border-border/50 bg-muted/20 px-3 py-4 text-center text-[11px] text-muted-foreground', className), children: [title ? _jsx("p", { className: "mb-1 font-medium text-foreground", children: title }) : null, "\u6682\u65E0\u53EF\u7ED8\u5236\u7684\u6570\u636E\u70B9"] }));
++        return (_jsxs("div", { className: cn('rounded-lg border border-border/50 bg-muted/20 px-3 py-4 text-center text-xs text-genui-caption', className), children: [title ? _jsx("p", { className: "mb-1 font-medium text-foreground", children: title }) : null, "\u6682\u65E0\u53EF\u7ED8\u5236\u7684\u6570\u636E\u70B9"] }));
+     }
+     // ── Pie / Donut ──
+@@ -187,5 +187,5 @@ function RadialChart({ kind, title, data, xKey, yKey, unit, className, selectedI
+                                     toggle(arc.id);
+                                     legend.current?.querySelectorAll('button')[arcs.indexOf(arc)]?.focus({ preventScroll: true });
+-                                } }, arc.id))), kind === 'donut' && (_jsxs("g", { textAnchor: "middle", pointerEvents: "none", children: [_jsx("text", { x: "90", y: "86", className: "fill-foreground text-[13px] font-semibold", children: active?.pct ?? (Number.isFinite(total) ? tickLabel(Number(total.toPrecision(12))) : '—') }), _jsx("text", { x: "90", y: "102", className: "fill-muted-foreground text-[10px]", children: active ? Array.from(active.label).slice(0, 6).join('') : '总计' })] }))] }), _jsx("div", { ref: legend, role: "group", "aria-label": name + '图例', className: "min-w-0 flex-[1_1_160px] space-y-1", children: arcs.map((arc, index) => (_jsxs(Button, { type: "button", variant: "ghost", size: "sm", tabIndex: index === Math.max(0, selected) ? 0 : -1, "aria-pressed": selected === index, onPointerEnter: e => { if (e.pointerType === 'mouse')
++                                } }, arc.id))), kind === 'donut' && (_jsxs("g", { textAnchor: "middle", pointerEvents: "none", children: [_jsx("text", { x: "90", y: "86", className: "fill-foreground text-sm font-semibold", children: active?.pct ?? (Number.isFinite(total) ? tickLabel(Number(total.toPrecision(12))) : '—') }), _jsx("text", { x: "90", y: "102", className: "fill-genui-caption text-xs", children: active ? Array.from(active.label).slice(0, 6).join('') : '总计' })] }))] }), _jsx("div", { ref: legend, role: "group", "aria-label": name + '图例', className: "min-w-0 flex-[1_1_160px] space-y-1", children: arcs.map((arc, index) => (_jsxs(Button, { type: "button", variant: "ghost", size: "sm", tabIndex: index === Math.max(0, selected) ? 0 : -1, "aria-pressed": selected === index, onPointerEnter: e => { if (e.pointerType === 'mouse')
+                                 setHover(arc.id); }, onPointerLeave: () => setHover(null), onClick: () => toggle(arc.id), onKeyDown: event => {
+                                 if (isShortcut(event))
+@@ -218,5 +218,5 @@ function RadialChart({ kind, title, data, xKey, yKey, unit, className, selectedI
+                                 select(next);
+                                 legend.current?.querySelectorAll('button')[Math.max(0, next)]?.focus();
+-                            }, className: cn('h-auto min-h-9 w-full flex-wrap justify-between gap-x-2 gap-y-0.5 px-2 py-1.5 text-xs whitespace-normal', active === arc && 'bg-muted'), children: [_jsxs("span", { className: "flex min-w-0 items-center gap-1.5 text-left wrap-anywhere", children: [_jsx("span", { className: "size-2.5 shrink-0 rounded-xs", style: { backgroundColor: arc.color } }), arc.label] }), _jsxs("span", { className: "ml-auto text-muted-foreground tabular-nums wrap-anywhere", children: [arc.value, unit ? ' ' + unit : '', " \u00B7 ", arc.pct] })] }, arc.id))) })] })] }));
++                            }, className: cn('h-auto min-h-9 w-full flex-wrap justify-between gap-x-2 gap-y-0.5 px-2 py-1.5 text-xs whitespace-normal', active === arc && 'bg-muted'), children: [_jsxs("span", { className: "flex min-w-0 items-center gap-1.5 text-left wrap-anywhere", children: [_jsx("span", { className: "size-2.5 shrink-0 rounded-xs", style: { backgroundColor: arc.color } }), arc.label] }), _jsxs("span", { className: "ml-auto text-genui-caption tabular-nums wrap-anywhere", children: [arc.value, unit ? ' ' + unit : '', " \u00B7 ", arc.pct] })] }, arc.id))) })] })] }));
+ }
+ function CartesianChart({ kind, title, data, xKey, series, unit, threshold, thresholdLabel, height: defaultHeight, compactHeight, className, selectedIndex, onSelectIndex }) {
+@@ -262,9 +262,9 @@ function CartesianChart({ kind, title, data, xKey, series, unit, threshold, thre
+     const slot = groupWidth / columns.length;
+     const barWidth = slot - Math.min(2, slot * 0.12);
+-    const goalColor = 'var(--destructive, #dc5353)';
++    const goalColor = 'var(--destructive)';
+     const goal = thresholdLabel ?? '阈值 ' + threshold + (unit ? ' ' + unit : '');
+-    return (_jsxs("div", { ref: container, className: cn('min-w-0 rounded-xl border border-border/70 bg-card p-3 @lg:p-4', className), "data-testid": "gen-ui-chart", "data-chart-type": kind, children: [_jsxs("div", { className: "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 wrap-anywhere", children: [title && _jsx("p", { className: "text-sm font-semibold text-foreground", children: title }), threshold !== undefined && (_jsxs("span", { className: "inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", children: [_jsx("span", { className: "w-4 shrink-0 border-t-2 border-dashed", style: { borderColor: goalColor } }), goal] }))] }), _jsxs("svg", { viewBox: '0 0 ' + width + ' ' + height, height: height, className: "my-2 block w-full cursor-crosshair touch-pan-y rounded-md text-foreground select-none focus-visible:outline-2 focus-visible:outline-ring", ...control, "aria-label": title || '图表读数', "aria-valuetext": [labels[active], ...readings.map(r => r.name + ' ' + r.text)].join('，'), onPointerLeave: () => setHover(null), children: [scale.ticks.map((t, i) => (_jsxs("g", { children: [_jsx("line", { x1: left, y1: y(t), x2: right, y2: y(t), stroke: "currentColor", "data-zero": t === 0 || undefined, strokeOpacity: t === 0 ? 0.24 : 0.13, strokeDasharray: t === 0 ? undefined : '3 4' }), _jsx("text", { x: left - 7, y: y(t) + 4, textAnchor: "end", className: "fill-muted-foreground text-[11px] tabular-nums", children: tickLabel(t) })] }, i))), !bars && _jsx("line", { x1: x(active), x2: x(active), y1: top, y2: bottom, stroke: "currentColor", strokeOpacity: 0.25, strokeDasharray: "3 3" }), columns.map(({ color, values }, si) => {
++    return (_jsxs("div", { ref: container, className: cn('min-w-0 rounded-xl border border-border/70 bg-card p-3 @lg:p-4', className), "data-testid": "gen-ui-chart", "data-chart-type": kind, children: [_jsxs("div", { className: "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 wrap-anywhere", children: [title && _jsx("p", { className: "text-sm font-semibold text-foreground", children: title }), threshold !== undefined && (_jsxs("span", { className: "inline-flex min-w-0 items-center gap-1.5 text-xs text-genui-caption", children: [_jsx("span", { className: "w-4 shrink-0 border-t-2 border-dashed", style: { borderColor: goalColor } }), goal] }))] }), _jsxs("svg", { viewBox: '0 0 ' + width + ' ' + height, height: height, className: "my-2 block w-full cursor-crosshair touch-pan-y rounded-md text-foreground select-none focus-visible:outline-2 focus-visible:outline-ring", ...control, "aria-label": title || '图表读数', "aria-valuetext": [labels[active], ...readings.map(r => r.name + ' ' + r.text)].join('，'), onPointerLeave: () => setHover(null), children: [scale.ticks.map((t, i) => (_jsxs("g", { children: [_jsx("line", { x1: left, y1: y(t), x2: right, y2: y(t), stroke: "currentColor", "data-zero": t === 0 || undefined, strokeOpacity: t === 0 ? 0.24 : 0.13, strokeDasharray: t === 0 ? undefined : '3 4' }), _jsx("text", { x: left - 7, y: y(t) + 4, textAnchor: "end", className: "fill-genui-caption text-xs tabular-nums", children: tickLabel(t) })] }, i))), !bars && _jsx("line", { "aria-hidden": "true", x1: x(active), x2: x(active), y1: top, y2: bottom, stroke: "currentColor", strokeOpacity: 0.25, strokeDasharray: "3 3" }), columns.map(({ color, values }, si) => {
+                         if (bars)
+-                            return values.map((v, i) => v === null ? null : (_jsx("rect", { x: x(i) - groupWidth / 2 + slot * si + (slot - barWidth) / 2, y: Math.min(y(v), zero), width: barWidth, height: Math.abs(y(v) - zero), rx: Math.min(3, barWidth / 3), fill: color, fillOpacity: active === i ? 1 : 0.73, className: "motion-safe:transition-[fill-opacity] motion-safe:duration-150" }, i)));
++                            return values.map((v, i) => v === null ? null : (_jsx("rect", { x: x(i) - groupWidth / 2 + slot * si + (slot - barWidth) / 2, y: Math.min(y(v), zero), width: barWidth, height: Math.abs(y(v) - zero), rx: Math.min(4, barWidth / 3), fill: color, fillOpacity: active === i ? 1 : 0.65, className: "motion-safe:transition-[fill-opacity] motion-safe:duration-150" }, i)));
+                         const gradient = id + '-area-' + si;
+                         return (_jsxs("g", { children: [kind === 'area' && (_jsx("defs", { children: _jsxs("linearGradient", { id: gradient, x1: "0", x2: "0", y1: "0", y2: "1", children: [_jsx("stop", { stopColor: color, stopOpacity: 0.24 }), _jsx("stop", { offset: "1", stopColor: color, stopOpacity: 0.025 })] }) })), lineRuns(values).map(run => {
+@@ -274,5 +274,5 @@ function CartesianChart({ kind, title, data, xKey, series, unit, threshold, thre
+                                     return (_jsxs("g", { children: [kind === 'area' && start !== end && (_jsx("path", { d: path + ' L ' + x(end) + ',' + zero + ' L ' + x(start) + ',' + zero + ' Z', fill: 'url(#' + gradient + ')' })), _jsx("path", { d: path, fill: "none", stroke: color, strokeWidth: 2.25, strokeLinejoin: "round", strokeLinecap: "round" }), run.map(({ index, value }) => (data.length <= 16 || index === active || start === end) && (_jsx("circle", { cx: x(index), cy: y(value), r: index === active ? 4.5 : 2.5, fill: color, className: "stroke-card", strokeWidth: index === active ? 2 : 1 }, index)))] }, start));
+                                 })] }, si));
+-                    }), threshold !== undefined && (_jsxs("g", { "data-testid": "gen-ui-chart-threshold", children: [_jsx("title", { children: goal }), _jsx("line", { x1: left, x2: right, y1: y(threshold), y2: y(threshold), stroke: goalColor, strokeWidth: 1.5, strokeDasharray: "5 4", strokeOpacity: 0.9 })] })), axisLabels(labels, x, left, right).map(label => (_jsx("text", { x: label.x, y: height - 7, textAnchor: "middle", className: "fill-muted-foreground text-[11px]", children: label.text }, label.index))), data.map((_, i) => {
++                    }), threshold !== undefined && (_jsxs("g", { "data-testid": "gen-ui-chart-threshold", children: [_jsx("title", { children: goal }), _jsx("line", { x1: left, x2: right, y1: y(threshold), y2: y(threshold), stroke: goalColor, strokeWidth: 1.5, strokeDasharray: "5 4", strokeOpacity: 0.9 })] })), axisLabels(labels, x, left, right).map(label => (_jsx("text", { x: label.x, y: height - 7, textAnchor: "middle", className: "fill-genui-caption text-xs", children: label.text }, label.index))), data.map((_, i) => {
+                         const start = i === 0 ? left - 5 : x(i) - step / 2;
+                         const end = i === last ? right + 5 : x(i) + step / 2;
+@@ -280,5 +280,5 @@ function CartesianChart({ kind, title, data, xKey, series, unit, threshold, thre
+                         // Linked charts commit only completed clicks so scrolling cannot change the table.
+                         return _jsx("rect", { x: start, y: 0, width: end - start, height: height, fill: "transparent", ...hit, onClick: onSelectIndex ? hit.onClick : undefined, onPointerDown: onSelectIndex ? undefined : () => select(selected === i ? null : i) }, i);
+-                    })] }), _jsxs("div", { className: "flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-border/70 pt-2.5 text-xs wrap-anywhere tabular-nums", children: [_jsx("span", { className: "mr-auto font-medium text-foreground", children: labels[active] }), readings.map((r, i) => (_jsxs("span", { className: "inline-flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground", children: [_jsx("span", { className: "size-2 shrink-0 rounded-full", style: { backgroundColor: r.color } }), r.name, _jsx("strong", { className: "font-semibold text-foreground", children: r.text })] }, i)))] })] }));
++                    })] }), _jsxs("div", { className: "flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg bg-muted px-3 py-2 text-xs wrap-anywhere tabular-nums", children: [_jsx("span", { className: "mr-auto font-semibold text-foreground", children: labels[active] }), readings.map((r, i) => (_jsxs("span", { className: "inline-flex min-w-0 flex-wrap items-center gap-x-1.5 text-genui-caption", children: [_jsx("span", { className: "size-2 shrink-0 rounded-full", style: { backgroundColor: r.color } }), r.name, _jsx("strong", { className: "text-sm font-semibold text-foreground", children: r.text })] }, i)))] })] }));
+ }
+ //# sourceMappingURL=gen-ui-chart.js.map
+\ No newline at end of file
+diff --git a/dist/gen-ui/gen-ui-display-components.js b/dist/gen-ui/gen-ui-display-components.js
+index 5edc772a..b71afb63 100644
+--- a/dist/gen-ui/gen-ui-display-components.js
++++ b/dist/gen-ui/gen-ui-display-components.js
+@@ -10,9 +10,9 @@ import { GenUiChart } from './gen-ui-chart.js';
+ import { chartSelectionKey, getGenUiRowTruncation, resolveGenUiMetric } from '@yitom/genui-core';
+ import { resolveGenUiValue } from '@yitom/genui-core/expression';
+-import { num, rNum, rStr, resolveRows, renderGenUiRichText, renderInlineFormattedText, str } from './gen-ui-helpers.js';
++import { num, rNum, rStr, toneSurface, resolveRows, renderGenUiRichText, renderInlineFormattedText, str } from './gen-ui-helpers.js';
+ export function TextComp({ props, runtime }) {
+     const content = rStr(props.content ?? props.text, runtime.resolvedState);
+     const variant = str(props.variant, 'body');
+-    return (_jsx("div", { className: cn('space-y-1 break-words [overflow-wrap:anywhere]', variant === 'title' ? 'text-sm font-semibold tracking-tight text-foreground' : null, variant === 'subtitle' ? 'text-xs font-medium text-foreground/90' : null, variant === 'muted' ? 'text-[11px] leading-relaxed text-muted-foreground' : null, variant === 'caption' ? 'text-[10px] text-muted-foreground' : null, variant === 'body' ? 'text-xs leading-relaxed text-foreground/90' : null), children: renderGenUiRichText(content) }));
++    return (_jsx("div", { className: cn('space-y-1 break-words [overflow-wrap:anywhere]', variant === 'title' ? 'text-base font-semibold tracking-tight text-foreground' : null, variant === 'subtitle' ? 'text-xs font-medium text-foreground/90' : null, variant === 'muted' ? 'text-xs leading-relaxed text-genui-caption' : null, variant === 'caption' ? 'text-xs text-genui-caption' : null, variant === 'body' ? 'max-w-prose text-sm leading-relaxed text-foreground' : null), children: renderGenUiRichText(content) }));
+ }
+ export function FlipCardComp({ props, runtime }) {
+@@ -51,5 +51,5 @@ export function FlipCardComp({ props, runtime }) {
+             return (_jsxs("button", { type: "button", "aria-pressed": isBack, onClick: () => toggle(idx), className: cn('flex min-h-[88px] w-full cursor-pointer flex-col justify-between rounded-xl border p-3 text-left transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring', isBack
+                     ? 'border-primary/40 bg-primary/6 text-foreground'
+-                    : 'border-border/60 bg-card/70 text-foreground hover:border-border hover:bg-card'), children: [_jsxs("div", { className: "flex items-center justify-between gap-2", children: [tag ? (_jsx("span", { className: "rounded-full border border-border/60 bg-background/80 px-2 py-0.5 text-[10px] font-medium text-muted-foreground", children: renderInlineFormattedText(tag) })) : (_jsx("span", { className: "text-[10px] font-medium text-muted-foreground", children: isBack ? '背面解析' : '正面' })), _jsxs("span", { className: "inline-flex items-center gap-1 text-[10px] text-muted-foreground", children: [_jsx(RefreshCw, { className: "size-2.5" }), isBack ? '点击翻回' : '点击翻转'] })] }), _jsx("div", { className: "my-2 space-y-1 text-xs leading-relaxed", children: renderGenUiRichText(isBack ? back : front) }), hint && !isBack ? (_jsx("p", { className: "text-[10px] text-muted-foreground", children: renderInlineFormattedText(hint) })) : (_jsx("span", { className: "text-[10px] text-muted-foreground/70", children: isBack ? '已翻转' : ' ' }))] }, str(obj.id, String(idx))));
++                    : 'border-border/60 bg-card/70 text-foreground hover:border-border hover:bg-card'), children: [_jsxs("div", { className: "flex items-center justify-between gap-2", children: [tag ? (_jsx("span", { className: "rounded-full border border-border/60 bg-background/80 px-2 py-0.5 text-xs font-medium text-genui-caption", children: renderInlineFormattedText(tag) })) : (_jsx("span", { className: "text-xs font-medium text-genui-caption", children: isBack ? '背面解析' : '正面' })), _jsxs("span", { className: "inline-flex items-center gap-1 text-xs text-genui-caption", children: [_jsx(RefreshCw, { className: "size-2.5" }), isBack ? '点击翻回' : '点击翻转'] })] }), _jsx("div", { className: "my-2 space-y-1 text-xs leading-relaxed", children: renderGenUiRichText(isBack ? back : front) }), hint && !isBack ? (_jsx("p", { className: "text-xs text-genui-caption", children: renderInlineFormattedText(hint) })) : (_jsx("span", { className: "text-xs text-genui-caption", children: isBack ? '已翻转' : ' ' }))] }, str(obj.id, String(idx))));
+         }) }));
+ }
+@@ -71,14 +71,5 @@ export function KeyValueComp({ props, runtime }) {
+             const hint = rStr(obj.hint, scope);
+             const tone = rStr(obj.tone, scope);
+-            const borderCls = tone === 'primary'
+-                ? 'border-primary/30 bg-primary/5'
+-                : tone === 'success'
+-                    ? 'border-emerald-500/30 bg-emerald-500/5'
+-                    : tone === 'warning'
+-                        ? 'border-amber-500/30 bg-amber-500/5'
+-                        : tone === 'danger'
+-                            ? 'border-destructive/30 bg-destructive/5'
+-                            : 'border-border/60 bg-card/60';
+-            return (_jsxs("div", { className: cn('min-w-0 rounded-lg border px-2.5 py-2', borderCls), children: [_jsx("p", { className: "truncate text-[10px] font-medium text-muted-foreground", children: label }), _jsx("p", { className: "mt-0.5 whitespace-pre-wrap break-words text-xs font-medium text-foreground [overflow-wrap:anywhere]", children: renderInlineFormattedText(val) }), hint ? _jsx("p", { className: "mt-0.5 text-[10px] text-muted-foreground/85", children: renderInlineFormattedText(hint) }) : null] }, `${label}-${idx}`));
++            return (_jsxs("div", { className: cn('min-w-0 rounded-lg border px-3 py-2 wrap-anywhere', toneSurface(tone)), children: [_jsx("p", { className: "text-xs font-medium text-genui-caption", children: label }), _jsx("p", { className: "mt-0.5 whitespace-pre-wrap break-words text-sm font-medium text-foreground [overflow-wrap:anywhere]", children: renderInlineFormattedText(val) }), hint ? _jsx("p", { className: "mt-0.5 text-xs text-genui-caption", children: renderInlineFormattedText(hint) }) : null] }, `${label}-${idx}`));
+         }) }));
+ }
+@@ -102,19 +93,10 @@ export function DiagramComp({ props, runtime }) {
+         }).catch(() => { });
+     };
+-    return (_jsxs("div", { className: "min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card/60", "data-testid": "gen-ui-diagram", children: [_jsxs("div", { className: "flex items-center justify-between gap-2 border-b border-border/40 px-2.5 py-1.5 text-[11px]", children: [_jsxs("span", { className: "inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground/90", children: [_jsx(GitCommit, { className: "size-3.5 shrink-0 text-primary" }), _jsx("span", { className: "truncate", children: title || '图解视图' })] }), _jsxs("button", { type: "button", onClick: copy, className: "inline-flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground", children: [copied ? _jsx(Check, { className: "size-3 text-emerald-500" }) : _jsx(Copy, { className: "size-3" }), _jsx("span", { children: copied ? '已复制' : '复制 Mermaid' })] })] }), _jsxs("div", { className: "min-w-0 p-2.5", children: [runtime.renderMermaid ? (runtime.renderMermaid(cleanCode)) : (_jsx("pre", { className: "max-h-60 overflow-auto rounded bg-muted/40 p-2 font-mono text-[10px] leading-relaxed text-foreground", children: cleanCode })), caption ? _jsx("p", { className: "mt-1.5 text-[10px] text-muted-foreground", children: caption }) : null] })] }));
++    return (_jsxs("div", { className: "min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card/60", "data-testid": "gen-ui-diagram", children: [_jsxs("div", { className: "flex items-center justify-between gap-2 border-b border-border/40 px-2.5 py-1.5 text-xs", children: [_jsxs("span", { className: "inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground/90", children: [_jsx(GitCommit, { className: "size-3.5 shrink-0 text-primary" }), _jsx("span", { className: "truncate", children: title || '图解视图' })] }), _jsxs("button", { type: "button", onClick: copy, className: "inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs text-genui-caption hover:text-foreground", children: [copied ? _jsx(Check, { className: "size-3 text-genui-positive" }) : _jsx(Copy, { className: "size-3" }), _jsx("span", { children: copied ? '已复制' : '复制 Mermaid' })] })] }), _jsxs("div", { className: "min-w-0 p-2.5", children: [runtime.renderMermaid ? (runtime.renderMermaid(cleanCode)) : (_jsx("pre", { className: "max-h-60 overflow-auto rounded bg-muted/40 p-2 font-mono text-xs leading-relaxed text-foreground", children: cleanCode })), caption ? _jsx("p", { className: "mt-1.5 text-xs text-genui-caption", children: caption }) : null] })] }));
+ }
+ export function BadgeComp({ props, runtime }) {
+     const label = rStr(props.label ?? props.text, runtime.resolvedState);
+     const tone = rStr(props.tone, runtime.resolvedState, 'neutral');
+-    const toneClass = tone === 'primary'
+-        ? 'border-primary/30 bg-primary/10 text-primary'
+-        : tone === 'success'
+-            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+-            : tone === 'warning'
+-                ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+-                : tone === 'danger'
+-                    ? 'border-destructive/30 bg-destructive/10 text-destructive'
+-                    : 'border-border/60 bg-muted/50 text-muted-foreground';
+-    return (_jsx("span", { className: cn('inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium', toneClass), children: label }));
++    return (_jsx("span", { className: cn('inline-flex max-w-full items-center rounded-md border px-2 py-1 text-xs font-medium text-foreground wrap-anywhere', toneSurface(tone)), children: label }));
+ }
+ export function CalloutComp({ props, children, runtime }) {
+@@ -122,13 +104,6 @@ export function CalloutComp({ props, children, runtime }) {
+     const content = rStr(props.content ?? props.text, runtime.resolvedState);
+     const tone = rStr(props.tone, runtime.resolvedState, 'info');
+-    const cfg = tone === 'success'
+-        ? { cls: 'border-emerald-500/30 bg-emerald-500/8 text-emerald-800 dark:text-emerald-300', Icon: CheckCircle2 }
+-        : tone === 'warning'
+-            ? { cls: 'border-amber-500/30 bg-amber-500/8 text-amber-800 dark:text-amber-300', Icon: AlertTriangle }
+-            : tone === 'danger'
+-                ? { cls: 'border-destructive/30 bg-destructive/8 text-destructive', Icon: AlertCircle }
+-                : { cls: 'border-primary/25 bg-primary/6 text-foreground', Icon: Info };
+-    const Icon = cfg.Icon;
+-    return (_jsxs("div", { className: cn('flex items-start gap-2 rounded-lg border px-3 py-2 text-xs', cfg.cls), children: [_jsx(Icon, { className: "mt-0.5 size-3.5 shrink-0" }), _jsxs("div", { className: "min-w-0 flex-1 space-y-0.5", children: [title ? _jsx("p", { className: "font-semibold", children: renderInlineFormattedText(title) }) : null, content ? _jsx("div", { className: "space-y-1 text-[11px] leading-relaxed opacity-90", children: renderGenUiRichText(content) }) : null, children] })] }));
++    const Icon = tone === 'success' ? CheckCircle2 : tone === 'warning' ? AlertTriangle : tone === 'danger' ? AlertCircle : Info;
++    return (_jsxs("div", { className: cn('flex items-start gap-3 rounded-lg border p-3 text-sm text-foreground wrap-anywhere', toneSurface(tone)), children: [_jsx(Icon, { "aria-hidden": "true", className: "mt-0.5 size-4 shrink-0" }), _jsxs("div", { className: "min-w-0 flex-1 space-y-1", children: [title ? _jsx("p", { className: "font-semibold", children: renderInlineFormattedText(title) }) : null, content ? _jsx("div", { className: "max-w-prose space-y-1 text-sm leading-relaxed", children: renderGenUiRichText(content) }) : null, children] })] }));
+ }
+ function ProgressTrack({ pct, compact = false }) {
+@@ -143,5 +118,5 @@ export function ProgressComp({ props, runtime }) {
+     const max = Math.max(1, rNum(props.max, scope, 100));
+     const pct = Math.min(100, Math.max(0, (value / max) * 100));
+-    return (_jsxs("div", { className: "min-w-0 space-y-1", children: [label || props.showValue !== false ? (_jsxs("div", { className: "flex items-center justify-between gap-2 text-[11px]", children: [_jsx("span", { className: "truncate font-medium text-foreground/90", children: label }), props.showValue !== false ? (_jsxs("span", { className: "shrink-0 font-mono text-[10px] text-muted-foreground", children: [Math.round(pct), "%"] })) : null] })) : null, _jsx("div", { role: "progressbar", "aria-label": label || '进度', "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, children: _jsx(ProgressTrack, { pct: pct }) })] }));
++    return (_jsxs("div", { className: "min-w-0 space-y-1", children: [label || props.showValue !== false ? (_jsxs("div", { className: "flex items-center justify-between gap-2 text-xs", children: [_jsx("span", { className: "truncate font-medium text-foreground/90", children: label }), props.showValue !== false ? (_jsxs("span", { className: "shrink-0 font-mono text-xs text-genui-caption", children: [Math.round(pct), "%"] })) : null] })) : null, _jsx("div", { role: "progressbar", "aria-label": label || '进度', "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, children: _jsx(ProgressTrack, { pct: pct }) })] }));
+ }
+ export function MetricComp({ id, props, runtime }) {
+@@ -155,13 +130,13 @@ export function MetricComp({ id, props, runtime }) {
+     const trend = rStr(props.trend, scope, 'neutral');
+     const trendCls = trend === 'up'
+-        ? 'text-emerald-600 dark:text-emerald-400'
++        ? 'text-genui-positive'
+         : trend === 'down'
+             ? 'text-destructive'
+-            : 'text-muted-foreground';
++            : 'text-genui-caption';
+     const raw = resolveGenUiValue(props.sparkline, scope);
+     const series = Array.isArray(raw) ? raw.slice(-64).map(v => typeof v === 'number' && Number.isFinite(v) ? v : null) : [];
+     const featured = props.featured === true;
+     const hasTrend = series.filter(v => v !== null).length >= 2;
+-    const text = (_jsxs(_Fragment, { children: [_jsx("p", { className: "text-xs font-medium text-muted-foreground", children: label }), _jsxs("div", { className: cn('mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums', !hasTrend && 'justify-between'), children: [_jsx("span", { className: cn('min-w-0 leading-tight font-semibold tracking-tight text-foreground', featured ? 'text-3xl @xs:text-4xl' : 'text-lg @lg:text-xl'), children: value }), delta ? (_jsxs("span", { className: cn('inline-flex min-w-0 items-center gap-0.5 text-[11px] font-medium', trendCls), children: [trend === 'up' ? _jsx(ArrowUpRight, { className: "size-3" }) : trend === 'down' ? _jsx(ArrowDownRight, { className: "size-3" }) : _jsx(Minus, { className: "size-3" }), delta] })) : null] }), !runtime.streaming && metric.diagnostics.length > 0 && (_jsx("p", { role: "status", className: "mt-1 text-xs text-destructive", children: metric.diagnostics[0].message })), hint ? _jsx("p", { className: "mt-1 text-xs leading-relaxed text-muted-foreground", children: hint }) : null] }));
++    const text = (_jsxs(_Fragment, { children: [_jsx("p", { className: "text-xs font-medium text-genui-caption", children: label }), _jsxs("div", { className: cn('mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums', !hasTrend && 'justify-between'), children: [_jsx("span", { className: cn('min-w-0 leading-tight font-semibold tracking-tight text-foreground', featured ? 'text-3xl @xs:text-4xl' : 'text-xl @lg:text-2xl'), children: value }), delta ? (_jsxs("span", { className: cn('inline-flex min-w-0 items-center gap-0.5 text-xs font-medium', trendCls), children: [trend === 'up' ? _jsx(ArrowUpRight, { className: "size-3" }) : trend === 'down' ? _jsx(ArrowDownRight, { className: "size-3" }) : _jsx(Minus, { className: "size-3" }), delta] })) : null] }), !runtime.streaming && metric.diagnostics.length > 0 && (_jsx("p", { role: "status", className: "mt-1 text-xs text-destructive", children: metric.diagnostics[0].message })), hint ? _jsx("p", { className: "mt-1 text-xs leading-relaxed text-genui-caption", children: hint }) : null] }));
+     if (featured) {
+         return (_jsxs("div", { className: "@container flex min-w-0 flex-col justify-between gap-5 rounded-xl border border-border/70 bg-card p-5 wrap-anywhere", "data-testid": "gen-ui-metric", children: [_jsx("div", { children: text }), hasTrend && _jsx(MetricTrend, { label: label, series: series, featured: true })] }));
+@@ -203,15 +178,15 @@ export function TableComp({ id, props, runtime }) {
+     if (!columns.length && !caption && props.search === undefined)
+         return null;
+-    return (_jsxs("div", { className: "min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card text-xs", "data-testid": "gen-ui-table", children: [partial && (_jsxs("p", { className: "px-3 py-2 text-muted-foreground", children: ["\u5DF2\u8F7D\u5165 ", rows.length, " \u6761\uFF0C\u539F\u59CB\u8F93\u5165 ", partial.originalCount, " \u6761\u3002\u6392\u5E8F\u548C\u7B5B\u9009\u4EC5\u8986\u76D6\u5DF2\u8F7D\u5165\u7684\u6570\u636E\u3002"] })), (caption || showCount) && (_jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 px-3 py-2.5", children: [caption && _jsx("span", { id: captionId, className: "font-semibold text-foreground wrap-anywhere", children: caption }), showCount && (_jsxs("span", { role: "status", className: "ml-auto text-muted-foreground tabular-nums", children: [shown.length, " / ", rows.length, " \u6761"] }))] })), _jsx("div", { className: "overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", children: _jsxs("table", { id: tableId, "aria-labelledby": caption ? captionId : undefined, className: "w-full border-separate border-spacing-0 text-left", children: [_jsx("thead", { children: _jsx("tr", { children: columns.map(col => {
++    return (_jsxs("div", { className: "min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card text-xs", "data-testid": "gen-ui-table", children: [partial && (_jsxs("p", { className: "px-3 py-2 text-genui-caption", children: ["\u5DF2\u8F7D\u5165 ", rows.length, " \u6761\uFF0C\u539F\u59CB\u8F93\u5165 ", partial.originalCount, " \u6761\u3002\u6392\u5E8F\u548C\u7B5B\u9009\u4EC5\u8986\u76D6\u5DF2\u8F7D\u5165\u7684\u6570\u636E\u3002"] })), (caption || showCount) && (_jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 px-3 py-2.5", children: [caption && _jsx("span", { id: captionId, className: "font-semibold text-foreground wrap-anywhere", children: caption }), showCount && (_jsxs("span", { role: "status", className: "ml-auto text-genui-caption tabular-nums", children: [shown.length, " / ", rows.length, " \u6761"] }))] })), _jsx("div", { className: "overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", children: _jsxs("table", { id: tableId, "aria-labelledby": caption ? captionId : undefined, className: "w-full border-separate border-spacing-0 text-left", children: [_jsx("thead", { children: _jsx("tr", { children: columns.map(col => {
+                                     const dir = active?.key === col.key ? active.dir : null;
+                                     const Icon = dir === 'asc' ? ArrowUp : dir === 'desc' ? ArrowDown : ArrowUpDown;
+-                                    return (_jsx("th", { scope: "col", "aria-sort": dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined, className: cn('border-b border-border/60 bg-muted px-2 font-medium first:sticky first:left-0 @xs:px-2.5 @lg:px-3', col.right && 'text-right', dir ? 'text-primary' : 'text-muted-foreground', !sortable && 'py-2.5'), children: sortable ? (_jsxs("button", { type: "button", onClick: () => setView({
++                                    return (_jsx("th", { scope: "col", "aria-sort": dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined, className: cn('border-b border-border/60 bg-muted px-2 font-medium first:sticky first:left-0 @xs:px-2.5 @lg:px-3', col.right && 'text-right', dir ? 'text-genui-accent' : 'text-genui-caption', !sortable && 'py-2.5'), children: sortable ? (_jsxs("button", { type: "button", onClick: () => setView({
+                                                 sort: { key: col.key, dir: dir === 'asc' ? 'desc' : 'asc' }, page: 0, query, pageSize,
+-                                            }), className: "inline-flex min-h-9 max-w-full cursor-pointer items-center gap-1 rounded-sm align-middle hover:text-primary focus-visible:outline-2 focus-visible:outline-ring", children: [_jsx("span", { className: "max-w-40 wrap-anywhere", children: col.label }), _jsx(Icon, { "aria-hidden": true, className: cn('size-3 shrink-0', !dir && 'opacity-65') })] })) : _jsx("span", { className: "block max-w-40 wrap-anywhere", children: col.label }) }, col.key));
++                                            }), className: "inline-flex min-h-9 max-w-full cursor-pointer items-center gap-1 rounded-sm align-middle hover:text-genui-accent focus-visible:outline-2 focus-visible:outline-ring", children: [_jsx("span", { className: "max-w-40 wrap-anywhere", children: col.label }), _jsx(Icon, { "aria-hidden": true, className: cn('size-3 shrink-0', !dir && 'opacity-65') })] })) : _jsx("span", { className: "block max-w-40 wrap-anywhere", children: col.label }) }, col.key));
+                                 }) }) }), _jsx("tbody", { children: visible.map(({ row, index }) => (_jsx("tr", { className: "group/row", children: columns.map(col => {
+                                     const text = cellText(row, col);
+                                     const pct = col.progress ? progressValue(text) : null;
+                                     return (_jsx("td", { className: cn('border-b border-border/50 bg-card px-2 py-2.5 leading-relaxed text-foreground group-last/row:border-b-0 group-hover/row:bg-muted first:sticky first:left-0 @xs:px-2.5 @lg:px-3', col.right && 'text-right tabular-nums'), children: _jsxs("div", { className: cn('min-w-10 wrap-anywhere @xs:min-w-12', col.right ? 'ml-auto max-w-32' : 'max-w-72'), children: [renderInlineFormattedText(text || '—'), pct !== null && (_jsx("div", { "data-progress": pct, className: cn('mt-0.5 max-w-20', col.right && 'ml-auto'), children: _jsx(ProgressTrack, { pct: pct, compact: true }) }))] }) }, col.key));
+-                                }) }, index))) })] }) }), pageCount > 1 && (_jsxs("nav", { "aria-label": caption ? caption + '分页' : '表格分页', className: "flex flex-wrap items-center justify-between gap-1 border-t border-border/60 px-2 py-1.5 @xs:px-3", children: [_jsx(Button, { type: "button", variant: "ghost", size: "sm", focusableWhenDisabled: true, className: "px-2 text-xs aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent", "aria-controls": tableId, disabled: page === 0, onClick: () => setView({ page: page - 1, sort: active, query, pageSize }), children: "\u4E0A\u4E00\u9875" }), _jsxs("span", { role: "status", "aria-atomic": "true", className: "text-muted-foreground tabular-nums", children: [_jsxs("span", { className: "sr-only", children: ["\u7B2C ", page + 1, " \u9875\uFF0C\u5171 ", pageCount, " \u9875"] }), _jsxs("span", { "aria-hidden": true, children: [page + 1, " / ", pageCount] }), _jsxs("span", { className: "hidden @sm:inline", children: [" \u00B7 \u7B2C ", start + 1, "\u2013", start + visible.length, " \u6761"] })] }), _jsx(Button, { type: "button", variant: "ghost", size: "sm", focusableWhenDisabled: true, className: "px-2 text-xs aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent", "aria-controls": tableId, disabled: page + 1 >= pageCount, onClick: () => setView({ page: page + 1, sort: active, query, pageSize }), children: "\u4E0B\u4E00\u9875" })] })), !shown.length && (_jsx("p", { className: "px-3 py-6 text-center text-muted-foreground", children: (search || criteria.length) && rows.length
++                                }) }, index))) })] }) }), pageCount > 1 && (_jsxs("nav", { "aria-label": caption ? caption + '分页' : '表格分页', className: "flex flex-wrap items-center justify-between gap-1 border-t border-border/60 px-2 py-1.5 @xs:px-3", children: [_jsx(Button, { type: "button", variant: "ghost", size: "sm", focusableWhenDisabled: true, className: "px-2 text-xs aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent", "aria-controls": tableId, disabled: page === 0, onClick: () => setView({ page: page - 1, sort: active, query, pageSize }), children: "\u4E0A\u4E00\u9875" }), _jsxs("span", { role: "status", "aria-atomic": "true", className: "text-genui-caption tabular-nums", children: [_jsxs("span", { className: "sr-only", children: ["\u7B2C ", page + 1, " \u9875\uFF0C\u5171 ", pageCount, " \u9875"] }), _jsxs("span", { "aria-hidden": true, children: [page + 1, " / ", pageCount] }), _jsxs("span", { className: "hidden @sm:inline", children: [" \u00B7 \u7B2C ", start + 1, "\u2013", start + visible.length, " \u6761"] })] }), _jsx(Button, { type: "button", variant: "ghost", size: "sm", focusableWhenDisabled: true, className: "px-2 text-xs aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent", "aria-controls": tableId, disabled: page + 1 >= pageCount, onClick: () => setView({ page: page + 1, sort: active, query, pageSize }), children: "\u4E0B\u4E00\u9875" })] })), !shown.length && (_jsx("p", { className: "px-3 py-6 text-center text-genui-caption", children: (search || criteria.length) && rows.length
+                     ? partial ? '已载入的数据中没有匹配的记录' : '没有匹配的记录'
+                     : '暂无数据' }))] }));
+@@ -236,16 +211,17 @@ export function ChartComp({ id, props, runtime }) {
+             || typeof selected === 'boolean' ? selected : null, onSelectionChange: selectionKey ? value => runtime.setField(selectionKey, value) : undefined, chartType: rStr(props.chartType ?? props.kind, scope, 'bar'), title: rStr(props.title, scope) || undefined, data: data, xKey: str(props.xKey) || undefined, yKey: str(props.yKey) || undefined, sizeKey: str(props.sizeKey) || undefined, series: series, value: Number.isFinite(valueNum) ? valueNum : undefined, min: Number.isFinite(minNum) ? minNum : undefined, max: Number.isFinite(maxNum) ? maxNum : undefined, unit: rStr(props.unit, scope) || undefined, threshold: threshold, thresholdLabel: thresholdLabel, height: typeof props.height === 'number' ? props.height : undefined, compactHeight: typeof props.compactHeight === 'number' ? props.compactHeight : undefined }));
+ }
+-export function TimelineComp({ props }) {
++export function TimelineComp({ props, runtime }) {
+     const items = Array.isArray(props.items) ? props.items : [];
+-    if (items.length === 0)
++    if (!items.length)
+         return null;
+-    return (_jsx("ol", { className: "relative space-y-2.5 border-l border-border/60 pl-4", "data-testid": "gen-ui-timeline", children: items.map((item, idx) => {
+-            const status = str(item.status, 'pending');
+-            const dotCls = status === 'done'
+-                ? 'border-emerald-500 bg-emerald-500'
+-                : status === 'active'
+-                    ? 'border-primary bg-primary ring-2 ring-primary/25'
+-                    : 'border-border bg-background';
+-            return (_jsxs("li", { className: "relative space-y-0.5", children: [_jsx("span", { className: cn('absolute -left-[21px] top-1 size-2.5 rounded-full border-2', dotCls) }), _jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-2", children: [_jsx("span", { className: "text-xs font-medium text-foreground", children: renderInlineFormattedText(str(item.title)) }), item.time ? _jsx("span", { className: "font-mono text-[10px] text-muted-foreground", children: str(item.time) }) : null] }), item.subtitle ? _jsx("p", { className: "text-[11px] font-medium text-muted-foreground", children: renderInlineFormattedText(str(item.subtitle)) }) : null, item.description ? _jsx("div", { className: "space-y-1 text-[11px] leading-relaxed text-muted-foreground/90", children: renderGenUiRichText(str(item.description)) }) : null] }, idx));
++    const scope = runtime.resolvedState;
++    return (_jsx("ol", { className: "@container/timeline min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground wrap-anywhere", "data-testid": "gen-ui-timeline", children: items.map((entry, idx) => {
++            const item = entry ?? {};
++            const status = rStr(item.status, scope);
++            const time = rStr(item.time, scope);
++            const subtitle = rStr(item.subtitle, scope);
++            const description = rStr(item.description, scope);
++            return (_jsxs("li", { className: "group/event flex gap-3", children: [_jsxs("div", { className: "flex w-4 shrink-0 flex-col items-center pt-1", children: [_jsxs("span", { className: cn('grid size-4 place-items-center rounded-full border-2', status === 'done' ? 'border-genui-positive bg-genui-positive-surface'
++                                    : status === 'active' ? 'border-primary bg-primary ring-4 ring-genui-selected' : 'border-genui-caption bg-card'), children: [status === 'done' ? _jsx(Check, { "aria-hidden": "true", className: "size-3" }) : null, _jsx("span", { className: "sr-only", children: status === 'done' ? '已完成' : status === 'active' ? '进行中' : status === 'pending' ? '待开始' : '' })] }), _jsx("span", { "aria-hidden": "true", className: "mt-1 w-px flex-1 bg-border group-last/event:hidden" })] }), _jsxs("div", { className: "flex min-w-0 flex-1 flex-col gap-1 pb-5 group-last/event:pb-0 @xs/timeline:flex-row @xs/timeline:items-baseline @xs/timeline:gap-4", children: [time ? _jsx("span", { className: "text-xs font-medium text-genui-caption tabular-nums @xs/timeline:w-20 @xs/timeline:shrink-0", children: time }) : null, _jsxs("div", { className: "min-w-0 space-y-1", children: [_jsx("div", { className: "text-sm font-semibold", children: renderInlineFormattedText(rStr(item.title, scope)) }), subtitle ? _jsx("p", { className: "text-xs font-medium text-genui-caption", children: renderInlineFormattedText(subtitle) }) : null, description ? _jsx("div", { className: "max-w-prose space-y-1 text-sm leading-relaxed text-genui-caption", children: renderGenUiRichText(description) }) : null] })] })] }, idx));
+         }) }));
+ }
+@@ -261,5 +237,5 @@ export function CodeBlockComp({ props }) {
+         }).catch(() => { });
+     };
+-    return (_jsxs("div", { className: "min-w-0 overflow-hidden rounded-lg border border-border/60 bg-muted/30", children: [_jsxs("div", { className: "flex items-center justify-between border-b border-border/40 px-2.5 py-1 text-[10px] text-muted-foreground", children: [_jsx("span", { className: "truncate font-mono", children: title || language || 'code' }), _jsxs("button", { type: "button", onClick: copy, className: "inline-flex items-center gap-1 hover:text-foreground cursor-pointer", children: [copied ? _jsx(Check, { className: "size-3 text-emerald-500" }) : _jsx(Copy, { className: "size-3" }), _jsx("span", { children: copied ? '已复制' : '复制' })] })] }), _jsx("pre", { className: "max-h-64 overflow-auto p-2.5 font-mono text-[11px] leading-relaxed text-foreground/90", children: code })] }));
++    return (_jsxs("div", { className: "min-w-0 overflow-hidden rounded-lg border border-border/60 bg-muted/30", children: [_jsxs("div", { className: "flex items-center justify-between border-b border-border/40 px-2.5 py-1 text-xs text-genui-caption", children: [_jsx("span", { className: "truncate font-mono", children: title || language || 'code' }), _jsxs("button", { type: "button", onClick: copy, className: "inline-flex items-center gap-1 hover:text-foreground cursor-pointer", children: [copied ? _jsx(Check, { className: "size-3 text-genui-positive" }) : _jsx(Copy, { className: "size-3" }), _jsx("span", { children: copied ? '已复制' : '复制' })] })] }), _jsx("pre", { className: "max-h-64 overflow-auto p-2.5 font-mono text-xs leading-relaxed text-foreground/90", children: code })] }));
+ }
+ //# sourceMappingURL=gen-ui-display-components.js.map
+\ No newline at end of file
+diff --git a/dist/gen-ui/gen-ui-helpers.js b/dist/gen-ui/gen-ui-helpers.js
+index c1be26aa..03d18841 100644
+--- a/dist/gen-ui/gen-ui-helpers.js
++++ b/dist/gen-ui/gen-ui-helpers.js
+@@ -41,4 +41,15 @@ export function resolveRows(raw, scope) {
+     });
+ }
++/** Shared surface roles for cards, callouts, comparisons and badges. */
++export function toneSurface(tone) {
++    switch (tone) {
++        case 'primary':
++        case 'info': return 'border-primary/40 bg-genui-selected';
++        case 'success': return 'border-genui-positive/40 bg-genui-positive-surface';
++        case 'warning': return 'border-genui-caution/40 bg-genui-caution-surface';
++        case 'danger': return 'border-destructive/40 bg-genui-danger-surface';
++        default: return 'border-border bg-card';
++    }
++}
+ export function gapClass(gap) {
+     if (gap === 'sm')
+@@ -46,5 +57,5 @@ export function gapClass(gap) {
+     if (gap === 'lg')
+         return 'gap-4';
+-    return 'gap-2.5';
++    return 'gap-3';
+ }
+ /**
+@@ -82,5 +93,5 @@ function renderInlineNodes(text, depth) {
+                 const href = part.slice(mid + 2, -1);
+                 if (/^https?:\/\//i.test(href)) {
+-                    return (_jsx("a", { href: href, target: "_blank", rel: "noopener noreferrer", className: "text-primary underline underline-offset-2 hover:opacity-80", children: renderInlineNodes(label, depth + 1) }, idx));
++                    return (_jsx("a", { href: href, target: "_blank", rel: "noopener noreferrer", className: "text-genui-accent underline underline-offset-2 hover:opacity-80", children: renderInlineNodes(label, depth + 1) }, idx));
+                 }
+             }
+@@ -164,5 +175,5 @@ export function renderGenUiRichText(rawText) {
+     return blocks.map((block, idx) => {
+         if (block.kind === 'heading') {
+-            return (_jsx("p", { className: cn('font-semibold text-foreground', block.level === 1 ? 'text-[13px]' : block.level === 2 ? 'text-xs' : 'text-[11px]'), children: renderInlineNodes(block.text, 0) }, idx));
++            return (_jsx("p", { className: cn('font-semibold text-foreground', block.level === 1 ? 'text-base' : block.level === 2 ? 'text-sm' : 'text-xs'), children: renderInlineNodes(block.text, 0) }, idx));
+         }
+         if (block.kind === 'ul') {
+diff --git a/dist/gen-ui/gen-ui-input-components.js b/dist/gen-ui/gen-ui-input-components.js
+index 8a1ee19f..0dc460c9 100644
+--- a/dist/gen-ui/gen-ui-input-components.js
++++ b/dist/gen-ui/gen-ui-input-components.js
+@@ -26,5 +26,5 @@ export function SwitchComp({ id: elId, props, runtime }) {
+         ? runtime.state[fieldId]
+         : props.defaultValue === true;
+-    return (_jsxs("div", { className: "flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/60 px-2.5 py-2", children: [_jsxs("div", { className: "min-w-0 flex-1 wrap-anywhere", children: [_jsx("p", { className: "text-xs font-medium text-foreground/90", children: label }), description ? _jsx("p", { id: hintId, className: "mt-1 text-xs leading-relaxed text-muted-foreground", children: description }) : null] }), _jsx("button", { type: "button", role: "switch", "aria-checked": checked, "aria-describedby": description ? hintId : undefined, "aria-label": label, "data-testid": "gen-ui-switch", onClick: () => runtime.setField(fieldId, !checked), className: cn('relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1', checked ? 'border-primary bg-primary' : 'border-border bg-muted'), children: _jsx("span", { className: cn('pointer-events-none block size-3.5 rounded-full bg-background shadow-xs motion-safe:transition-transform', checked ? 'translate-x-4' : 'translate-x-0.5') }) })] }));
++    return (_jsxs("div", { className: "flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/60 px-2.5 py-2", children: [_jsxs("div", { className: "min-w-0 flex-1 wrap-anywhere", children: [_jsx("p", { className: "text-sm font-medium text-foreground", children: label }), description ? _jsx("p", { id: hintId, className: "mt-1 text-xs leading-relaxed text-genui-caption", children: description }) : null] }), _jsx("button", { type: "button", role: "switch", "aria-checked": checked, "aria-describedby": description ? hintId : undefined, "aria-label": label, "data-testid": "gen-ui-switch", onClick: () => runtime.setField(fieldId, !checked), className: cn('relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1', checked ? 'border-primary bg-primary' : 'border-border bg-muted'), children: _jsx("span", { className: cn('pointer-events-none block size-3.5 rounded-full bg-background shadow-xs motion-safe:transition-transform', checked ? 'translate-x-4' : 'translate-x-0.5') }) })] }));
+ }
+ export function SelectComp({ id: elId, props, runtime }) {
+@@ -51,9 +51,9 @@ export function SelectComp({ id: elId, props, runtime }) {
+         }
+     };
+-    return (_jsxs("div", { className: "min-w-0 space-y-1.5", role: multi ? 'group' : 'radiogroup', "aria-label": label || fieldId, "aria-required": !multi && props.required === true || undefined, ...feedback.attributes, children: [label ? _jsxs("p", { className: "text-xs font-medium text-foreground/90 wrap-anywhere", children: [label, props.required === true && '（必选）'] }) : null, _jsx("div", { className: "flex flex-wrap gap-1.5", children: options.map((opt, index) => {
++    return (_jsxs("div", { className: "min-w-0 space-y-1.5", role: multi ? 'group' : 'radiogroup', "aria-label": label || fieldId, "aria-required": !multi && props.required === true || undefined, ...feedback.attributes, children: [label ? _jsxs("p", { className: "text-sm font-medium text-foreground wrap-anywhere", children: [label, props.required === true && '（必选）'] }) : null, _jsx("div", { className: "flex flex-wrap gap-1.5", children: options.map((opt, index) => {
+                     const active = isActive(opt.value);
+                     return (_jsx("button", { type: "button", role: multi ? undefined : 'radio', "aria-checked": multi ? undefined : active, "aria-pressed": multi ? active : undefined, tabIndex: multi || index === focusIndex ? 0 : -1, onKeyDown: multi ? undefined : moveSelection, title: opt.description ?? opt.label, onClick: () => toggle(opt.value), className: cn('inline-flex min-h-8 max-w-full cursor-pointer items-center rounded-2xl border px-3 py-1 text-xs font-medium wrap-anywhere motion-safe:transition-colors active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1', active
+-                            ? 'border-primary/60 bg-primary/12 text-primary'
+-                            : 'border-border/60 bg-background/80 text-muted-foreground hover:border-border hover:text-foreground'), children: opt.label }, opt.value));
++                            ? 'border-genui-accent bg-genui-selected text-foreground'
++                            : 'border-border/60 bg-background/80 text-genui-caption hover:border-border hover:text-foreground'), children: opt.label }, opt.value));
+                 }) }), feedback.error] }));
+ }
+@@ -66,5 +66,5 @@ export function SliderComp({ id: elId, props, runtime }) {
+     const unit = str(props.unit);
+     const val = num(runtime.state[fieldId], num(props.defaultValue, min));
+-    return (_jsxs("div", { className: "min-w-0 space-y-1", children: [_jsxs("div", { className: "flex items-center justify-between gap-2 text-[11px]", children: [_jsx("span", { className: "font-medium text-foreground/90", children: label || fieldId }), _jsxs("span", { className: "font-mono text-primary", children: [val, unit] })] }), _jsx("input", { type: "range", "aria-label": label || fieldId, "aria-valuetext": unit ? String(val) + unit : undefined, min: min, max: max, step: step, value: val, onChange: (e) => runtime.setField(fieldId, Number(e.target.value)), className: "h-1.5 w-full cursor-pointer accent-primary" })] }));
++    return (_jsxs("div", { className: "min-w-0 space-y-1", children: [_jsxs("div", { className: "flex items-center justify-between gap-2 text-xs", children: [_jsx("span", { className: "font-medium text-foreground/90", children: label || fieldId }), _jsxs("span", { className: "font-mono text-primary", children: [val, unit] })] }), _jsx("input", { type: "range", "aria-label": label || fieldId, "aria-valuetext": unit ? String(val) + unit : undefined, min: min, max: max, step: step, value: val, onChange: (e) => runtime.setField(fieldId, Number(e.target.value)), className: "h-1.5 w-full cursor-pointer accent-primary" })] }));
+ }
+ export function InputComp({ id: elId, props, runtime }) {
+@@ -84,7 +84,7 @@ export function InputComp({ id: elId, props, runtime }) {
+         value: val,
+         placeholder,
+-        className: 'block w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground aria-invalid:border-destructive focus:border-primary focus:ring-2 focus:ring-ring/20 motion-safe:transition-colors',
++        className: 'block w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-genui-caption aria-invalid:border-destructive focus:border-primary focus:ring-2 focus:ring-ring/20 motion-safe:transition-colors',
+     };
+-    return (_jsxs("div", { className: "min-w-0 space-y-1.5 wrap-anywhere", children: [label && _jsxs("label", { htmlFor: inputId, className: "block text-xs font-medium text-foreground", children: [label, props.required === true && '（必填）'] }), multiline ? (_jsx("textarea", { ...attributes, rows: 3, onChange: e => runtime.setField(fieldId, e.target.value) })) : (_jsx("input", { ...attributes, type: "text", onChange: e => runtime.setField(fieldId, e.target.value) })), description && _jsx("p", { id: inputId + '-hint', className: "text-xs leading-relaxed text-muted-foreground", children: description }), feedback.error] }));
++    return (_jsxs("div", { className: "min-w-0 space-y-1.5 wrap-anywhere", children: [label && _jsxs("label", { htmlFor: inputId, className: "block text-xs font-medium text-foreground", children: [label, props.required === true && '（必填）'] }), multiline ? (_jsx("textarea", { ...attributes, rows: 3, onChange: e => runtime.setField(fieldId, e.target.value) })) : (_jsx("input", { ...attributes, type: "text", onChange: e => runtime.setField(fieldId, e.target.value) })), description && _jsx("p", { id: inputId + '-hint', className: "text-xs leading-relaxed text-genui-caption", children: description }), feedback.error] }));
+ }
+ export function ChecklistComp({ id: elId, props, runtime }) {
+@@ -108,11 +108,11 @@ export function ChecklistComp({ id: elId, props, runtime }) {
+     const feedback = useFieldFeedback(choiceError(props, selected.map(item => item.id), items.length, true));
+     const progressPct = items.length > 0 ? Math.round((checkedCount / items.length) * 100) : 0;
+-    return (_jsxs("div", { className: "min-w-0 space-y-1.5", "data-testid": "gen-ui-checklist", role: "group", "aria-label": label || fieldId, ...feedback.attributes, children: [label || (showProgress && items.length > 0) ? (_jsxs("div", { className: "space-y-1", children: [_jsxs("div", { className: "flex items-center justify-between gap-2 text-[11px]", children: [_jsxs("span", { className: "font-medium text-foreground/90", children: [label || '进度', props.required === true && '（必选）'] }), _jsxs("span", { className: "font-mono text-[10px] tabular-nums text-muted-foreground", children: [checkedCount, " / ", items.length] })] }), showProgress && items.length > 0 ? (_jsx("div", { className: "h-1 w-full overflow-hidden rounded-full bg-muted", role: "progressbar", "aria-label": label ? label + '进度' : '清单进度', "aria-valuenow": checkedCount, "aria-valuemin": 0, "aria-valuemax": items.length, "data-testid": "gen-ui-checklist-progress", children: _jsx("div", { className: "h-full rounded-full bg-primary transition-all duration-200 motion-reduce:transition-none", style: { width: `${progressPct}%` } }) })) : null] })) : null, _jsx("div", { className: "space-y-1", children: items.map((item) => {
++    return (_jsxs("div", { className: "min-w-0 space-y-1.5", "data-testid": "gen-ui-checklist", role: "group", "aria-label": label || fieldId, ...feedback.attributes, children: [label || (showProgress && items.length > 0) ? (_jsxs("div", { className: "space-y-1", children: [_jsxs("div", { className: "flex items-center justify-between gap-2 text-xs", children: [_jsxs("span", { className: "font-medium text-foreground/90", children: [label || '进度', props.required === true && '（必选）'] }), _jsxs("span", { className: "font-mono text-xs tabular-nums text-genui-caption", children: [checkedCount, " / ", items.length] })] }), showProgress && items.length > 0 ? (_jsx("div", { className: "h-1 w-full overflow-hidden rounded-full bg-muted", role: "progressbar", "aria-label": label ? label + '进度' : '清单进度', "aria-valuenow": checkedCount, "aria-valuemin": 0, "aria-valuemax": items.length, "data-testid": "gen-ui-checklist-progress", children: _jsx("div", { className: "h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-200", style: { width: `${progressPct}%` } }) })) : null] })) : null, _jsx("div", { className: "space-y-1", children: items.map((item) => {
+                     const isChecked = checked.includes(item.id);
+-                    return (_jsxs("label", { className: cn('flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-xs transition-colors', isChecked && !useStrike ? 'bg-primary/8 ring-1 ring-primary/25' : 'hover:bg-muted/40'), children: [_jsx("input", { type: "checkbox", checked: isChecked, onChange: () => toggle(item.id), className: "mt-0.5 size-3.5 shrink-0 accent-primary" }), _jsxs("span", { className: "min-w-0 flex-1", children: [_jsx("span", { className: cn('block transition-colors', isChecked
++                    return (_jsxs("label", { className: cn('flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-xs motion-safe:transition-colors', isChecked && !useStrike ? 'bg-primary/8 ring-1 ring-primary/25' : 'hover:bg-muted/40'), children: [_jsx("input", { type: "checkbox", checked: isChecked, onChange: () => toggle(item.id), className: "mt-0.5 size-3.5 shrink-0 accent-primary" }), _jsxs("span", { className: "min-w-0 flex-1", children: [_jsx("span", { className: cn('block motion-safe:transition-colors', isChecked
+                                             ? useStrike
+-                                                ? 'line-through text-muted-foreground'
++                                                ? 'line-through text-genui-caption'
+                                                 : 'font-medium text-foreground'
+-                                            : 'text-foreground/90'), children: item.label }), item.note ? _jsx("span", { className: "mt-0.5 block text-xs text-muted-foreground wrap-anywhere", children: item.note }) : null] })] }, item.id));
++                                            : 'text-foreground/90'), children: item.label }), item.note ? _jsx("span", { className: "mt-0.5 block text-xs text-genui-caption wrap-anywhere", children: item.note }) : null] })] }, item.id));
+                 }) }), feedback.error] }));
+ }
+@@ -229,5 +229,5 @@ export function ButtonComp({ id, props, runtime }) {
+             ? plan && !plan.ok ? plan.message : '当前视图仅展示'
+             : label;
+-    return (_jsxs(Button, { type: "button", size: "sm", variant: variant, disabled: isDisabled, "aria-busy": isBusy || undefined, "data-testid": "gen-ui-button", "data-action": action, title: titleText, onClick: handleClick, className: "h-7 gap-1 px-2.5 text-[11px]", children: [isBusy ? (_jsx(Loader2, { className: "size-3 animate-spin motion-reduce:animate-none" })) : isThisSubmitted || feedback ? (_jsx(Check, { className: "size-3 text-emerald-500" })) : isToolAction ? (_jsx(Wrench, { className: "size-3" })) : isSubmitAction ? (_jsx(Send, { className: "size-3" })) : action === 'copy' ? (_jsx(Copy, { className: "size-3" })) : action === 'reset' ? (_jsx(RotateCcw, { className: "size-3" })) : null, _jsx("span", { children: isThisCallingTool
++    return (_jsxs(Button, { type: "button", size: "sm", variant: variant, disabled: isDisabled, "aria-busy": isBusy || undefined, "data-testid": "gen-ui-button", "data-action": action, title: titleText, onClick: handleClick, className: "h-8 gap-1 px-3 text-xs", children: [isBusy ? (_jsx(Loader2, { className: "size-3 animate-spin motion-reduce:animate-none" })) : isThisSubmitted || feedback ? (_jsx(Check, { className: "size-3 text-genui-positive" })) : isToolAction ? (_jsx(Wrench, { className: "size-3" })) : isSubmitAction ? (_jsx(Send, { className: "size-3" })) : action === 'copy' ? (_jsx(Copy, { className: "size-3" })) : action === 'reset' ? (_jsx(RotateCcw, { className: "size-3" })) : null, _jsx("span", { children: isThisCallingTool
+                     ? '执行中…'
+                     : isThisSubmitting
+@@ -270,5 +270,5 @@ export function ActionChipsComp({ id, props, runtime }) {
+     const currentVal = stateKey ? str(runtime.state[stateKey]) : '';
+     const isPromptMode = !stateKey;
+-    return (_jsxs("div", { className: "min-w-0 space-y-1.5", "data-testid": "gen-ui-action-chips", children: [label ? (_jsx("p", { className: "text-[11px] font-medium text-muted-foreground", children: label })) : null, _jsx("div", { className: "flex flex-wrap items-center gap-1.5", children: items.map((item, idx) => {
++    return (_jsxs("div", { className: "min-w-0 space-y-1.5", "data-testid": "gen-ui-action-chips", children: [label ? (_jsx("p", { className: "text-xs font-medium text-genui-caption", children: label })) : null, _jsx("div", { className: "flex flex-wrap items-center gap-1.5", children: items.map((item, idx) => {
+                     const chipId = `${id}-chip-${idx}`;
+                     const active = !isPromptMode && currentVal === item.value;
+@@ -283,9 +283,9 @@ export function ActionChipsComp({ id, props, runtime }) {
+                             }
+                             runtime.submit({ prompt: item.prompt }, item.label, chipId);
+-                        }, className: cn('inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50', active
+-                            ? 'border-primary/50 bg-primary/10 text-primary'
++                        }, className: cn('inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium leading-tight motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50', active
++                            ? 'border-primary/50 bg-genui-selected font-semibold text-foreground'
+                             : item.tone === 'primary'
+-                                ? 'border-primary/35 bg-primary/5 text-primary hover:bg-primary/10'
+-                                : 'border-border/60 bg-background/80 text-foreground/90 hover:border-primary/40 hover:bg-primary/5 hover:text-primary'), children: [_jsx("span", { children: item.label }), item.badge ? (_jsx("span", { className: "rounded-full bg-muted/80 px-1.5 py-px text-[10px] font-normal text-muted-foreground", children: item.badge })) : null, isPromptMode ? (isThisSubmitting ? (_jsx(Loader2, { className: "size-3 shrink-0 animate-spin motion-reduce:animate-none" })) : (_jsx(ArrowUpRight, { className: "size-3 shrink-0 opacity-60" }))) : null] }, item.key));
++                                ? 'border-primary/35 bg-genui-selected text-foreground hover:border-primary'
++                                : 'border-border/60 bg-background/80 text-foreground/90 hover:border-primary/40 hover:bg-primary/5 hover:text-genui-accent'), children: [_jsx("span", { children: item.label }), item.badge ? (_jsx("span", { className: "rounded-full bg-muted/80 px-1.5 py-px text-xs font-normal text-genui-caption", children: item.badge })) : null, isPromptMode ? (isThisSubmitting ? (_jsx(Loader2, { className: "size-3 shrink-0 animate-spin motion-reduce:animate-none" })) : (_jsx(ArrowUpRight, { className: "size-3 shrink-0 opacity-60" }))) : null] }, item.key));
+                 }) })] }));
+ }
+diff --git a/dist/gen-ui/gen-ui-layout-components.js b/dist/gen-ui/gen-ui-layout-components.js
+index d4bc2cdb..8f64ced9 100644
+--- a/dist/gen-ui/gen-ui-layout-components.js
++++ b/dist/gen-ui/gen-ui-layout-components.js
+@@ -5,5 +5,5 @@ import { Button } from '../primitives/button.js';
+ import { moveSelection } from './group-navigation.js';
+ import { cn } from '../primitives/cn.js';
+-import { gapClass, num, rStr, renderGenUiRichText, str } from './gen-ui-helpers.js';
++import { gapClass, toneSurface, num, rStr, renderGenUiRichText, str } from './gen-ui-helpers.js';
+ // @starting-style only affects inserted children. Existing rows keep their position.
+ const streamEntry = 'motion-safe:*:starting:opacity-0 motion-safe:*:transition-opacity motion-safe:*:duration-200';
+@@ -51,18 +51,4 @@ export function GridComp({ id, props, children, childNodes, runtime }) {
+     return (_jsx("div", { className: "@container w-full min-w-0", children: _jsx("div", { className: cn('grid min-w-0', colClass, gapClass(props.gap), runtime.streaming && streamEntry), children: children }) }));
+ }
+-function cardToneClass(tone) {
+-    switch (tone) {
+-        case 'primary':
+-            return 'border-primary/30 bg-primary/[0.04]';
+-        case 'success':
+-            return 'border-emerald-500/30 bg-emerald-500/[0.04]';
+-        case 'warning':
+-            return 'border-amber-500/30 bg-amber-500/[0.04]';
+-        case 'danger':
+-            return 'border-destructive/30 bg-destructive/[0.04]';
+-        default:
+-            return 'border-border/60 bg-card/70';
+-    }
+-}
+ export function CardComp({ props, children, runtime }) {
+     const scope = runtime.resolvedState;
+@@ -77,5 +63,5 @@ export function CardComp({ props, children, runtime }) {
+     const [detailOpen, setDetailOpen] = useState(props.defaultOpen === true);
+     const hasHeader = Boolean(eyebrow || title || description || tags.length > 0);
+-    return (_jsxs("div", { className: cn('@container min-w-0 rounded-xl border p-3 wrap-anywhere @lg:p-4', cardToneClass(tone)), "data-testid": "gen-ui-card-block", children: [eyebrow ? (_jsx("p", { className: "text-[10px] font-medium uppercase tracking-wider text-muted-foreground", children: eyebrow })) : null, title ? (_jsx("p", { className: cn('text-sm font-semibold tracking-tight text-foreground', eyebrow && 'mt-0.5'), children: title })) : null, description ? (_jsx("p", { className: "mt-1 text-xs leading-relaxed text-muted-foreground", children: description })) : null, tags.length > 0 ? (_jsx("div", { className: "mt-2 flex flex-wrap gap-1", children: tags.map((tag, idx) => (_jsx("span", { className: "rounded-full border border-border/50 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground", children: tag }, `${tag}-${idx}`))) })) : null, detail ? (_jsxs("div", { className: cn(hasHeader ? 'mt-2 border-t border-border/40 pt-1.5' : ''), children: [_jsxs("button", { type: "button", "aria-expanded": detailOpen, onClick: () => setDetailOpen((v) => !v), "data-testid": "gen-ui-card-detail-toggle", className: "inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-primary/90 hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", children: [_jsx(ChevronDown, { className: cn('size-3 transition-transform motion-reduce:transition-none', !detailOpen && '-rotate-90') }), _jsx("span", { children: detailOpen ? '收起详情' : '展开详情' })] }), detailOpen ? (_jsx("div", { "data-testid": "gen-ui-card-detail", className: "mt-1.5 space-y-1 break-words text-[11px] leading-relaxed text-foreground/90 [overflow-wrap:anywhere]", children: renderGenUiRichText(detail) })) : null] })) : null, children ? _jsx("div", { className: cn(hasHeader || detail ? 'mt-2.5' : '', 'min-w-0 space-y-2'), children: children }) : null] }));
++    return (_jsxs("div", { className: cn('@container min-w-0 rounded-xl border p-3 wrap-anywhere @lg:p-4', toneSurface(tone)), "data-testid": "gen-ui-card-block", children: [eyebrow ? (_jsx("p", { className: "text-xs font-medium uppercase tracking-wider text-genui-caption", children: eyebrow })) : null, title ? (_jsx("p", { className: cn('text-balance text-base font-semibold tracking-tight text-foreground', eyebrow && 'mt-1'), children: title })) : null, description ? (_jsx("p", { className: "mt-1 text-sm leading-relaxed text-genui-caption", children: description })) : null, tags.length > 0 ? (_jsx("div", { className: "mt-2 flex flex-wrap gap-1", children: tags.map((tag, idx) => (_jsx("span", { className: "rounded-full border border-border/50 bg-muted/50 px-1.5 py-0.5 text-xs text-genui-caption", children: tag }, `${tag}-${idx}`))) })) : null, detail ? (_jsxs("div", { className: cn(hasHeader ? 'mt-2 border-t border-border/40 pt-1.5' : ''), children: [_jsxs("button", { type: "button", "aria-expanded": detailOpen, onClick: () => setDetailOpen((v) => !v), "data-testid": "gen-ui-card-detail-toggle", className: "inline-flex min-h-8 cursor-pointer items-center gap-1 text-xs font-medium text-foreground hover:text-genui-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", children: [_jsx(ChevronDown, { className: cn('size-3 motion-safe:transition-transform', !detailOpen && '-rotate-90') }), _jsx("span", { children: detailOpen ? '收起详情' : '展开详情' })] }), detailOpen ? (_jsx("div", { "data-testid": "gen-ui-card-detail", className: "mt-1.5 space-y-2 text-sm leading-relaxed text-foreground wrap-anywhere", children: renderGenUiRichText(detail) })) : null] })) : null, children ? _jsx("div", { className: cn(hasHeader || detail ? 'mt-4' : '', 'min-w-0 space-y-3'), children: children }) : null] }));
+ }
+ export function TabsComp({ props, childNodes, runtime }) {
+@@ -105,6 +91,6 @@ export function TabsComp({ props, childNodes, runtime }) {
+                                 runtime.setField(fieldId, tab.id);
+                         }, className: cn('min-h-9 max-w-full cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium wrap-anywhere motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring', active
+-                            ? 'bg-primary text-primary-foreground shadow-2xs'
+-                            : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'), children: tab.label }, tab.id));
++                            ? 'bg-genui-accent text-primary-foreground shadow-2xs'
++                            : 'text-genui-caption hover:bg-muted/60 hover:text-foreground'), children: tab.label }, tab.id));
+                 }) }), _jsx("div", { className: "min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-ring", role: "tabpanel", id: groupId + '-panel', tabIndex: 0, "aria-labelledby": groupId + '-tab-' + safeIdx, children: childNodes?.[safeIdx] ?? null })] }));
+ }
+@@ -113,5 +99,5 @@ export function SeparatorComp({ props }) {
+     if (!label)
+         return _jsx("hr", { className: "border-border/50" });
+-    return (_jsxs("div", { className: "flex items-center gap-2 py-0.5", children: [_jsx("div", { className: "h-px flex-1 bg-border/50" }), _jsx("span", { className: "text-[10px] font-medium text-muted-foreground", children: label }), _jsx("div", { className: "h-px flex-1 bg-border/50" })] }));
++    return (_jsxs("div", { className: "flex items-center gap-2 py-0.5", children: [_jsx("div", { className: "h-px flex-1 bg-border/50" }), _jsx("span", { className: "text-xs font-medium text-genui-caption", children: label }), _jsx("div", { className: "h-px flex-1 bg-border/50" })] }));
+ }
+ export function AccordionComp({ props, childNodes, runtime }) {
+@@ -147,5 +133,5 @@ export function AccordionComp({ props, childNodes, runtime }) {
+             const open = openKeys.includes(key);
+             const panelId = groupId + '-panel-' + idx;
+-            return (_jsxs("div", { className: "min-w-0", children: [_jsxs("button", { type: "button", "aria-expanded": open, "aria-controls": panelId, onClick: () => toggle(key), className: "flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", children: [_jsxs("div", { className: "min-w-0 flex-1", children: [_jsxs("div", { className: "flex items-center gap-1.5", children: [_jsx("span", { className: "wrap-anywhere text-xs font-medium text-foreground", children: title }), badge ? (_jsx("span", { className: "shrink-0 rounded-full border border-border/60 bg-muted/50 px-1.5 py-0.25 text-[10px] font-medium text-muted-foreground", children: badge })) : null] }), subtitle ? _jsx("p", { className: "mt-0.5 text-xs text-muted-foreground wrap-anywhere", children: subtitle }) : null] }), _jsx(ChevronDown, { className: cn('size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform', open ? 'rotate-180' : '') })] }), _jsx("div", { id: panelId, hidden: !open, children: open && (_jsxs("div", { className: "space-y-2 border-t border-border/40 bg-background/40 px-3 py-2.5 text-xs leading-relaxed text-foreground/90", children: [content ? _jsx("div", { className: "space-y-1 break-words [overflow-wrap:anywhere]", children: renderGenUiRichText(content) }) : null, child ?? null] })) })] }, key));
++            return (_jsxs("div", { className: "min-w-0", children: [_jsxs("button", { type: "button", "aria-expanded": open, "aria-controls": panelId, onClick: () => toggle(key), className: "flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left motion-safe:transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", children: [_jsxs("div", { className: "min-w-0 flex-1", children: [_jsxs("div", { className: "flex items-center gap-1.5", children: [_jsx("span", { className: "wrap-anywhere text-sm font-medium text-foreground", children: title }), badge ? (_jsx("span", { className: "shrink-0 rounded-full border border-border/60 bg-muted/50 px-1.5 py-0.25 text-xs font-medium text-genui-caption", children: badge })) : null] }), subtitle ? _jsx("p", { className: "mt-0.5 text-xs text-genui-caption wrap-anywhere", children: subtitle }) : null] }), _jsx(ChevronDown, { className: cn('size-3.5 shrink-0 text-genui-caption motion-safe:transition-transform', open ? 'rotate-180' : '') })] }), _jsx("div", { id: panelId, hidden: !open, children: open && (_jsxs("div", { className: "space-y-2 border-t border-border/40 bg-background/40 px-3 py-2.5 text-xs leading-relaxed text-foreground/90", children: [content ? _jsx("div", { className: "space-y-1 break-words [overflow-wrap:anywhere]", children: renderGenUiRichText(content) }) : null, child ?? null] })) })] }, key));
+         }) }));
+ }
+@@ -174,15 +160,13 @@ export function StepperComp({ id: elId, props, childNodes, runtime }) {
+     const stepDesc = rStr(current.description ?? current.content, scope);
+     const child = childNodes?.[activeIdx];
+-    return (_jsxs("div", { className: "min-w-0 space-y-2.5 rounded-xl border border-border/60 bg-card/60 p-3", "data-testid": "gen-ui-stepper", children: [_jsx("div", { className: "flex flex-wrap items-center gap-1.5 border-b border-border/45 pb-2.5", role: "tablist", "aria-label": str(props.label) || '步骤', children: rawSteps.map((st, idx) => {
++    return (_jsxs("div", { className: "min-w-0 @container/steps overflow-hidden rounded-xl border border-border bg-card text-card-foreground", "data-testid": "gen-ui-stepper", children: [_jsx("div", { className: "flex flex-wrap items-center gap-x-1 gap-y-2 bg-muted px-3 py-2 @lg/steps:gap-x-3 @lg/steps:px-4", role: "tablist", "aria-label": str(props.label) || '步骤', children: rawSteps.map((st, idx) => {
+                     const obj = (st ?? {});
+                     const title = rStr(obj.title, scope, `${idx + 1}`);
+                     const isCurrent = idx === activeIdx;
+                     const isDone = idx < activeIdx;
+-                    return (_jsxs("button", { type: "button", role: "tab", id: groupId + '-step-' + idx, tabIndex: isCurrent ? 0 : -1, "aria-controls": groupId + '-panel', onKeyDown: moveSelection, "aria-selected": isCurrent, onClick: () => goTo(idx), className: cn('inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-2xl border px-2.5 py-1 text-xs font-medium motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring', isCurrent
+-                            ? 'border-primary/60 bg-primary text-primary-foreground shadow-2xs'
+-                            : isDone
+-                                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+-                                : 'border-border/50 bg-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground'), children: [_jsx("span", { className: "font-mono text-[10px] tabular-nums", children: idx + 1 }), _jsx("span", { className: "min-w-0 max-w-[12rem] wrap-anywhere", children: title })] }, str(obj.id, String(idx))));
+-                }) }), _jsxs("div", { id: groupId + '-panel', role: "tabpanel", tabIndex: 0, "aria-labelledby": groupId + '-step-' + activeIdx, className: "min-w-0 space-y-1.5 rounded-md px-0.5 wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring", children: [_jsxs("div", { className: "flex items-center justify-between gap-2", children: [_jsxs("div", { className: "min-w-0", children: [_jsx("p", { className: "text-xs font-semibold text-foreground", children: stepTitle }), stepSubtitle ? _jsx("p", { className: "text-[11px] text-muted-foreground", children: stepSubtitle }) : null] }), stepBadge ? (_jsx("span", { className: "shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary", children: stepBadge })) : null] }), stepDesc ? (_jsx("div", { className: "space-y-1 break-words text-xs leading-relaxed text-foreground/90 [overflow-wrap:anywhere]", children: renderGenUiRichText(stepDesc) })) : null, child ?? null] }), _jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2", children: [_jsxs("span", { className: "font-mono text-[10px] tabular-nums text-muted-foreground", children: ["\u6B65\u9AA4 ", activeIdx + 1, " / ", rawSteps.length] }), _jsxs("div", { className: "flex items-center gap-1.5", children: [_jsxs(Button, { type: "button", size: "sm", variant: "outline", disabled: activeIdx <= 0, onClick: () => goTo(activeIdx - 1), className: "h-6 gap-1 px-2 text-[11px]", children: [_jsx(ChevronLeft, { className: "size-3" }), _jsx("span", { children: "\u4E0A\u4E00\u6B65" })] }), _jsxs(Button, { type: "button", size: "sm", variant: activeIdx >= maxIdx ? 'outline' : 'default', disabled: activeIdx >= maxIdx, onClick: () => goTo(activeIdx + 1), className: "h-6 gap-1 px-2 text-[11px]", children: [_jsx("span", { children: "\u4E0B\u4E00\u6B65" }), _jsx(ChevronRight, { className: "size-3" })] })] })] })] }));
++                    return (_jsxs("button", { type: "button", role: "tab", id: groupId + '-step-' + idx, tabIndex: isCurrent ? 0 : -1, "aria-controls": groupId + '-panel', onKeyDown: moveSelection, "aria-selected": isCurrent, onClick: () => goTo(idx), className: cn('flex min-h-9 min-w-9 max-w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-1 text-xs font-medium motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-ring', isCurrent ? 'text-foreground' : 'text-genui-caption hover:bg-card'), title: title, children: [_jsx("span", { className: cn('grid size-7 shrink-0 place-items-center rounded-full font-semibold tabular-nums', isCurrent ? 'bg-foreground text-background' : isDone
++                                    ? 'border border-genui-positive bg-genui-positive-surface text-foreground'
++                                    : 'border border-border bg-card text-genui-caption'), children: idx + 1 }), _jsx("span", { className: cn('min-w-0 max-w-40 wrap-anywhere @max-sm/steps:sr-only', isCurrent && 'font-semibold'), children: title })] }, str(obj.id, String(idx))));
++                }) }), _jsxs("div", { id: groupId + '-panel', role: "tabpanel", tabIndex: 0, "aria-labelledby": groupId + '-step-' + activeIdx, className: "min-w-0 space-y-3 p-3 wrap-anywhere focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring @sm/steps:p-4", children: [_jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-2", children: [_jsxs("div", { className: "min-w-0", children: [_jsx("p", { className: "text-base font-semibold tracking-tight text-balance text-foreground", children: stepTitle }), stepSubtitle ? _jsx("p", { className: "mt-1 text-xs text-genui-caption", children: stepSubtitle }) : null] }), stepBadge ? (_jsx("span", { className: "max-w-full rounded-md bg-genui-selected px-2 py-1 text-xs font-medium text-foreground", children: stepBadge })) : null] }), stepDesc ? (_jsx("div", { className: "max-w-prose space-y-2 text-sm leading-relaxed text-card-foreground", children: renderGenUiRichText(stepDesc) })) : null, child ?? null] }), _jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 @sm/steps:px-4", children: [_jsxs("span", { className: "text-xs tabular-nums text-genui-caption", children: ["\u6B65\u9AA4 ", activeIdx + 1, " / ", rawSteps.length] }), _jsxs("div", { className: "flex items-center gap-1.5", children: [_jsxs(Button, { type: "button", size: "sm", variant: "outline", disabled: activeIdx <= 0, onClick: () => goTo(activeIdx - 1), className: "h-8 gap-1 px-2 text-xs", children: [_jsx(ChevronLeft, { className: "size-3" }), _jsx("span", { className: "@max-xs/steps:sr-only", children: "\u4E0A\u4E00\u6B65" })] }), _jsxs(Button, { type: "button", size: "sm", variant: activeIdx >= maxIdx ? 'outline' : 'default', disabled: activeIdx >= maxIdx, onClick: () => goTo(activeIdx + 1), className: cn('h-8 gap-1 px-2 text-xs', activeIdx < maxIdx && 'bg-genui-accent hover:bg-genui-accent'), children: [_jsx("span", { className: "@max-xs/steps:sr-only", children: "\u4E0B\u4E00\u6B65" }), _jsx(ChevronRight, { className: "size-3" })] })] })] })] }));
+ }
+ //# sourceMappingURL=gen-ui-layout-components.js.map
+\ No newline at end of file
+diff --git a/dist/gen-ui/gen-ui-rich-components.js b/dist/gen-ui/gen-ui-rich-components.js
+index 9fa54e8d..9496ce5a 100644
+--- a/dist/gen-ui/gen-ui-rich-components.js
++++ b/dist/gen-ui/gen-ui-rich-components.js
+@@ -6,35 +6,5 @@ import { Button } from '../primitives/button.js';
+ import { moveSelection } from './group-navigation.js';
+ import { cn } from '../primitives/cn.js';
+-import { renderGenUiRichText, renderInlineFormattedText, rStr, str } from './gen-ui-helpers.js';
+-function toneCardClass(tone) {
+-    switch (tone) {
+-        case 'primary':
+-        case 'info':
+-            return 'border-primary/30 bg-primary/5';
+-        case 'success':
+-            return 'border-emerald-500/30 bg-emerald-500/5';
+-        case 'warning':
+-            return 'border-amber-500/30 bg-amber-500/5';
+-        case 'danger':
+-            return 'border-destructive/30 bg-destructive/5';
+-        default:
+-            return 'border-border/60 bg-card/60';
+-    }
+-}
+-function toneBadgeClass(tone) {
+-    switch (tone) {
+-        case 'primary':
+-        case 'info':
+-            return 'bg-primary/12 text-primary';
+-        case 'success':
+-            return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+-        case 'warning':
+-            return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+-        case 'danger':
+-            return 'bg-destructive/15 text-destructive';
+-        default:
+-            return 'bg-muted text-muted-foreground';
+-    }
+-}
++import { renderGenUiRichText, renderInlineFormattedText, rStr, str, toneSurface } from './gen-ui-helpers.js';
+ /**
+  * KaTeX 数学/算法公式组件：支持 {{expr}} 实时插值联动，trust: false 防止 XSS。
+@@ -63,5 +33,5 @@ export function MathComp({ props, runtime }) {
+     if (!rawContent)
+         return null;
+-    return (_jsxs("div", { className: cn('min-w-0 rounded-lg border border-border/60 bg-card/60 px-3 py-2.5', !display && 'inline-flex flex-wrap items-center gap-2 py-1.5'), "data-testid": "gen-ui-math", children: [label ? _jsx("p", { className: "mb-1 text-[11px] font-medium text-muted-foreground", children: renderInlineFormattedText(label) }) : null, html ? (_jsx("div", { className: cn('overflow-x-auto text-foreground', display ? 'py-0.5 text-center' : 'inline-block'), dangerouslySetInnerHTML: { __html: html } })) : (_jsx("code", { className: "block overflow-x-auto font-mono text-xs text-foreground/90", children: rawContent })), caption ? _jsx("p", { className: "mt-1 text-center text-[10px] text-muted-foreground", children: renderInlineFormattedText(caption) }) : null] }));
++    return (_jsxs("div", { className: cn('min-w-0 rounded-lg border border-border/60 bg-card/60 px-3 py-2.5', !display && 'inline-flex flex-wrap items-center gap-2 py-1.5'), "data-testid": "gen-ui-math", children: [label ? _jsx("p", { className: "mb-1 text-xs font-medium text-genui-caption", children: renderInlineFormattedText(label) }) : null, html ? (_jsx("div", { className: cn('overflow-x-auto text-foreground', display ? 'py-0.5 text-center' : 'inline-block'), dangerouslySetInnerHTML: { __html: html } })) : (_jsx("code", { className: "block overflow-x-auto font-mono text-xs text-foreground/90", children: rawContent })), caption ? _jsx("p", { className: "mt-1 text-center text-xs text-genui-caption", children: renderInlineFormattedText(caption) }) : null] }));
+ }
+ /**
+@@ -79,6 +49,6 @@ export function CompareComp({ props, runtime }) {
+     const rightLabel = rStr(props.rightLabel ?? props.afterLabel, scope, '方案 B');
+     if (rawColumns.length > 0) {
+-        const colCls = rawColumns.length >= 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
+-        return (_jsx("div", { className: cn('grid min-w-0 gap-2', colCls), "data-testid": "gen-ui-compare", children: rawColumns.map((col, idx) => {
++        const colCls = rawColumns.length >= 3 ? '@3xl:grid-cols-3' : '@lg:grid-cols-2';
++        return (_jsx("div", { className: cn('grid min-w-0 grid-cols-1 gap-3 wrap-anywhere', colCls), "data-testid": "gen-ui-compare", children: rawColumns.map((col, idx) => {
+                 const tone = str(col.tone, idx === 0 ? 'neutral' : 'primary');
+                 const title = rStr(col.title ?? col.label, scope, `选项 ${idx + 1}`);
+@@ -90,16 +60,17 @@ export function CompareComp({ props, runtime }) {
+                         ? col.items.map((p) => rStr(p, scope)).filter(Boolean)
+                         : [];
+-                return (_jsxs("div", { className: cn('min-w-0 rounded-lg border p-2.5 space-y-1.5', toneCardClass(tone)), children: [_jsxs("div", { className: "flex items-center justify-between gap-2", children: [_jsx("p", { className: "text-xs font-semibold text-foreground", children: renderInlineFormattedText(title) }), badge ? (_jsx("span", { className: cn('shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium', toneBadgeClass(tone)), children: badge })) : null] }), summary ? _jsx("div", { className: "text-[11px] leading-relaxed text-muted-foreground", children: renderGenUiRichText(summary) }) : null, points.length > 0 ? (_jsx("ul", { className: "list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-foreground/90", children: points.map((pt, pi) => (_jsx("li", { className: "break-words [overflow-wrap:anywhere]", children: renderInlineFormattedText(pt) }, pi))) })) : null] }, idx));
++                return (_jsxs("div", { className: cn('min-w-0 rounded-xl border p-4 space-y-2', toneSurface(tone)), children: [_jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-2", children: [_jsx("p", { className: "text-sm font-semibold text-foreground", children: renderInlineFormattedText(title) }), badge ? (_jsx("span", { className: cn('rounded-md border px-2 py-0.5 text-xs font-medium text-foreground', toneSurface(tone)), children: badge })) : null] }), summary ? _jsx("div", { className: "text-xs leading-relaxed text-genui-caption", children: renderGenUiRichText(summary) }) : null, points.length > 0 ? (_jsx("ul", { className: "list-disc space-y-1 pl-4 text-sm leading-relaxed text-foreground marker:text-primary", children: points.map((pt, pi) => (_jsx("li", { className: "break-words [overflow-wrap:anywhere]", children: renderInlineFormattedText(pt) }, pi))) })) : null] }, idx));
+             }) }));
+     }
+     if (rawItems.length === 0)
+         return null;
+-    return (_jsxs("div", { className: "min-w-0 overflow-hidden rounded-lg border border-border/60 bg-card/60", "data-testid": "gen-ui-compare", children: [_jsxs("div", { className: "grid grid-cols-[minmax(72px,0.85fr)_1fr_1fr] border-b border-border/50 bg-muted/40 text-[11px] font-semibold text-foreground/90", children: [_jsx("div", { className: "px-2.5 py-1.5", children: "\u7EF4\u5EA6" }), _jsx("div", { className: "border-l border-border/40 px-2.5 py-1.5", children: renderInlineFormattedText(leftLabel) }), _jsx("div", { className: "border-l border-border/40 px-2.5 py-1.5", children: renderInlineFormattedText(rightLabel) })] }), _jsx("div", { className: "divide-y divide-border/35 text-[11px]", children: rawItems.map((item, idx) => {
++    return (_jsxs("div", { className: "@container/compare min-w-0 overflow-hidden rounded-xl border border-border bg-card text-sm leading-relaxed text-card-foreground wrap-anywhere", "data-testid": "gen-ui-compare", children: [_jsxs("div", { className: "hidden grid-cols-3 gap-3 bg-muted px-3 py-2 text-xs font-medium @sm/compare:grid", children: [_jsx("span", { children: "\u7EF4\u5EA6" }), _jsx("span", { children: renderInlineFormattedText(leftLabel) }), _jsx("span", { children: renderInlineFormattedText(rightLabel) })] }), _jsx("div", { className: "divide-y divide-border", children: rawItems.map((item, idx) => {
+                     const aspect = rStr(item.aspect ?? item.label ?? item.key, scope, `#${idx + 1}`);
+-                    const left = rStr(item.left ?? item.before, scope, '—');
+-                    const right = rStr(item.right ?? item.after, scope, '—');
+-                    const highlight = str(item.highlight);
+                     const note = rStr(item.note, scope);
+-                    return (_jsxs("div", { className: "min-w-0", children: [_jsxs("div", { className: "grid grid-cols-[minmax(72px,0.85fr)_1fr_1fr]", children: [_jsx("div", { className: "px-2.5 py-2 font-medium text-foreground/90 break-words", children: renderInlineFormattedText(aspect) }), _jsx("div", { className: cn('border-l border-border/35 px-2.5 py-2 break-words', highlight === 'left' ? 'bg-emerald-500/8 text-foreground' : 'text-foreground/85'), children: renderInlineFormattedText(left) }), _jsx("div", { className: cn('border-l border-border/35 px-2.5 py-2 break-words', highlight === 'right' ? 'bg-emerald-500/8 text-foreground' : 'text-foreground/85'), children: renderInlineFormattedText(right) })] }), note ? (_jsx("div", { className: "border-t border-border/25 bg-muted/20 px-2.5 py-1 text-[10px] text-muted-foreground", children: renderInlineFormattedText(note) })) : null] }, idx));
++                    return (_jsxs("div", { className: "grid grid-cols-1 gap-2 px-3 py-3 @sm/compare:grid-cols-3 @sm/compare:gap-3", children: [_jsx("div", { className: "font-semibold", children: renderInlineFormattedText(aspect) }), ['left', 'right'].map(side => {
++                                const left = side === 'left';
++                                const value = rStr(item[side] ?? (left ? item.before : item.after), scope, '—');
++                                return (_jsxs("div", { className: "min-w-0 @max-sm/compare:flex @max-sm/compare:items-baseline @max-sm/compare:gap-3", children: [_jsx("div", { className: "w-1/3 shrink-0 text-xs font-medium text-genui-caption @sm/compare:hidden", children: renderInlineFormattedText(left ? leftLabel : rightLabel) }), _jsx("span", { className: cn(item.highlight === side && 'box-decoration-clone rounded-sm border-s-2 border-primary bg-genui-selected px-1.5 font-semibold'), children: renderInlineFormattedText(value) })] }, side));
++                            }), note ? _jsx("div", { className: "col-span-full text-xs text-genui-caption", children: renderInlineFormattedText(note) }) : null] }, idx));
+                 }) })] }));
+ }
+@@ -113,18 +84,19 @@ export function MatrixComp({ props, runtime }) {
+     const quadrants = Array.isArray(props.quadrants) ? props.quadrants : [];
+     if (quadrants.length > 0) {
+-        return (_jsxs("div", { className: "min-w-0 space-y-1.5", "data-testid": "gen-ui-matrix", children: [yAxis ? _jsxs("p", { className: "text-[10px] font-medium text-muted-foreground", children: ["\u2191 ", yAxis] }) : null, _jsx("div", { className: "grid grid-cols-1 gap-2 sm:grid-cols-2", children: quadrants.slice(0, 4).map((q, idx) => {
++        return (_jsxs("div", { className: "@container min-w-0 space-y-2 wrap-anywhere", "data-testid": "gen-ui-matrix", children: [yAxis ? _jsxs("p", { className: "text-xs font-medium text-genui-caption", children: ["\u2191 ", yAxis] }) : null, _jsx("div", { className: "grid grid-cols-1 gap-3 @md:grid-cols-2", children: quadrants.slice(0, 4).map((q, idx) => {
+                         const title = rStr(q.title ?? q.label, scope, `象限 ${idx + 1}`);
+                         const subtitle = rStr(q.subtitle, scope);
+                         const tone = str(q.tone, idx === 0 ? 'primary' : idx === 1 ? 'success' : idx === 2 ? 'warning' : 'neutral');
+                         const items = Array.isArray(q.items) ? q.items.map((it) => rStr(it, scope)).filter(Boolean) : [];
+-                        return (_jsxs("div", { className: cn('min-w-0 rounded-lg border p-2.5 space-y-1', toneCardClass(tone)), children: [_jsxs("div", { className: "flex items-baseline justify-between gap-1.5", children: [_jsx("p", { className: "text-xs font-semibold text-foreground", children: renderInlineFormattedText(title) }), subtitle ? _jsx("span", { className: "text-[10px] text-muted-foreground", children: subtitle }) : null] }), items.length > 0 ? (_jsx("ul", { className: "list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-foreground/90", children: items.map((item, ii) => (_jsx("li", { className: "break-words", children: renderInlineFormattedText(item) }, ii))) })) : null] }, idx));
+-                    }) }), xAxis ? _jsxs("p", { className: "text-right text-[10px] font-medium text-muted-foreground", children: [xAxis, " \u2192"] }) : null] }));
++                        return (_jsxs("div", { className: cn('min-w-0 rounded-xl border p-3 space-y-2', toneSurface(tone)), children: [_jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-1.5", children: [_jsx("p", { className: "text-sm font-semibold text-foreground", children: renderInlineFormattedText(title) }), subtitle ? _jsx("span", { className: "text-xs text-genui-caption", children: subtitle }) : null] }), items.length > 0 ? (_jsx("ul", { className: "list-disc space-y-1 pl-4 text-sm leading-relaxed text-foreground", children: items.map((item, ii) => (_jsx("li", { className: "break-words", children: renderInlineFormattedText(item) }, ii))) })) : null] }, idx));
++                    }) }), xAxis ? _jsxs("p", { className: "text-right text-xs font-medium text-genui-caption", children: [xAxis, " \u2192"] }) : null] }));
+     }
+     const rows = Array.isArray(props.rows) ? props.rows.map((r) => rStr(r, scope)) : [];
+     const columns = Array.isArray(props.columns) ? props.columns.map((c) => rStr(c, scope)) : [];
++    const axes = [yAxis, xAxis].filter(Boolean).join(' / ');
+     const cells = Array.isArray(props.cells) ? props.cells : [];
+     if (rows.length === 0 || columns.length === 0)
+         return null;
+-    return (_jsx("div", { className: "min-w-0 overflow-x-auto rounded-lg border border-border/60 bg-card/60", "data-testid": "gen-ui-matrix", children: _jsxs("table", { className: "w-full border-collapse text-[11px]", children: [_jsx("thead", { children: _jsxs("tr", { className: "border-b border-border/50 bg-muted/40", children: [_jsx("th", { className: "px-2.5 py-1.5 text-left font-medium text-muted-foreground", children: yAxis && xAxis ? `${yAxis} / ${xAxis}` : '' }), columns.map((col, ci) => (_jsx("th", { className: "border-l border-border/40 px-2.5 py-1.5 text-left font-semibold text-foreground/90", children: renderInlineFormattedText(col) }, ci)))] }) }), _jsx("tbody", { children: rows.map((row, ri) => (_jsxs("tr", { className: "border-b border-border/35 last:border-b-0", children: [_jsx("td", { className: "bg-muted/20 px-2.5 py-2 font-medium text-foreground/90", children: renderInlineFormattedText(row) }), columns.map((_, ci) => {
++    return (_jsx("div", { className: "@container/matrix min-w-0 overflow-x-auto rounded-lg border border-border bg-card text-card-foreground", "data-testid": "gen-ui-matrix", children: _jsxs("table", { className: "w-full border-collapse text-left text-xs leading-relaxed wrap-anywhere @max-sm/matrix:block", children: [axes ? (_jsx("caption", { className: "hidden px-3 py-2 text-left font-medium @max-sm/matrix:block", children: axes })) : null, _jsx("thead", { className: "@max-sm/matrix:sr-only", children: _jsxs("tr", { className: "border-b border-border bg-muted", children: [_jsx("th", { className: "px-3 py-2 text-left font-medium", children: axes }), columns.map((col, ci) => (_jsx("th", { scope: "col", className: "min-w-20 px-3 py-2 text-left font-medium", children: renderInlineFormattedText(col) }, ci)))] }) }), _jsx("tbody", { className: "@max-sm/matrix:block", children: rows.map((row, ri) => (_jsxs("tr", { className: "border-b border-border last:border-b-0 @max-sm/matrix:block @max-sm/matrix:pb-2", children: [_jsx("th", { scope: "row", className: "min-w-24 px-3 py-2 text-left align-top font-semibold @max-sm/matrix:mb-1 @max-sm/matrix:block @max-sm/matrix:bg-muted", children: renderInlineFormattedText(row) }), columns.map((col, ci) => {
+                                 const rawCell = cells[ri]?.[ci];
+                                 const obj = rawCell && typeof rawCell === 'object' ? rawCell : null;
+@@ -132,5 +104,5 @@ export function MatrixComp({ props, runtime }) {
+                                 const detail = obj ? rStr(obj.detail ?? obj.note, scope) : '';
+                                 const tone = obj ? str(obj.tone, 'neutral') : 'neutral';
+-                                return (_jsxs("td", { className: cn('border-l border-border/35 px-2.5 py-2 align-top', tone !== 'neutral' ? toneCardClass(tone) : ''), children: [_jsx("div", { className: "text-foreground/90 break-words", children: renderInlineFormattedText(label) }), detail ? _jsx("div", { className: "mt-0.5 text-[10px] text-muted-foreground", children: renderInlineFormattedText(detail) }) : null] }, ci));
++                                return (_jsxs("td", { className: cn('px-3 py-2 align-top @max-sm/matrix:flex @max-sm/matrix:gap-3 @max-sm/matrix:py-1', tone !== 'neutral' ? toneSurface(tone) : ''), children: [_jsx("span", { "aria-hidden": "true", className: "hidden w-22 max-w-1/2 shrink-0 text-balance text-genui-caption @max-sm/matrix:block", children: renderInlineFormattedText(col) }), _jsxs("div", { className: "min-w-0", children: [_jsx("div", { children: renderInlineFormattedText(label) }), detail ? _jsx("div", { className: "mt-0.5 text-genui-caption", children: renderInlineFormattedText(detail) }) : null] })] }, ci));
+                             })] }, ri))) })] }) }));
+ }
+@@ -201,5 +173,5 @@ export function TreeComp({ id: elId, props, runtime }) {
+             const isOpen = openIds.has(node.id);
+             const isSelected = selectedId === node.id;
+-            return (_jsxs("li", { className: "min-w-0", children: [_jsxs("div", { className: cn('flex items-start gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors', isSelected ? 'bg-primary/10 text-primary' : 'hover:bg-muted/40 text-foreground/90'), children: [hasChildren ? (_jsx("button", { type: "button", "aria-expanded": isOpen, "aria-label": isOpen ? `折叠 ${node.label}` : `展开 ${node.label}`, onClick: () => toggleOpen(node.id), className: "mt-0.5 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground", children: isOpen ? _jsx(ChevronDown, { className: "size-3.5" }) : _jsx(ChevronRight, { className: "size-3.5" }) })) : (_jsx("span", { className: "mt-1.5 ml-1 mr-1 size-1.5 shrink-0 rounded-full bg-border" })), _jsxs("button", { type: "button", onClick: () => selectNode(node), className: "min-w-0 flex-1 cursor-pointer text-left", children: [_jsxs("div", { className: "flex flex-wrap items-center gap-1.5", children: [_jsx("span", { className: "font-medium break-words", children: renderInlineFormattedText(node.label) }), node.badge ? (_jsx("span", { className: cn('rounded-full px-1.5 py-0.2 text-[9.5px] font-medium', toneBadgeClass(node.tone)), children: node.badge })) : null] }), node.detail ? (_jsx("p", { className: "mt-0.5 text-[10px] leading-snug text-muted-foreground break-words", children: renderInlineFormattedText(node.detail) })) : null] })] }), hasChildren && isOpen ? renderBranch(node.children, depth + 1) : null] }, node.id));
++            return (_jsxs("li", { className: "min-w-0", children: [_jsxs("div", { className: cn('flex items-start gap-1 rounded-md px-1.5 py-1 text-xs motion-safe:transition-colors', isSelected ? 'bg-genui-selected text-foreground' : 'hover:bg-muted/40 text-foreground/90'), children: [hasChildren ? (_jsx("button", { type: "button", "aria-expanded": isOpen, "aria-label": isOpen ? `折叠 ${node.label}` : `展开 ${node.label}`, onClick: () => toggleOpen(node.id), className: "mt-0.5 shrink-0 cursor-pointer text-genui-caption hover:text-foreground", children: isOpen ? _jsx(ChevronDown, { className: "size-3.5" }) : _jsx(ChevronRight, { className: "size-3.5" }) })) : (_jsx("span", { className: "mt-1.5 ml-1 mr-1 size-1.5 shrink-0 rounded-full bg-border" })), _jsxs("button", { type: "button", onClick: () => selectNode(node), className: "min-w-0 flex-1 cursor-pointer text-left", children: [_jsxs("div", { className: "flex flex-wrap items-center gap-1.5", children: [_jsx("span", { className: "font-medium break-words", children: renderInlineFormattedText(node.label) }), node.badge ? (_jsx("span", { className: cn('rounded-full px-2 py-0.5 text-xs font-medium', toneSurface(node.tone)), children: node.badge })) : null] }), node.detail ? (_jsx("p", { className: "mt-0.5 text-xs leading-snug text-genui-caption break-words", children: renderInlineFormattedText(node.detail) })) : null] })] }), hasChildren && isOpen ? renderBranch(node.children, depth + 1) : null] }, node.id));
+         }) }));
+     return (_jsx("div", { className: "min-w-0 rounded-lg border border-border/60 bg-card/60 p-2", "data-testid": "gen-ui-tree", role: "tree", children: renderBranch(nodes, 0) }));
+@@ -226,9 +198,9 @@ export function SegmentedComp({ id: elId, props, runtime }) {
+     const current = str(runtime.state[fieldId], str(props.defaultValue, options[0].value));
+     const focusIndex = Math.max(0, options.findIndex(opt => opt.value === current));
+-    return (_jsxs("div", { className: "min-w-0 space-y-1.5", "data-testid": "gen-ui-segmented", children: [label ? _jsx("p", { className: "text-[11px] font-medium text-foreground/90", children: label }) : null, _jsx("div", { role: "radiogroup", "aria-label": label || fieldId, className: "inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-border/60 bg-muted/45 p-1", children: options.map((opt, index) => {
++    return (_jsxs("div", { className: "min-w-0 space-y-1.5", "data-testid": "gen-ui-segmented", children: [label ? _jsx("p", { className: "text-xs font-medium text-foreground/90", children: label }) : null, _jsx("div", { role: "radiogroup", "aria-label": label || fieldId, className: "inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-border/60 bg-muted/45 p-1", children: options.map((opt, index) => {
+                     const active = current === opt.value;
+                     return (_jsxs("button", { type: "button", role: "radio", tabIndex: index === focusIndex ? 0 : -1, onKeyDown: moveSelection, "aria-checked": active, onClick: () => runtime.setField(fieldId, opt.value), className: cn('inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1 rounded-md px-3 py-1 text-xs font-medium wrap-anywhere motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring', active
+                             ? 'bg-background text-foreground shadow-xs'
+-                            : 'text-muted-foreground hover:text-foreground'), children: [_jsx("span", { children: opt.label }), opt.badge ? (_jsx("span", { className: "rounded bg-muted px-1 text-[9.5px] font-mono text-muted-foreground", children: opt.badge })) : null] }, opt.value));
++                            : 'text-genui-caption hover:text-foreground'), children: [_jsx("span", { children: opt.label }), opt.badge ? (_jsx("span", { className: "rounded bg-muted px-1 text-xs font-mono text-genui-caption", children: opt.badge })) : null] }, opt.value));
+                 }) })] }));
+ }
+@@ -338,10 +310,10 @@ export function QuizComp({ id: elId, props, runtime }) {
+         }
+     };
+-    return (_jsxs("div", { className: "min-w-0 space-y-2.5 rounded-lg border border-border/60 bg-card/60 p-3", "data-testid": "gen-ui-quiz", "data-quiz-id": elId, children: [_jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2", children: [_jsx("p", { className: "text-xs font-semibold text-foreground", children: title || '互动自测' }), checked ? (_jsxs("span", { "data-testid": "gen-ui-quiz-score", className: cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', correctCount === questions.length
+-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+-                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'), children: ["\u5F97\u5206 ", correctCount, " / ", questions.length] })) : (_jsxs("span", { className: "text-[10px] text-muted-foreground", children: ["\u5DF2\u7B54 ", answeredCount, " / ", questions.length] }))] }), _jsx("div", { className: "space-y-3", children: questions.map((q, qi) => {
++    return (_jsxs("div", { className: "min-w-0 space-y-2.5 rounded-lg border border-border/60 bg-card/60 p-3", "data-testid": "gen-ui-quiz", "data-quiz-id": elId, children: [_jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2", children: [_jsx("p", { className: "text-xs font-semibold text-foreground", children: title || '互动自测' }), checked ? (_jsxs("span", { "data-testid": "gen-ui-quiz-score", className: cn('rounded-full px-2 py-0.5 text-xs font-semibold', correctCount === questions.length
++                            ? 'bg-genui-positive-surface text-foreground'
++                            : 'bg-genui-caution-surface text-foreground'), children: ["\u5F97\u5206 ", correctCount, " / ", questions.length] })) : (_jsxs("span", { className: "text-xs text-genui-caption", children: ["\u5DF2\u7B54 ", answeredCount, " / ", questions.length] }))] }), _jsx("div", { className: "space-y-3", children: questions.map((q, qi) => {
+                     const val = answers[q.id];
+                     const ok = checked ? isQuestionCorrect(q, val) : null;
+-                    return (_jsxs("div", { className: "space-y-1.5 rounded-md border border-border/45 bg-background/60 p-2.5", children: [_jsxs("div", { className: "flex items-start justify-between gap-2", children: [_jsxs("p", { className: "text-xs font-medium leading-relaxed text-foreground", children: [_jsxs("span", { className: "mr-1 font-mono text-muted-foreground", children: [qi + 1, "."] }), renderInlineFormattedText(q.prompt), q.type === 'multi' ? _jsx("span", { className: "ml-1.5 text-[10px] text-muted-foreground", children: "\uFF08\u591A\u9009\uFF09" }) : null] }), ok !== null ? (ok ? (_jsx(CheckCircle2, { className: "mt-0.5 size-4 shrink-0 text-emerald-500", "aria-label": "\u56DE\u7B54\u6B63\u786E" })) : (_jsx(XCircle, { className: "mt-0.5 size-4 shrink-0 text-destructive", "aria-label": "\u56DE\u7B54\u6709\u8BEF" }))) : null] }), q.type === 'cloze' ? (_jsx("input", { type: "text", disabled: checked, value: typeof val === 'string' ? val : '', placeholder: q.placeholder ?? '输入你的答案…', onChange: (e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value })), className: "w-full rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none disabled:opacity-75" })) : (_jsx("div", { className: "space-y-1", children: q.options.map((opt) => {
++                    return (_jsxs("div", { className: "space-y-1.5 rounded-md border border-border/45 bg-background/60 p-2.5", children: [_jsxs("div", { className: "flex items-start justify-between gap-2", children: [_jsxs("p", { className: "text-xs font-medium leading-relaxed text-foreground", children: [_jsxs("span", { className: "mr-1 font-mono text-genui-caption", children: [qi + 1, "."] }), renderInlineFormattedText(q.prompt), q.type === 'multi' ? _jsx("span", { className: "ml-1.5 text-xs text-genui-caption", children: "\uFF08\u591A\u9009\uFF09" }) : null] }), ok !== null ? (ok ? (_jsx(CheckCircle2, { className: "mt-0.5 size-4 shrink-0 text-genui-positive", "aria-label": "\u56DE\u7B54\u6B63\u786E" })) : (_jsx(XCircle, { className: "mt-0.5 size-4 shrink-0 text-destructive", "aria-label": "\u56DE\u7B54\u6709\u8BEF" }))) : null] }), q.type === 'cloze' ? (_jsx("input", { type: "text", disabled: checked, value: typeof val === 'string' ? val : '', placeholder: q.placeholder ?? '输入你的答案…', onChange: (e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value })), className: "w-full rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-genui-caption focus:border-primary focus:outline-none disabled:opacity-75" })) : (_jsx("div", { className: "space-y-1", children: q.options.map((opt) => {
+                                     const selected = q.type === 'multi'
+                                         ? Array.isArray(val) && val.includes(opt.value)
+@@ -360,12 +332,12 @@ export function QuizComp({ id: elId, props, runtime }) {
+                                                 setAnswers((prev) => ({ ...prev, [q.id]: opt.value }));
+                                             }
+-                                        }, className: cn('flex w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-[11px] transition-colors disabled:cursor-default', isRightOpt
+-                                            ? 'border-emerald-500/60 bg-emerald-500/10 text-foreground'
++                                        }, className: cn('flex w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs motion-safe:transition-colors disabled:cursor-default', isRightOpt
++                                            ? 'border-genui-positive bg-genui-positive-surface text-foreground'
+                                             : isWrongPicked
+                                                 ? 'border-destructive/60 bg-destructive/10 text-foreground'
+                                                 : selected
+-                                                    ? 'border-primary/60 bg-primary/10 text-primary'
+-                                                    : 'border-border/50 bg-card/40 text-foreground/85 hover:border-border'), children: [_jsx("span", { className: cn('flex size-3.5 shrink-0 items-center justify-center border text-[9px]', q.type === 'multi' ? 'rounded-xs' : 'rounded-full', selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'), children: selected ? _jsx(Check, { className: "size-2.5" }) : null }), _jsx("span", { className: "flex-1 break-words", children: renderInlineFormattedText(opt.label) })] }, opt.value));
+-                                }) })), q.hint && !checked ? (_jsxs("div", { children: [_jsx("button", { type: "button", onClick: () => setShowHints((prev) => ({ ...prev, [q.id]: !prev[q.id] })), className: "cursor-pointer text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground", children: showHints[q.id] ? '收起提示' : '查看提示' }), showHints[q.id] ? (_jsx("p", { className: "mt-1 rounded bg-muted/40 px-2 py-1 text-[10.5px] text-muted-foreground", children: renderInlineFormattedText(q.hint) })) : null] })) : null, checked ? (_jsxs("div", { className: "space-y-0.5 rounded bg-muted/35 px-2.5 py-1.5 text-[11px]", children: [!ok && q.answer.length > 0 ? (_jsxs("p", { className: "text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300", children: ["\u53C2\u8003\u7B54\u6848\uFF1A", q.answer.join('、')] })) : null, q.explanation ? (_jsx("div", { className: "text-muted-foreground", children: renderGenUiRichText(q.explanation) })) : null] })) : null] }, q.id));
++                                                    ? 'border-primary/60 bg-genui-selected text-foreground'
++                                                    : 'border-border/50 bg-card/40 text-foreground/85 hover:border-border'), children: [_jsx("span", { className: cn('flex size-3.5 shrink-0 items-center justify-center border text-[9px]', q.type === 'multi' ? 'rounded-xs' : 'rounded-full', selected ? 'border-genui-accent bg-genui-accent text-primary-foreground' : 'border-muted-foreground/40'), children: selected ? _jsx(Check, { className: "size-2.5" }) : null }), _jsx("span", { className: "flex-1 break-words", children: renderInlineFormattedText(opt.label) })] }, opt.value));
++                                }) })), q.hint && !checked ? (_jsxs("div", { children: [_jsx("button", { type: "button", onClick: () => setShowHints((prev) => ({ ...prev, [q.id]: !prev[q.id] })), className: "cursor-pointer text-xs text-genui-caption underline underline-offset-2 hover:text-foreground", children: showHints[q.id] ? '收起提示' : '查看提示' }), showHints[q.id] ? (_jsx("p", { className: "mt-1 rounded bg-muted/40 px-2 py-1 text-xs text-genui-caption", children: renderInlineFormattedText(q.hint) })) : null] })) : null, checked ? (_jsxs("div", { className: "space-y-0.5 rounded bg-muted/35 px-2.5 py-1.5 text-xs", children: [!ok && q.answer.length > 0 ? (_jsxs("p", { className: "text-xs font-medium text-genui-positive", children: ["\u53C2\u8003\u7B54\u6848\uFF1A", q.answer.join('、')] })) : null, q.explanation ? (_jsx("div", { className: "text-genui-caption", children: renderGenUiRichText(q.explanation) })) : null] })) : null] }, q.id));
+                 }) }), _jsx("div", { className: "flex items-center gap-2", children: !checked ? (_jsx(Button, { type: "button", size: "sm", onClick: handleCheck, disabled: answeredCount === 0, children: "\u68C0\u67E5\u7B54\u6848" })) : allowRetry ? (_jsxs(Button, { type: "button", size: "sm", variant: "outline", onClick: handleRetry, className: "gap-1", children: [_jsx(RotateCcw, { className: "size-3" }), _jsx("span", { children: "\u91CD\u65B0\u4F5C\u7B54" })] })) : null })] }));
+ }
+diff --git a/styles.css b/styles.css
+index 78a59ca8..d877a1d7 100644
+--- a/styles.css
++++ b/styles.css
+@@ -1,2 +1,13 @@
+ /* Tailwind CSS v4 — include this package even inside node_modules. */
+ @source "./dist/**/*.js";
++
++@theme inline {
++  --color-genui-accent: color-mix(in srgb, var(--primary) 65%, var(--foreground));
++  --color-genui-caption: color-mix(in srgb, var(--foreground) 78%, var(--background));
++  --color-genui-positive: var(--success, var(--chart-2, var(--primary)));
++  --color-genui-caution: var(--warning, var(--chart-3, var(--primary)));
++  --color-genui-selected: color-mix(in srgb, var(--primary) 10%, var(--card));
++  --color-genui-positive-surface: color-mix(in srgb, var(--success, var(--chart-2, var(--primary))) 10%, var(--card));
++  --color-genui-caution-surface: color-mix(in srgb, var(--warning, var(--chart-3, var(--primary))) 10%, var(--card));
++  --color-genui-danger-surface: color-mix(in srgb, var(--destructive) 10%, var(--card));
++}

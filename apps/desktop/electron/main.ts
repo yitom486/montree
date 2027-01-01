@@ -1,7 +1,7 @@
 import { disposeAllTypst } from './ipc/typst-handlers'
 import { initializeAgentResources } from './services/acp/agent-resources'
 import { agentResourceTemplateDir } from './services/acp/native-binding'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, crashReporter } from 'electron'
 import path from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { IPC } from '@montree/contracts'
@@ -58,6 +58,13 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock()
 if (!gotSingleInstanceLock) {
   app.quit()
 } else {
+  // Start before any renderer. Native dumps stay on this device.
+  try {
+    crashReporter.start({ uploadToServer: false })
+  } catch (error) {
+    console.warn('[crash-reporter] 本地崩溃记录初始化失败', error)
+  }
+
   app.on('second-instance', (_event, commandLine) => {
     const win = BrowserWindow.getAllWindows()[0]
     if (win) {

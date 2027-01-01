@@ -20,6 +20,28 @@ describe('MontreeInlineGenUiCard', () => {
     useGenUiCanvasStore.getState().closeCard()
   })
 
+  it('矩阵确实缺失数据时等流式结束再提示，修复请求保留字段说明', async () => {
+    const raw = JSON.stringify({ type: 'Matrix', props: { columns: ['风险'], rows: ['甲'] } })
+    const onSubmit = vi.fn()
+    function renderMatrix(streaming: boolean) {
+      act(() => {
+        root.render(createElement(QueryClientProvider, { client: queryClient },
+          createElement(MontreeInlineGenUiCard, {
+            cardId: 'missing-cells', raw, closed: !streaming, streaming, threadId: 'thread-1', onSubmit,
+          }),
+        ))
+      })
+    }
+    renderMatrix(true)
+    expect(container.querySelector('[data-testid="gen-ui-inline-degraded"]')).toBeNull()
+    renderMatrix(false)
+    expect(container.querySelector('[data-testid="gen-ui-inline-degraded"]')?.textContent).toContain('矩阵没有可显示的数据')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="gen-ui-repair-button"]')?.click()
+    })
+    expect(onSubmit.mock.calls[0]?.[0]?.promptText).toContain('在 cells 中按行填写二维数组')
+  })
+
   afterEach(() => {
     act(() => {
       root.unmount()
@@ -27,6 +49,29 @@ describe('MontreeInlineGenUiCard', () => {
     container.remove()
     queryClient.clear()
     useGenUiCanvasStore.getState().closeCard()
+  })
+
+  it('Matrix 历史消息保留行标题和内嵌单元格，空值才显示占位符', () => {
+    const raw = JSON.stringify({
+      type: 'Matrix',
+      props: {
+        columns: ['关注度', '现实风险', '可能获得的回报'],
+        rows: [
+          { label: '方案甲', cells: ['高', { label: '低', detail: '可控' }, '反馈'] },
+          { label: '方案乙', cells: ['低', 0] },
+        ],
+      },
+    })
+    act(() => {
+      root.render(createElement(QueryClientProvider, { client: queryClient },
+        createElement(MontreeInlineGenUiCard, {
+          cardId: 'inline-matrix', raw, closed: true, streaming: false, threadId: 'thread-1',
+        }),
+      ))
+    })
+    const rows = container.querySelectorAll('[data-testid="gen-ui-matrix"] tbody tr')
+    expect([...rows].map(row => [...row.querySelectorAll('th[scope="row"], td > div')].map(cell => cell.textContent)))
+      .toEqual([['方案甲', '高', '低可控', '反馈'], ['方案乙', '低', '0', '—']])
   })
 
   it('闭合失败的 inline gen-ui 展示诊断、可查看原始片段并支持一键让 Agent 修复', async () => {
